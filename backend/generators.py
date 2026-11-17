@@ -1,0 +1,940 @@
+"""
+Generadores de Documentos Oficiales MTnet (generators.py):
+1. Excel (.xlsm) -> Clon exacto de SCJ2926-A01_Corregido.xlsm con todas las fórmulas vivas,
+   protección cambiaria DOF, hoja Listas y estilos Space Grotesk / Inter Tight Light (#0057FE / #162239),
+   re-combinación exacta de celdas (Subtotal y Supuestos Técnicos), alturas de fila dinámicas,
+   limpieza de Defined Names (#REF!) y costos directos reflejados en T{subtotal+1..subtotal+6} -> K2:K8.
+2. Word (.docx)  -> Montado sobre la hoja membretada oficial plantilla_word.docx conservando
+   encabezado y pie de página intactos, tipografía Inter Tight Light (#162139), tabla comercial (#0057FE)
+   y soporte bilingüe completo (Español / Inglés).
+3. Presentación (.pptx) -> Montado sobre plantilla_presentacion.pptx respetando tipografía Aptos,
+   colores (#075AFF, #002781, #1C2838, #637083), tabla de Inversión Consolidada, experiencia MTnet
+   y soporte bilingüe completo (Español / Inglés).
+"""
+
+from __future__ import annotations
+import copy
+import datetime
+import io
+import os
+import re
+import zipfile
+from typing import Dict, Any, List
+
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+import docx
+from docx.shared import Pt, Inches, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import qn, nsdecls
+import pptx
+
+from pricing_engine import calculate_proposal
+
+
+def _copy_cell_style(src_cell, dst_cell):
+    if src_cell.has_style:
+        dst_cell.font = copy.copy(src_cell.font)
+        dst_cell.fill = copy.copy(src_cell.fill)
+        dst_cell.border = copy.copy(src_cell.border)
+        dst_cell.alignment = copy.copy(src_cell.alignment)
+        dst_cell.number_format = src_cell.number_format
+
+
+def _is_english(meta: Dict[str, Any]) -> bool:
+    lang = str(meta.get("language", "Español")).strip().lower()
+    return lang.startswith("ingl") or lang.startswith("en")
+
+
+def _translate_es_to_en_fallback(txt: str) -> str:
+    """Si el usuario cambió el selector a Inglés sin volver a pulsar Auto-Deducir, traduce las frases estándar."""
+    if not txt:
+        return ""
+    replacements = [
+        ("6-8 semanas", "6-8 weeks"),
+        ("semanas", "weeks"),
+        ("días", "days"),
+        ("ANTECEDENTES Y ALCANCE DE LA PROPUESTA", "BACKGROUND & PROPOSAL SCOPE"),
+        ("ANTECEDENTES Y ALCANCE", "BACKGROUND & TECHNICAL SCOPE"),
+        ("ANTECEDENTES", "BACKGROUND"),
+        ("Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias). Solo se suministrará lo descrito en la cotización; lo no especificado queda fuera de alcance y se cotiza aparte. Entrega y existencia sujetas a fabricante, pueden variar por inventario/logística.",
+         "Please review and validate site infrastructure requirements (power/UPS, network, cabling, and licenses). Only the items explicitly described in this quotation will be supplied; any unspecified items are out of scope and quoted separately. Subject to manufacturer lead time and inventory availability."),
+        ("Facturación del monto total del anticipo (40%) a la recepción de la orden de compra",
+         "40% advance payment invoice upon receipt of purchase order."),
+        ("Facturación del 40% contra entrega de material.",
+         "40% progress billing upon hardware/material delivery."),
+        ("Facturación del 20% al término de los trabajos.",
+         "20% final billing upon project completion."),
+        ("Solo suministro", "Hardware & Licensing Supply"),
+        ("Suministro e Implementación Local (Soberanía de Datos)", "On-Premise Supply & Deployment (Data Sovereignty)"),
+    ]
+    out = str(txt)
+    for k_es, v_en in replacements:
+        out = out.replace(k_es, v_en)
+    return out
+
+
+def generate_excel_bytes(payload: Dict[str, Any], template_xlsm_path: str) -> bytes:
+    """
+    Genera el archivo Excel (.xlsm) lleno con todas sus fórmulas vivas,
+    ajustando dinámicamente las filas de partidas, re-combinando celdas desplazadas,
+    ajustando alturas de fila y conectando costos adicionales directos a K2:K8.
+    """
+    calc = calculate_proposal(payload)
+    meta = calc["metadata"]
+    cc = calc["currency_control"]
+    gp_cfg = calc["gp_config"]
+    trav = calc["travel_table"]
+    items = list(calc["items"])
+    annex_xl = calc.get("annexes", {}).get("excel_notes", {})
+    is_en = _is_english(meta)
+
+    if not items:
+        items = [{
+            "section": 1,
+            "code": "1.1",
+            "vendor": "MTnet",
+            "description": "Pending item specification" if is_en else "Partida pendiente de especificar",
+            "part_number": "S/N",
+            "qty": 1,
+            "unit": "ea" if is_en else "pza",
+            "cost_type": "Material",
+            "base_cost_usd": 0.0,
+            "base_cost_mxn": 0.0,
+            "gp_var": 0.0,
+            "cost_var": 0.0,
+        }]
+
+    wb = openpyxl.load_workbook(template_xlsm_path, keep_vba=True)
+    ws = wb["Plantilla-USD"]
+
+    # 1. Actualizar Metadatos y Parámetros de Control (Celdas N2:N5 de la hoja Listas usan "Español" o "Inglés")
+    ws["N2"].value = "Inglés" if is_en else "Español"
+    ws["N3"].value = meta.get("currency", "USD")
+    ws["N4"].value = int(meta.get("validity_days", 10))
+    ws["N5"].value = int(meta.get("credit_days", 30))
+
+    ws["C12"].value = meta.get("company", "Cliente")
+    ws["C16"].value = meta.get("project", "Proyecto")
+    ws["C17"].value = _translate_es_to_en_fallback(meta.get("scope", "Suministro e Integración")) if is_en else meta.get("scope", "Suministro e Integración")
+    ws["H12"].value = meta.get("quote_id", "SCJ2926-A01")
+    ws["H14"].value = meta.get("created_by", "Tomas Orozco")
+    ws["H15"].value = meta.get("author_email", "info@mtnet.com.mx")
+
+    # Control Cambiario DOF y Fórmulas de Protección por Tiempo
+    ws["N8"].value = datetime.datetime.now()
+    ws["N9"].value = float(cc.get("dof_rate", 18.54))
+    ws["N10"].value = float(cc.get("projected_months", 3.0))
+    ws["N11"].value = "=N9*POWER(1.01115,N10)"
+    ws["N12"].value = "=N9*POWER(0.991,N10)"
+
+    # Márgenes GP por Categoría y Descuento
+    ws["K15"].value = float(gp_cfg.get("Material", 0.20))
+    ws["K16"].value = float(gp_cfg.get("MT Service", 0.40))
+    ws["K17"].value = float(gp_cfg.get("Inst. Specialized", 0.25))
+    ws["K18"].value = float(gp_cfg.get("Inst. Conduit", 0.25))
+    ws["K19"].value = float(gp_cfg.get("Inst. SCS", 0.50))
+    ws["K20"].value = float(gp_cfg.get("Travel Expenses", 0.30))
+    ws["K21"].value = float(gp_cfg.get("general_discount", 0.0))
+
+    ws["T2"].value = float(gp_cfg.get("mt_service_rate_usd", 52.0))
+    ws["T3"].value = float(gp_cfg.get("mt_cloud_rate_usd", 78.0))
+
+    # Tabla de Viáticos (S5:T14)
+    t_rows = trav.get("rows", [])
+    if t_rows:
+        def _sum_cat(cat_names):
+            return sum(float(r.get("unit_cost", 0.0) or 0.0) for r in t_rows if r.get("category") in cat_names)
+        ws["T6"].value = _sum_cat(["Avión", "Avion", "Vuelos"])
+        ws["T7"].value = _sum_cat(["Comidas", "Alimentos"])
+        ws["T8"].value = float(trav.get("personas", 1) or 1)
+        ws["T9"].value = _sum_cat(["Hotel", "Hospedaje"])
+        ws["T10"].value = _sum_cat(["Taxis", "Traslados", "Auto / Gasolina"])
+        extra_fixed = sum(
+            float(r.get("row_total_mxn", 0.0) or 0.0)
+            for r in t_rows
+            if r.get("category") not in ["Avión", "Avion", "Vuelos", "Comidas", "Alimentos", "Hotel", "Hospedaje", "Taxis", "Traslados", "Auto / Gasolina", "Otros"]
+        )
+        ws["S11"].value = "Gastos Adic."
+        ws["T11"].value = round(extra_fixed, 2)
+        ws["T12"].value = _sum_cat(["Otros"])
+        ws["T13"].value = float(trav.get("dias", 8) or 8)
+        ws["T14"].value = "=((T7+T9)*MAX(1,T8)+T10+T12)*T13+T6*MAX(1,T8)+T11"
+    else:
+        ws["T6"].value = float(trav.get("avion", 8000.0))
+        ws["T7"].value = float(trav.get("comidas", 1500.0))
+        ws["T8"].value = float(trav.get("personas", 1.0))
+        ws["T9"].value = float(trav.get("hotel", 2000.0))
+        ws["T10"].value = float(trav.get("taxis", 500.0))
+        ws["T12"].value = float(trav.get("otros", 1000.0))
+        ws["T13"].value = float(trav.get("dias", 8.0))
+        ws["T14"].value = "=((T7+T9)*MAX(1,T8)+T10+T12)*T13+T6*MAX(1,T8)"
+
+    # 2. Capturar estilos y alturas originales de las filas del pie (filas 34..57) ANTES de insertar/borrar filas
+    template_item_count = 8
+    target_item_count = len(items)
+    delta = target_item_count - template_item_count
+
+    style_item_short = {col: copy.copy(ws.cell(26, col)) for col in range(1, 21)}
+    style_item_tall = {col: copy.copy(ws.cell(29, col)) for col in range(1, 21)}
+    footer_styles = {
+        orig_r: {col: copy.copy(ws.cell(orig_r, col)) for col in range(1, 21)}
+        for orig_r in range(34, 58)
+    }
+    footer_heights = {
+        orig_r: ws.row_dimensions[orig_r].height
+        for orig_r in range(34, 58)
+    }
+
+    # Descombinar G34:H34 y B41:E41 antes de mover filas para que no queden en posiciones huérfanas
+    for rng_str in ["G34:H34", "B41:E41"]:
+        if rng_str in [str(r) for r in ws.merged_cells.ranges]:
+            ws.unmerge_cells(rng_str)
+
+    if delta > 0:
+        ws.insert_rows(34, amount=delta)
+    elif delta < 0:
+        ws.delete_rows(26 + target_item_count, amount=abs(delta))
+
+    subtotal_row = 34 + delta
+
+    # 3. Poblar partidas con sus fórmulas vivas y alturas dinámicas en filas 26 .. (26 + target_item_count - 1)
+    for i, item in enumerate(items):
+        r = 26 + i
+        desc_str = str(item.get("description", ""))
+        line_count = max(1, len(desc_str.splitlines())) + int(len(desc_str) // 95)
+        src_style = style_item_tall if line_count > 2 else style_item_short
+
+        for col in range(1, 21):
+            _copy_cell_style(src_style[col], ws.cell(r, col))
+
+        # Altura dinámica limpia por partida (sin dejar huecos de 395pt en filas cortas)
+        ws.row_dimensions[r].height = max(22.0, min(360.0, line_count * 16.5 + 8.0))
+
+        ws[f"A{r}"].value = "=IF(INDIRECT(ADDRESS(ROW()-1,COLUMN()))=0,INDIRECT(ADDRESS(ROW()-1,COLUMN()+1)),INDIRECT(ADDRESS(ROW()-1,COLUMN())))"
+        ws[f"B{r}"].value = (
+            '=IF(ISNUMBER(FIND(".",INDIRECT(ADDRESS(ROW()-1,COLUMN())))),'
+            '_xlfn.CONCAT(LEFT(INDIRECT(ADDRESS(ROW()-1,COLUMN())),FIND(".",INDIRECT(ADDRESS(ROW()-1,COLUMN())))-1),".",MID(INDIRECT(ADDRESS(ROW()-1,COLUMN())),FIND(".",INDIRECT(ADDRESS(ROW()-1,COLUMN())))+1,LEN(INDIRECT(ADDRESS(ROW()-1,COLUMN()))))+1),'
+            '_xlfn.CONCAT(INDIRECT(ADDRESS(ROW()-1,COLUMN())),".1"))'
+        )
+        ws[f"C{r}"].value = item.get("vendor", "")
+        ws[f"D{r}"].value = desc_str
+        ws[f"D{r}"].font = Font(name="Inter Tight Light", size=11 if len(desc_str) > 90 else 12, color="FF162239")
+        ws[f"D{r}"].alignment = Alignment(wrap_text=True, vertical="center")
+
+        ws[f"E{r}"].value = item.get("part_number", "")
+        ws[f"F{r}"].value = float(item.get("qty", 0))
+        ws[f"G{r}"].value = item.get("unit", "ea" if is_en else "pza")
+        ws[f"H{r}"].value = f"=ROUND((1-Disc)*$S{r}/(1-_xlfn.XLOOKUP($J{r},$J$2:$J$7,GP_Mat:GP_Trav)-Q{r}),2)"
+        ws[f"I{r}"].value = f"=F{r}*H{r}"
+        ws[f"J{r}"].value = item.get("cost_type", "Material")
+        ws[f"K{r}"].value = f"=IFERROR(($I{r}-$T{r})/$I{r},0)"
+        ws[f"L{r}"].value = "N/A"
+        ws[f"M{r}"].value = "N/A"
+        ws[f"N{r}"].value = "N/A"
+
+        base_usd = float(item.get("base_cost_usd", 0.0) or 0.0)
+        base_mxn = float(item.get("base_cost_mxn", 0.0) or 0.0)
+        usd_formula = item.get("base_cost_usd_formula")
+        mxn_formula = item.get("base_cost_mxn_formula")
+        ws[f"O{r}"].value = usd_formula if usd_formula else (base_usd if base_usd != 0 else None)
+        ws[f"P{r}"].value = mxn_formula if mxn_formula else (base_mxn if base_mxn != 0 else None)
+        ws[f"Q{r}"].value = float(item.get("gp_var", 0.0)) if item.get("gp_var") else None
+        ws[f"R{r}"].value = float(item.get("cost_var", 0.0)) if item.get("cost_var") else None
+        ws[f"S{r}"].value = f'=IF(Currency="USD",(O{r}+P{r}/$N$12)*(1+R{r}),(O{r}*$N$11+P{r})*(1+R{r}))'
+        ws[f"T{r}"].value = f"=S{r}*$F{r}"
+
+    # 4. Restaurar estilos y alturas exactas del bloque inferior (Subtotal + Notas + Condiciones) en filas (34+delta .. 57+delta)
+    for orig_r in range(34, 58):
+        new_r = orig_r + delta
+        for col in range(1, 21):
+            _copy_cell_style(footer_styles[orig_r][col], ws.cell(new_r, col))
+        ws.row_dimensions[new_r].height = footer_heights[orig_r] or 20.0
+
+    # Asegurar alturas limpias en Subtotal y Supuestos Técnicos
+    ws.row_dimensions[subtotal_row].height = 25.0
+    ws.row_dimensions[41 + delta].height = 64.0
+
+    # Re-combinar exactamente en las nuevas posiciones desplazadas
+    ws.merge_cells(f"G{subtotal_row}:H{subtotal_row}")
+    ws.merge_cells(f"B{41 + delta}:E{41 + delta}")
+
+    # 5. Actualizar fila de Subtotal y sumatorias de costos (filas subtotal_row .. subtotal_row + 6)
+    ws[f"A{subtotal_row}"].value = 0
+    ws[f"G{subtotal_row}"].value = '=IF(Currency="USD","Subtotal (USD)","Subtotal (MXN)")'
+    ws[f"I{subtotal_row}"].value = "=SUMIF($A$25:INDIRECT(ADDRESS(ROW()-1,COLUMN()-8)),0,$I$25:INDIRECT(ADDRESS(ROW()-1,COLUMN())))"
+    ws[f"R{subtotal_row}"].value = "Total Cost"
+
+    # Calcular adiciones directas de costo por categoría (del Resumen Financiero manual o del constructor de viáticos)
+    # para que se sumen en T{subtotal_row+1..subtotal_row+6} -> K2:K8 sin inflar las partidas de venta (I)
+    manual_cat = payload.get("manual_category_costs", {}) or {}
+    extra_cat_direct: Dict[str, float] = {
+        "Material": float(manual_cat.get("Material", 0.0) or 0.0) + float(manual_cat.get("Additional Expenses", 0.0) or 0.0),
+        "MT Service": float(manual_cat.get("MT Service", 0.0) or 0.0),
+        "Inst. Specialized": float(manual_cat.get("Inst. Specialized", 0.0) or 0.0),
+        "Inst. Conduit": float(manual_cat.get("Inst. Conduit", 0.0) or 0.0),
+        "Inst. SCS": float(manual_cat.get("Inst. SCS", 0.0) or 0.0),
+        "Travel Expenses": float(manual_cat.get("Travel Expenses", 0.0) or 0.0),
+    }
+    if trav.get("include_in_summary"):
+        for tr_r in calc["travel_table"].get("rows", []):
+            ct = tr_r.get("cost_type", "Travel Expenses")
+            target_ct = "Material" if ct == "Additional Expenses" else ct
+            extra_cat_direct[target_ct] = extra_cat_direct.get(target_ct, 0.0) + float(tr_r.get("row_prop_cost", 0.0) or 0.0)
+
+    cat_offsets = [
+        (1, 2, "$J2", "Material Cost", "Material"),
+        (2, 3, "$J3", "MT Service Cost", "MT Service"),
+        (3, 4, "$J4", "Inst. Specialized Cost", "Inst. Specialized"),
+        (4, 5, "$J5", "Inst. Conduit Cost", "Inst. Conduit"),
+        (5, 6, "$J6", "Inst. SCS Cost", "Inst. SCS"),
+        (6, 7, "$J7", "Travel Cost", "Travel Expenses"),
+    ]
+    for idx_off, row_back, j_ref, label, cat_key in cat_offsets:
+        rr = subtotal_row + idx_off
+        ws[f"R{rr}"].value = label
+        base_sumif = (
+            f"SUMIF(OFFSET($J$24,2,0):INDIRECT(ADDRESS(ROW()-{row_back},10)),"
+            f"{j_ref},"
+            f"OFFSET($T$24,2,0):INDIRECT(ADDRESS(ROW()-{row_back},20)))"
+        )
+        add_val = round(extra_cat_direct.get(cat_key, 0.0), 2)
+        ws[f"T{rr}"].value = f"={base_sumif}+{add_val}" if add_val > 0 else f"={base_sumif}"
+
+    ws[f"T{subtotal_row}"].value = f"=SUM(T{subtotal_row+1}:T{subtotal_row+6})"
+
+    # Conectar Resumen Superior (K2:K11)
+    ws["K2"].value = f"=T{subtotal_row + 1}"
+    ws["K3"].value = f"=T{subtotal_row + 2}"
+    ws["K4"].value = f"=T{subtotal_row + 3}"
+    ws["K5"].value = f"=T{subtotal_row + 4}"
+    ws["K6"].value = f"=T{subtotal_row + 5}"
+    ws["K7"].value = f"=T{subtotal_row + 6}"
+    ws["K8"].value = "=SUM(K2:K7)"
+    ws["K9"].value = f"=I{subtotal_row}"
+    ws["K10"].value = "=Sale-SumCost"
+    ws["K11"].value = "=IFERROR(Profit/Sale,0)"
+
+    # 6. Actualizar Notas del Excel provenientes del Anexo (traducidas si el idioma es Inglés)
+    deliv_txt = annex_xl.get("delivery_time", "6-8 weeks" if is_en else "6-8 semanas")
+    assump_txt = annex_xl.get(
+        "technical_assumptions",
+        "Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias).",
+    )
+    pay1_txt = annex_xl.get("payment_terms_1", "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra")
+    pay2_txt = annex_xl.get("payment_terms_2", "Facturación del 40% contra entrega de material.")
+    pay3_txt = annex_xl.get("payment_terms_3", "Facturación del 20% al término de los trabajos.")
+
+    if is_en:
+        deliv_txt = _translate_es_to_en_fallback(deliv_txt)
+        assump_txt = _translate_es_to_en_fallback(assump_txt)
+        pay1_txt = _translate_es_to_en_fallback(pay1_txt)
+        pay2_txt = _translate_es_to_en_fallback(pay2_txt)
+        pay3_txt = _translate_es_to_en_fallback(pay3_txt)
+
+    ws[f"B{38 + delta}"].value = deliv_txt
+    ws[f"B{41 + delta}"].value = assump_txt
+    ws[f"B{41 + delta}"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws[f"B{48 + delta}"].value = pay1_txt
+    ws[f"B{49 + delta}"].value = pay2_txt
+    ws[f"B{50 + delta}"].value = pay3_txt
+    ws[f"B{54 + delta}"].value = "=N5"
+
+    out_buf = io.BytesIO()
+    wb.save(out_buf)
+    raw_bytes = out_buf.getvalue()
+
+    # 7. Post-procesar XML para limpiar Defined Names con #REF!, ajustar Print_Area y forzar fullCalcOnLoad
+    in_zip = io.BytesIO(raw_bytes)
+    out_zip_buf = io.BytesIO()
+    with zipfile.ZipFile(in_zip, "r") as zin:
+        contents = {name: zin.read(name) for name in zin.namelist()}
+
+    wb_xml = contents["xl/workbook.xml"].decode("utf-8")
+    wb_xml = re.sub(r"<externalReferences>.*?</externalReferences>", "", wb_xml, flags=re.DOTALL)
+    # Eliminar cualquier definedName que contenga #REF! o Table43235
+    wb_xml = re.sub(r"<definedName[^>]*>(?:#REF!|Table43235\[Price\])</definedName>", "", wb_xml)
+    last_print_row = max(58, 57 + delta)
+    wb_xml = re.sub(
+        r"(<definedName[^>]*name=\"_xlnm\.Print_Area\"[^>]*>)[^<]*(</definedName>)",
+        rf"\g<1>'Plantilla-USD'!$B$1:$I${last_print_row}\g<2>",
+        wb_xml,
+    )
+    if "fullCalcOnLoad" not in wb_xml:
+        wb_xml = wb_xml.replace("<calcPr", '<calcPr fullCalcOnLoad="1"')
+    contents["xl/workbook.xml"] = wb_xml.encode("utf-8")
+
+    rels_xml = contents["xl/_rels/workbook.xml.rels"].decode("utf-8")
+    rels_xml = re.sub(r"<Relationship[^>]*externalLink[^>]*/>", "", rels_xml)
+    contents["xl/_rels/workbook.xml.rels"] = rels_xml.encode("utf-8")
+
+    with zipfile.ZipFile(out_zip_buf, "w", zipfile.ZIP_DEFLATED) as zout:
+        for name, data in contents.items():
+            if "externalLinks" in name:
+                continue
+            zout.writestr(name, data)
+
+    return out_zip_buf.getvalue()
+
+
+def _set_cell_background(cell, hex_color: str):
+    shading = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>')
+    cell._tc.get_or_add_tcPr().append(shading)
+
+
+def _set_cell_margins(cell, top=100, bottom=100, left=140, right=140):
+    tcPr = cell._tc.get_or_add_tcPr()
+    tcMar = OxmlElement("w:tcMar")
+    for m, val in [("top", top), ("bottom", bottom), ("left", left), ("right", right)]:
+        node = OxmlElement(f"w:{m}")
+        node.set(qn("w:w"), str(val))
+        node.set(qn("w:type"), "dxa")
+        tcMar.append(node)
+    tcPr.append(tcMar)
+
+
+def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> bytes:
+    """
+    Genera la Propuesta Formal en Word (.docx) sobre la hoja membretada oficial de MTnet,
+    respetando tipografía Inter Tight Light (#162139), encabezados #0057FE, y soporte bilingüe (Español / Inglés).
+    """
+    calc = calculate_proposal(payload)
+    meta = calc["metadata"]
+    summary = calc["summary"]
+    is_en = _is_english(meta)
+    items = [it for it in calc["items"] if float(it.get("qty", 0)) > 0] or calc["items"]
+
+    # Si el idioma seleccionado es Inglés y los anexos siguen con el texto por defecto en español, regenerarlos en inglés
+    annex_w = dict(calc.get("annexes", {}).get("word_details", {}))
+    annex_xl = dict(calc.get("annexes", {}).get("excel_notes", {}))
+    if is_en and ("ANTECEDENTES" in str(annex_w.get("section_title", "")).upper() or "presente documento" in str(annex_w.get("antecedentes", ""))):
+        from parsers import deduce_annexes_from_proposal
+        ded_en = deduce_annexes_from_proposal(payload, "")
+        annex_w = ded_en["annexes"]["word_details"]
+        annex_xl = ded_en["annexes"]["excel_notes"]
+
+    doc = docx.Document(template_docx_path)
+
+    for p in list(doc.paragraphs):
+        p_elem = p._element
+        p_elem.getparent().remove(p_elem)
+
+    DARK_NAVY = RGBColor(0x16, 0x21, 0x39)
+    MTNET_BLUE = RGBColor(0x00, 0x57, 0xFE)
+    SLATE_GRAY = RGBColor(0x63, 0x70, 0x83)
+    WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+
+    def add_styled_para(text: str = "", size: float = 10.0, bold: bool = False, color: RGBColor = DARK_NAVY,
+                        font_name: str = "Inter Tight Light", space_before: float = 0, space_after: float = 6,
+                        align=WD_ALIGN_PARAGRAPH.LEFT):
+        p = doc.add_paragraph()
+        p.alignment = align
+        p.paragraph_format.space_before = Pt(space_before)
+        p.paragraph_format.space_after = Pt(space_after)
+        if text:
+            r = p.add_run(text)
+            r.font.name = font_name
+            r.font.size = Pt(size)
+            r.font.bold = bold
+            r.font.color.rgb = color
+        return p
+
+    # 1. Bloque de Ficha de Propuesta Comercial
+    header_kicker = (
+        f"TECHNICAL & COMMERCIAL PROPOSAL · {meta.get('quote_id', 'SCJ2926-A01')}"
+        if is_en
+        else f"PROPUESTA TÉCNICA Y ECONÓMICA · {meta.get('quote_id', 'SCJ2926-A01')}"
+    )
+    add_styled_para(header_kicker, size=13, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=4, space_after=2)
+    add_styled_para(
+        f"{meta.get('company', 'Cliente')} — {meta.get('project', 'Proyecto')}",
+        size=15, bold=True, color=DARK_NAVY, font_name="Space Grotesk", space_before=0, space_after=8
+    )
+
+    meta_table = doc.add_table(rows=3, cols=4)
+    meta_table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    if is_en:
+        meta_pairs = [
+            [("CLIENT:", meta.get("company", "")), ("QUOTE ID:", meta.get("quote_id", ""))],
+            [("PROJECT:", meta.get("project", "")), ("DATE / VALIDITY:", f"{meta.get('created_date', '')} (Valid {meta.get('validity_days', 10)} days)")],
+            [("SCOPE:", _translate_es_to_en_fallback(meta.get("scope", ""))), ("CURRENCY / TERMS:", f"{meta.get('currency', 'USD')} · Net {meta.get('credit_days', 30)} days")],
+        ]
+    else:
+        meta_pairs = [
+            [("CLIENTE:", meta.get("company", "")), ("FOLIO:", meta.get("quote_id", ""))],
+            [("PROYECTO:", meta.get("project", "")), ("FECHA / VIGENCIA:", f"{meta.get('created_date', '')} (Válida {meta.get('validity_days', 10)} días)")],
+            [("ALCANCE:", meta.get("scope", "")), ("MONEDA / CRÉDITO:", f"{meta.get('currency', 'USD')} · Crédito {meta.get('credit_days', 30)} días")],
+        ]
+    for r_idx, row_pairs in enumerate(meta_pairs):
+        for p_idx, (lbl, val) in enumerate(row_pairs):
+            c_lbl = meta_table.cell(r_idx, p_idx * 2)
+            c_val = meta_table.cell(r_idx, p_idx * 2 + 1)
+            _set_cell_background(c_lbl, "EEF0F5")
+            _set_cell_background(c_val, "FFFFFF")
+            _set_cell_margins(c_lbl, 60, 60, 100, 100)
+            _set_cell_margins(c_val, 60, 60, 100, 100)
+            p1 = c_lbl.paragraphs[0]
+            r1 = p1.add_run(lbl)
+            r1.font.name = "Inter Tight Light"
+            r1.font.size = Pt(9.5)
+            r1.font.bold = True
+            r1.font.color.rgb = MTNET_BLUE
+
+            p2 = c_val.paragraphs[0]
+            r2 = p2.add_run(str(val))
+            r2.font.name = "Inter Tight Light"
+            r2.font.size = Pt(9.5)
+            r2.font.color.rgb = DARK_NAVY
+
+    # 2. Sección de Antecedentes / Background
+    add_styled_para(
+        annex_w.get("section_title", "BACKGROUND" if is_en else "ANTECEDENTES"),
+        size=10.5, bold=True, color=DARK_NAVY, space_before=14, space_after=4
+    )
+    if annex_w.get("subtitle"):
+        add_styled_para(
+            annex_w.get("subtitle", ""),
+            size=10.0, bold=True, color=DARK_NAVY, space_before=0, space_after=6
+        )
+    for para_txt in str(annex_w.get("antecedentes", "")).split("\n\n"):
+        if para_txt.strip():
+            add_styled_para(
+                para_txt.strip(),
+                size=10.0, bold=False, color=DARK_NAVY, space_before=0, space_after=6,
+                align=WD_ALIGN_PARAGRAPH.JUSTIFY
+            )
+
+    # 3. Alcance Técnico y Entregables
+    if annex_w.get("alcance_tecnico"):
+        add_styled_para(
+            "TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN",
+            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=10, space_after=4
+        )
+        for para_txt in str(annex_w.get("alcance_tecnico", "")).split("\n\n"):
+            if para_txt.strip():
+                add_styled_para(
+                    para_txt.strip(),
+                    size=10.0, bold=False, color=DARK_NAVY, space_before=0, space_after=6,
+                    align=WD_ALIGN_PARAGRAPH.JUSTIFY
+                )
+
+    if annex_w.get("entregables"):
+        add_styled_para(
+            "KEY DELIVERABLES" if is_en else "ENTREGABLES CONSIDERADOS",
+            size=10.5, bold=True, color=DARK_NAVY, space_before=8, space_after=4
+        )
+        for line in str(annex_w.get("entregables", "")).splitlines():
+            if line.strip():
+                add_styled_para(line.strip(), size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3)
+
+    # 4. Tabla de Propuesta Económica
+    currency = meta.get("currency", "USD")
+    add_styled_para(
+        f"COMMERCIAL SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA ({currency})",
+        size=11.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=6
+    )
+
+    headers = (
+        ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
+        if is_en
+        else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", f"P. Unitario ({currency})", f"Monto ({currency})"]
+    )
+    col_widths = [Inches(0.55), Inches(0.65), Inches(3.15), Inches(0.85), Inches(0.50), Inches(0.55), Inches(1.05), Inches(1.15)]
+
+    tbl = doc.add_table(rows=1, cols=len(headers))
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+
+    hdr_cells = tbl.rows[0].cells
+    for i, h_text in enumerate(headers):
+        hdr_cells[i].width = col_widths[i]
+        _set_cell_background(hdr_cells[i], "0057FE")
+        _set_cell_margins(hdr_cells[i], 80, 80, 80, 80)
+        p = hdr_cells[i].paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER if i not in (2,) else WD_ALIGN_PARAGRAPH.LEFT
+        run = p.add_run(h_text)
+        run.font.name = "Space Grotesk"
+        run.font.size = Pt(9.0)
+        run.font.bold = True
+        run.font.color.rgb = WHITE
+
+    for idx, item in enumerate(items):
+        row_cells = tbl.add_row().cells
+        bg_hex = "FFFFFF" if idx % 2 == 0 else "F7F9FC"
+        unit_val = str(item.get("unit", "pza"))
+        if is_en and unit_val.lower() == "pza":
+            unit_val = "ea"
+        vals = [
+            str(item.get("code", f"1.{idx+1}")),
+            str(item.get("vendor", "")),
+            str(item.get("description", "")),
+            str(item.get("part_number", "")),
+            f"{float(item.get('qty', 0)):,.0f}",
+            unit_val,
+            f"${float(item.get('unit_price', 0)):,.2f}",
+            f"${float(item.get('amount', 0)):,.2f}",
+        ]
+        for c_i, val in enumerate(vals):
+            row_cells[c_i].width = col_widths[c_i]
+            _set_cell_background(row_cells[c_i], bg_hex)
+            _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
+            p = row_cells[c_i].paragraphs[0]
+            if c_i in (6, 7):
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            elif c_i in (0, 1, 3, 4, 5):
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            else:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            run = p.add_run(val)
+            run.font.name = "Inter Tight Light"
+            run.font.size = Pt(8.5 if c_i == 2 and len(val) > 120 else 9.0)
+            run.font.bold = c_i in (0, 7)
+            run.font.color.rgb = DARK_NAVY
+
+    sub_cells = tbl.add_row().cells
+    for c_i in range(6):
+        _set_cell_background(sub_cells[c_i], "EEF0F5")
+    _set_cell_background(sub_cells[6], "0057FE")
+    _set_cell_background(sub_cells[7], "0056FF")
+    _set_cell_margins(sub_cells[6], 90, 90, 80, 80)
+    _set_cell_margins(sub_cells[7], 90, 90, 80, 80)
+
+    p_sub_lbl = sub_cells[6].paragraphs[0]
+    p_sub_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    r_sub_lbl = p_sub_lbl.add_run(f"Subtotal ({currency})")
+    r_sub_lbl.font.name = "Space Grotesk"
+    r_sub_lbl.font.size = Pt(9.5)
+    r_sub_lbl.font.bold = True
+    r_sub_lbl.font.color.rgb = WHITE
+
+    p_sub_val = sub_cells[7].paragraphs[0]
+    p_sub_val.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    r_sub_val = p_sub_val.add_run(f"${float(summary.get('subtotal_sale', 0)):,.2f}")
+    r_sub_val.font.name = "Inter Tight Light"
+    r_sub_val.font.size = Pt(10.0)
+    r_sub_val.font.bold = True
+    r_sub_val.font.color.rgb = WHITE
+
+    # 5. Condiciones Comerciales y Supuestos Técnicos
+    if is_en:
+        add_styled_para(
+            "COMMERCIAL TERMS & TECHNICAL ASSUMPTIONS",
+            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
+        )
+        add_styled_para(
+            f"• Estimated Delivery Lead Time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}.",
+            size=9.5, bold=True, color=DARK_NAVY, space_before=0, space_after=3
+        )
+        add_styled_para(
+            f"• Technical Assumptions: {_translate_es_to_en_fallback(annex_xl.get('technical_assumptions', ''))}",
+            size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
+        )
+        add_styled_para(
+            f"• Payment & Billing Milestones (Net {meta.get('credit_days', 30)} days): "
+            f"{_translate_es_to_en_fallback(annex_xl.get('payment_terms_1', ''))} | "
+            f"{_translate_es_to_en_fallback(annex_xl.get('payment_terms_2', ''))} | "
+            f"{_translate_es_to_en_fallback(annex_xl.get('payment_terms_3', ''))}",
+            size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
+        )
+        add_styled_para(
+            f"• Taxes & Validity: All prices are expressed in {currency} and exclude 16% VAT (IVA). "
+            f"Prices are subject to change after the expiration date ({meta.get('expires_date', '')}) or if items are purchased separately.",
+            size=9.0, bold=False, color=SLATE_GRAY, space_before=2, space_after=4
+        )
+    else:
+        add_styled_para(
+            "CONDICIONES COMERCIALES Y SUPUESTOS TÉCNICOS",
+            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
+        )
+        add_styled_para(
+            f"• Tiempo estimado de entrega: {annex_xl.get('delivery_time', '6-8 semanas')}.",
+            size=9.5, bold=True, color=DARK_NAVY, space_before=0, space_after=3
+        )
+        add_styled_para(
+            f"• Supuestos Técnicos: {annex_xl.get('technical_assumptions', '')}",
+            size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
+        )
+        add_styled_para(
+            f"• Términos de pago y facturación (Crédito {meta.get('credit_days', 30)} días): "
+            f"{annex_xl.get('payment_terms_1', '')} | {annex_xl.get('payment_terms_2', '')} | {annex_xl.get('payment_terms_3', '')}",
+            size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
+        )
+        add_styled_para(
+            "• Impuestos y vigencia: Los precios están expresados en "
+            f"{currency} y no incluyen el 16% de IVA. Los precios podrán cambiar después de la fecha de caducidad "
+            f"({meta.get('expires_date', '')}) o si las partidas son adquiridas por separado.",
+            size=9.0, bold=False, color=SLATE_GRAY, space_before=2, space_after=4
+        )
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _replace_shape_text(shape, new_text: str):
+    if not shape or not shape.has_text_frame:
+        return
+    tf = shape.text_frame
+    if not tf.paragraphs:
+        tf.text = new_text
+        return
+    p0 = tf.paragraphs[0]
+    font_name = None
+    font_size = None
+    font_bold = None
+    font_color = None
+    if p0.runs:
+        r0 = p0.runs[0]
+        font_name = r0.font.name
+        font_size = r0.font.size
+        font_bold = r0.font.bold
+        if r0.font.color and r0.font.color.type == 1:
+            font_color = r0.font.color.rgb
+
+    lines = str(new_text).split("\n")
+    for idx, line in enumerate(lines):
+        if idx == 0:
+            p = p0
+            p.text = ""
+        else:
+            p = tf.add_paragraph()
+        run = p.add_run()
+        run.text = line
+        if font_name:
+            run.font.name = font_name
+        if font_size:
+            run.font.size = font_size
+        if font_bold is not None:
+            run.font.bold = font_bold
+        if font_color is not None:
+            run.font.color.rgb = font_color
+
+    while len(tf.paragraphs) > len(lines):
+        p_del = tf.paragraphs[-1]._p
+        p_del.getparent().remove(p_del)
+
+
+def _find_shape_by_name(slide, name: str):
+    for sh in slide.shapes:
+        if sh.name == name:
+            return sh
+    return None
+
+
+def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> bytes:
+    """
+    Genera la Presentación Ejecutiva (.pptx) respetando al 100% el Look & Feel de plantilla_presentacion.pptx
+    y adaptando textos al idioma seleccionado (Español o Inglés).
+    """
+    calc = calculate_proposal(payload)
+    meta = calc["metadata"]
+    summary = calc["summary"]
+    is_en = _is_english(meta)
+    active_items = [it for it in calc["items"] if float(it.get("qty", 0)) > 0] or calc["items"]
+
+    annex_p = dict(calc.get("annexes", {}).get("pptx_details", {}))
+    annex_xl = dict(calc.get("annexes", {}).get("excel_notes", {}))
+    if is_en and ("RENOVACIÓN" in str(annex_p.get("summary_headline", "")).upper() or "CÓMPUTO" in str(annex_p.get("cover_title", "")).upper()):
+        from parsers import deduce_annexes_from_proposal
+        ded_en = deduce_annexes_from_proposal(payload, "")
+        annex_p = ded_en["annexes"]["pptx_details"]
+        annex_xl = ded_en["annexes"]["excel_notes"]
+
+    prs = pptx.Presentation(template_pptx_path)
+    slides = list(prs.slides)
+    company = meta.get("company", "Cliente")
+    project = meta.get("project", "Infrastructure Evolution" if is_en else "Evolución de Infraestructura")
+    scope = _translate_es_to_en_fallback(meta.get("scope", "")) if is_en else meta.get("scope", "Propuesta Técnica y Comercial")
+    currency = meta.get("currency", "USD")
+
+    # 1. SLIDE 1: Portada Principal
+    s1 = slides[0]
+    cover_title = annex_p.get("cover_title") or f"{company.upper()} | {project.upper()}"
+    cover_sub = annex_p.get("cover_subtitle") or scope
+    _replace_shape_text(_find_shape_by_name(s1, "Text 1"), cover_title)
+    _replace_shape_text(_find_shape_by_name(s1, "Text 2"), cover_sub)
+
+    # 2. SLIDE 2: Propuesta Integral
+    s2 = slides[1]
+    _replace_shape_text(_find_shape_by_name(s2, "Text 2"), "Executive Summary" if is_en else "Propuesta integral")
+    _replace_shape_text(_find_shape_by_name(s2, "Text 3"), f"{company.upper()} · {project.upper()} ({meta.get('quote_id', '')})")
+    _replace_shape_text(
+        _find_shape_by_name(s2, "Text 8"),
+        annex_p.get("summary_headline") or (f"End-to-end {project} solution backed by MTnet enterprise support" if is_en else f"Solución integral de {project.lower()} con respaldo y garantía empresarial MTnet"),
+    )
+    _replace_shape_text(_find_shape_by_name(s2, "Text 10"), annex_p.get("pillar_1_title") or ("01  Core Infrastructure & Hardware" if is_en else "01  Infraestructura y Equipamiento"))
+    _replace_shape_text(
+        _find_shape_by_name(s2, "Text 11"),
+        annex_p.get("pillar_1_desc") or (f"Supply of {len(active_items)} core line items for {company}." if is_en else f"Suministro de {len(active_items)} partidas principales para {company}."),
+    )
+    _replace_shape_text(_find_shape_by_name(s2, "Text 13"), annex_p.get("pillar_2_title") or ("02  Warranty, Support & Continuity" if is_en else "02  Garantía, Soporte y Continuidad"))
+    _replace_shape_text(
+        _find_shape_by_name(s2, "Text 14"),
+        annex_p.get("pillar_2_desc") or (f"Scope: {scope}. Estimated delivery: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}." if is_en else f"Modalidad: {scope}. Tiempo estimado de entrega: {annex_xl.get('delivery_time', '6-8 semanas')}."),
+    )
+    _replace_shape_text(
+        _find_shape_by_name(s2, "Text 15"),
+        f"Commercial Proposal {meta.get('quote_id', '')} in {currency}. Validity: {meta.get('validity_days', 10)} days."
+        if is_en
+        else f"Propuesta comercial {meta.get('quote_id', '')} en {currency}. Vigencia: {meta.get('validity_days', 10)} días.",
+    )
+
+    # 3. SLIDE 3: Separador de Sección
+    s3 = slides[2]
+    _replace_shape_text(_find_shape_by_name(s3, "Text 1"), project)
+    _replace_shape_text(_find_shape_by_name(s3, "Text 2"), f"{company.upper()} · {scope.upper()}")
+
+    # 4. SLIDE 4: Situación Actual y Objetivo
+    s4 = slides[3]
+    _replace_shape_text(_find_shape_by_name(s4, "Text 2"), "Current Situation & Objective" if is_en else "Situación actual y objetivo")
+    _replace_shape_text(_find_shape_by_name(s4, "Text 3"), f"{company.upper()} | {project.upper()}")
+    curr_bullets = list(annex_p.get("current_situation") or [])
+    prop_bullets = list(annex_p.get("proposed_solution") or [])
+    while len(curr_bullets) < 3:
+        curr_bullets.append("Operational continuity and technological scalability." if is_en else "Continuidad operativa y escalabilidad tecnológica.")
+    while len(prop_bullets) < 3:
+        prop_bullets.append("Manufacturer warranty and certified engineering support by MTnet." if is_en else "Garantía y acompañamiento especializado por ingeniería MTnet.")
+
+    _replace_shape_text(_find_shape_by_name(s4, "Text 8"), "Context & Requirements" if is_en else "Contexto y requerimientos")
+    _replace_shape_text(_find_shape_by_name(s4, "Text 10"), curr_bullets[0])
+    _replace_shape_text(_find_shape_by_name(s4, "Text 12"), curr_bullets[1])
+    _replace_shape_text(_find_shape_by_name(s4, "Text 14"), curr_bullets[2])
+
+    _replace_shape_text(_find_shape_by_name(s4, "Text 15"), "MTnet Proposed Solution" if is_en else "Solución propuesta MTnet")
+    _replace_shape_text(_find_shape_by_name(s4, "Text 17"), prop_bullets[0])
+    _replace_shape_text(_find_shape_by_name(s4, "Text 19"), prop_bullets[1])
+    _replace_shape_text(_find_shape_by_name(s4, "Text 21"), prop_bullets[2])
+    _replace_shape_text(_find_shape_by_name(s4, "Text 22"), _translate_es_to_en_fallback(annex_xl.get("technical_assumptions", ""))[:140] if is_en else annex_xl.get("technical_assumptions", "")[:140])
+
+    # 5. SLIDE 5: Especificaciones de las Partidas Principales
+    s5 = slides[4]
+    _replace_shape_text(_find_shape_by_name(s5, "Text 2"), "Solution Specifications" if is_en else "Especificaciones de la solución")
+    _replace_shape_text(_find_shape_by_name(s5, "Text 3"), f"CORE LINE ITEMS · {company.upper()}" if is_en else f"PARTIDAS PRINCIPALES · {company.upper()}")
+    card_pairs = [("Text 9", "Text 10"), ("Text 12", "Text 13"), ("Text 15", "Text 16"), ("Text 18", "Text 19")]
+    for c_idx, (title_sh, desc_sh) in enumerate(card_pairs):
+        if c_idx < len(active_items):
+            it = active_items[c_idx]
+            first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+            _replace_shape_text(
+                _find_shape_by_name(s5, title_sh),
+                f"{it.get('vendor', '')} {it.get('part_number', '')} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})",
+            )
+            _replace_shape_text(_find_shape_by_name(s5, desc_sh), first_line[:95])
+        else:
+            _replace_shape_text(_find_shape_by_name(s5, title_sh), "Support & Warranty" if is_en else "Soporte y Garantía")
+            _replace_shape_text(_find_shape_by_name(s5, desc_sh), f"Lead time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}" if is_en else f"Entrega estimada: {annex_xl.get('delivery_time', '6-8 semanas')}")
+    _replace_shape_text(
+        _find_shape_by_name(s5, "Text 20"),
+        f"Validated configurations for {company}. Reference Quote ID: {meta.get('quote_id', 'SCJ2926-A01')}."
+        if is_en
+        else f"Configuraciones validadas para {company}. Folio de referencia: {meta.get('quote_id', 'SCJ2926-A01')}.",
+    )
+
+    # 6. SLIDE 12: INVERSIÓN CONSOLIDADA
+    s12 = slides[11]
+    _replace_shape_text(_find_shape_by_name(s12, "Text 2"), "Consolidated Investment" if is_en else "Inversión consolidada")
+    _replace_shape_text(
+        _find_shape_by_name(s12, "Text 3"),
+        f"COMMERCIAL PROPOSAL SCHEDULE · {currency} (QUOTE {meta.get('quote_id', '')})"
+        if is_en
+        else f"IMPORTES DE LA PROPUESTA COMERCIAL · {currency} (FOLIO {meta.get('quote_id', '')})",
+    )
+    _replace_shape_text(_find_shape_by_name(s12, "Text 9"), "CONCEPT / LINE ITEM" if is_en else "CONCEPTO / PARTIDA")
+    _replace_shape_text(_find_shape_by_name(s12, "Text 10"), f"AMOUNT ({currency})" if is_en else f"IMPORTE ({currency})")
+
+    row_shape_pairs = [
+        ("Text 12", "Text 13"),
+        ("Text 15", "Text 16"),
+        ("Text 18", "Text 19"),
+        ("Text 21", "Text 22"),
+    ]
+
+    display_rows = []
+    if len(active_items) <= 4:
+        for it in active_items:
+            first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+            label = f"{it.get('code', '')} {it.get('vendor', '')} {first_line[:52]} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})"
+            display_rows.append((label, f"${float(it.get('amount', 0)):,.2f}"))
+    else:
+        for it in active_items[:3]:
+            first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+            label = f"{it.get('code', '')} {it.get('vendor', '')} {first_line[:52]} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})"
+            display_rows.append((label, f"${float(it.get('amount', 0)):,.2f}"))
+        rest_amt = sum(float(x.get("amount", 0)) for x in active_items[3:])
+        add_lbl = f"Additional items ({len(active_items) - 3} complementary items)" if is_en else f"Partidas adicionales ({len(active_items) - 3} conceptos complementarios)"
+        display_rows.append((add_lbl, f"${rest_amt:,.2f}"))
+
+    while len(display_rows) < 4:
+        display_rows.append(("—", "$0.00"))
+
+    for r_i, (c_sh, a_sh) in enumerate(row_shape_pairs):
+        _replace_shape_text(_find_shape_by_name(s12, c_sh), display_rows[r_i][0])
+        _replace_shape_text(_find_shape_by_name(s12, a_sh), display_rows[r_i][1])
+
+    _replace_shape_text(_find_shape_by_name(s12, "Text 24"), f"CONSOLIDATED SUBTOTAL ({currency})" if is_en else f"SUBTOTAL CONSOLIDADO ({currency})")
+    _replace_shape_text(_find_shape_by_name(s12, "Text 25"), f"${float(summary.get('subtotal_sale', 0)):,.2f}")
+    _replace_shape_text(
+        _find_shape_by_name(s12, "Text 26"),
+        (
+            f"Prices in {currency} before 16% VAT. Validity: {meta.get('validity_days', 10)} days ({meta.get('expires_date', '')}). "
+            f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}."
+        )
+        if is_en
+        else (
+            f"Precios en {currency} antes de IVA (16%). Vigencia: {meta.get('validity_days', 10)} días ({meta.get('expires_date', '')}). "
+            f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {annex_xl.get('delivery_time', '6-8 semanas')}."
+        ),
+    )
+
+    # 7. SLIDE 13: Secuencia recomendada de implementación
+    s13 = slides[12]
+    _replace_shape_text(_find_shape_by_name(s13, "Text 2"), "Recommended Implementation Sequence" if is_en else "Secuencia recomendada de implementación")
+    _replace_shape_text(_find_shape_by_name(s13, "Text 3"), f"TECHNICAL ALIGNMENT & DEPLOYMENT MILESTONES · {company.upper()}" if is_en else f"ALINEACIÓN TÉCNICA Y VALIDACIÓN DE RESULTADOS · {company.upper()}")
+    steps = (
+        [
+            ("Discovery", "Confirm site requirements, locations, and operational scope."),
+            ("Validation", "Approve final factory configurations and purchase order."),
+            ("Supply & Integration", "Controlled hardware delivery and on-site deployment."),
+            ("Testing & Handover", "Verify operation, warranties, and sign-off documentation."),
+        ]
+        if is_en
+        else (
+            annex_p.get("steps")
+            or [
+                ("Levantamiento", "Confirmar requerimientos, sedes y alcance operativo."),
+                ("Validación", "Aprobar configuraciones técnicas y orden de compra."),
+                ("Suministro / Integración", "Entrega controlada y despliegue de equipamiento."),
+                ("Pruebas y Entrega", "Verificar operación, garantías y acta de cierre."),
+            ]
+        )
+    )
+    step_shapes = [("Text 10", "Text 11"), ("Text 14", "Text 15"), ("Text 18", "Text 19"), ("Text 22", "Text 23")]
+    for idx_s, (st_title_sh, st_desc_sh) in enumerate(step_shapes):
+        if idx_s < len(steps):
+            st_item = steps[idx_s]
+            st_t = st_item[0] if isinstance(st_item, (list, tuple)) else st_item.get("title", f"Phase {idx_s+1}")
+            st_d = st_item[1] if isinstance(st_item, (list, tuple)) else st_item.get("desc", "")
+            _replace_shape_text(_find_shape_by_name(s13, st_title_sh), st_t)
+            _replace_shape_text(_find_shape_by_name(s13, st_desc_sh), st_d)
+
+    _replace_shape_text(
+        _find_shape_by_name(s13, "Text 24"),
+        "Timeline and milestones will be defined upon approval of final technical scope."
+        if is_en
+        else "La calendarización se establecerá una vez aprobados el alcance y las condiciones técnicas de cada frente.",
+    )
+
+    keep_nidec_diagrams = bool(annex_p.get("keep_all_template_slides", False))
+    if not keep_nidec_diagrams:
+        indices_to_remove = [16, 15, 14, 13, 10, 9, 8, 7, 6, 5]
+        sldIdLst = prs.slides._sldIdLst
+        for rem_idx in indices_to_remove:
+            if rem_idx < len(sldIdLst):
+                rId = sldIdLst[rem_idx].rId
+                prs.part.drop_rel(rId)
+                del sldIdLst[rem_idx]
+
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()

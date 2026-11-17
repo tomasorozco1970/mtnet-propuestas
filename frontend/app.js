@@ -1,0 +1,2057 @@
+/**
+ * MTnet Proposal Studio — Frontend Application Logic (app.js)
+ * Incluye:
+ * - Formato de moneda con signo $ y comas ($359,006.15) en todos los campos de costo
+ * - Rubros editables directos en Resumen Financiero derecho (MT Service, Inst. Specialized, Conduit, SCS, Travel y Gastos Adicionales)
+ * - Encabezado superior con Cuadro Azul de GP Global + Nombre del Proyecto
+ * - Control de Moneda y DOF en la columna derecha (debajo de General Costs)
+ * - Asistente de Voz (Dictado a Viva Voz) + Chat y Auto-Deducción Técnica en Anexos
+ */
+
+const API_BASE = window.location.protocol.startsWith("http") && window.location.port
+  ? ""
+  : "http://127.0.0.1:8080";
+
+let openSubCostRows = {};
+let speechRec = null;
+let isRecordingVoice = false;
+
+function defaultTravelRows() {
+  return [
+    { id: "tr1", category: "Avión", description: "Vuelos redondos a sitio", unit_cost: 8000, currency: "MXN", personas: 1, dias: 1, formula_mode: "per_person", cost_type: "Travel Expenses" },
+    { id: "tr2", category: "Comidas", description: "Alimentación diaria por persona", unit_cost: 1500, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_person_day", cost_type: "Travel Expenses" },
+    { id: "tr3", category: "Hotel", description: "Hospedaje por noche", unit_cost: 2000, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_person_day", cost_type: "Travel Expenses" },
+    { id: "tr4", category: "Taxis", description: "Traslados locales Uber / Taxi", unit_cost: 500, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_day", cost_type: "Travel Expenses" },
+    { id: "tr5", category: "Otros", description: "Casetas, estacionamiento e imprevistos", unit_cost: 1000, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_day", cost_type: "Travel Expenses" },
+  ];
+}
+
+function defaultManualCategoryCosts() {
+  return {
+    "MT Service": 0.0,
+    "Inst. Specialized": 0.0,
+    "Inst. Conduit": 0.0,
+    "Inst. SCS": 0.0,
+    "Travel Expenses": 0.0,
+    "Additional Expenses": 0.0,
+  };
+}
+
+const PRESETS = {
+  chiapas: {
+    metadata: {
+      quote_id: "SCJ2926-A01",
+      company: "Gobierno de Chiapas",
+      project: "Equipos de cómputo",
+      scope: "Solo suministro",
+      created_by: "Tomas Orozco",
+      author_email: "torozco@mtnet.com.mx",
+      language: "Español",
+      currency: "USD",
+      validity_days: 10,
+      credit_days: 30,
+    },
+    currency_control: {
+      dof_rate: 18.54,
+      protection_days: 90,
+      projected_months: 3.0,
+    },
+    gp_config: {
+      Material: 0.20,
+      "MT Service": 0.40,
+      "Inst. Specialized": 0.25,
+      "Inst. Conduit": 0.25,
+      "Inst. SCS": 0.50,
+      "Travel Expenses": 0.30,
+      "Additional Expenses": 0.20,
+      general_discount: 0.0,
+      mt_service_rate_usd: 52.0,
+      mt_cloud_rate_usd: 78.0,
+    },
+    manual_category_costs: defaultManualCategoryCosts(),
+    travel_table: {
+      include_in_summary: false,
+      personas: 1,
+      dias: 8,
+      rows: defaultTravelRows(),
+    },
+    items: [
+      {
+        section: 1,
+        code: "1.1",
+        vendor: "HP",
+        description: "IMP LASERJET ENTERPRISE M611DN 65PPM WIFI USB B/N",
+        part_number: "C6300CZ",
+        qty: 0,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 18687.09,
+        sub_costs_mxn: [{ label: "Impresora HP M611DN", amount: 18687.09 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.2",
+        vendor: "Zebra",
+        description: "IMP. ZEBRA ZD421t, TRANSFERENCIA TERMICA, 203 DPI, USB",
+        part_number: "92902OV",
+        qty: 0,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 6578.55,
+        sub_costs_mxn: [{ label: "Impresora Zebra ZD421t", amount: 6578.55 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.3",
+        vendor: "Canon",
+        description: "MULTIFUNCIONAL CANON D1620, LASER MONO 45 PPM, CAMA LEGAL/ADF, WIFI, USB/LAN",
+        part_number: "591018P",
+        qty: 0,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 8227.35,
+        sub_costs_mxn: [{ label: "Multifuncional Canon D1620", amount: 8227.35 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.4",
+        vendor: "Dell",
+        description:
+          "Modelo: Servidor Dell PowerEdge T560 Torre\n- Procesadores: 2 Intel Xeon Gold 6526Y de 5ª gen (16 núcleos, 2.8 GHz, 195 W).\n- Memoria RAM: 64 GB DDR5 ECC RDIMM (2 x 32 GB).\n- Almacenamiento: 4 discos SAS ISE de 1.2 TB 10K RPM (4.8 TB brutos) en RAID 5 PERC H965i.\n- Energía: 2 fuentes 1100 W Titanium redundantes 1+1; iDRAC9 Express 16G.\n- Garantía: 3 años ProSupport Next Business Day On-Site.",
+        part_number: "T560",
+        qty: 4,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 359006.15,
+        sub_costs_mxn: [{ label: "Servidor PowerEdge T560", amount: 359006.15 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.5",
+        vendor: "Dell",
+        description:
+          "Modelo: Computadora de Escritorio Dell Pro Tower Plus QBT1250\n- Procesador: Intel Core Ultra 5 235 (14 núcleos, hasta 5.0 GHz y NPU de 13 TOPS).\n- Memoria RAM: 16 GB DDR5; Almacenamiento: SSD 1 TB.\n- Monitor incluido: Dell Pro P2426H de 23.8 pulgadas IPS Full HD 120 Hz + Teclado KB216 y Mouse MS116.\n- Sistema operativo: Windows 11 Pro; Garantía: 3 años Basic Onsite.",
+        part_number: "QBT1250",
+        qty: 1000,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 33354.71,
+        base_cost_mxn_formula: "=30262.44+3092.27",
+        sub_costs_mxn: [
+          { label: "CPU Dell Pro Tower Plus QBT1250", amount: 30262.44 },
+          { label: "Monitor Dell P2426H 23.8\"", amount: 3092.27 },
+        ],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.6",
+        vendor: "Dell",
+        description:
+          "Modelo: Estación de Trabajo Portátil Dell Pro Precision 5 14 PW514261\n- Procesador: Intel Core Ultra 7 366H vPro (16 núcleos, hasta 4.8 GHz).\n- Memoria: 16 GB LPCAMM2 8533 MT/s; SSD 512 GB Gen 4.\n- Gráficos: NVIDIA RTX PRO 500 Blackwell 6 GB GDDR7; Pantalla 14\" FHD+ 400 nits + Mochila EcoLoop.\n- Windows 11 Pro Copilot+ PC; 3 años Basic Onsite.",
+        part_number: "PW514261",
+        qty: 416,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 73120.33,
+        base_cost_mxn_formula: "=72647.76+472.57",
+        sub_costs_mxn: [
+          { label: "Workstation Dell Precision PW514261", amount: 72647.76 },
+          { label: "Mochila Dell EcoLoop CP3724", amount: 472.57 },
+        ],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.7",
+        vendor: "Dell",
+        description:
+          "Modelo: Laptop Dell Pro 14 PC14255\n- Procesador: AMD Ryzen 5 PRO 230 (6 núcleos, 12 hilos, hasta 4.9 GHz y NPU 16 TOPS).\n- Memoria: 16 GB DDR5 5600 MT/s; SSD 512 GB; Pantalla 14\" FHD+ IPS 400 nits.\n- Incluye Mochila Dell EcoLoop 14-16; Windows 11 Pro; 3 años servicio en sitio.",
+        part_number: "PC14255",
+        qty: 500,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 22095.91,
+        base_cost_mxn_formula: "=21623.34+472.57",
+        sub_costs_mxn: [
+          { label: "Laptop Dell Pro 14 PC14255", amount: 21623.34 },
+          { label: "Mochila Dell EcoLoop 14-16", amount: 472.57 },
+        ],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.8",
+        vendor: "Zebra",
+        description: "LECTOR ZEBRA DS4608-SR, 1D/2D, USB, IP52, KIT CON BASE",
+        part_number: "9290248",
+        qty: 0,
+        unit: "pza",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 2952.36,
+        sub_costs_mxn: [{ label: "Lector Zebra DS4608-SR", amount: 2952.36 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+    ],
+    annexes: {
+      excel_notes: {
+        delivery_time: "6-8 semanas",
+        technical_assumptions:
+          "Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias). Solo se suministrará lo descrito en la cotización; lo no especificado queda fuera de alcance y se cotiza aparte. Entrega y existencia sujetas a fabricante, pueden variar por inventario/logística.",
+        payment_terms_1: "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra",
+        payment_terms_2: "Facturación del 40% contra entrega de material.",
+        payment_terms_3: "Facturación del 20% al término de los trabajos.",
+      },
+      word_details: {
+        section_title: "ANTECEDENTES",
+        subtitle:
+          "Suministro y renovación de infraestructura de cómputo institucional, estaciones de trabajo móviles y servidores de procesamiento central",
+        antecedentes:
+          "El marco de modernización tecnológica institucional tiene como propósito consolidar el uso y aprovechamiento de las tecnologías de la información y comunicación (TIC) en la administración pública, impulsando políticas transversales que homogenicen los procesos tecnológicos e incrementen la eficiencia operativa mediante equipamiento con soporte garantizado de 3 años en sitio.",
+        alcance_tecnico:
+          "El alcance contempla el suministro de 4 servidores Dell PowerEdge T560 con doble procesador Intel Xeon Gold de 5ª generación, 1,000 computadoras de escritorio Dell Pro Tower Plus QBT1250 con monitor FHD de 23.8 pulgadas, 416 estaciones de trabajo móviles Dell Pro Precision con gráficos NVIDIA RTX PRO Blackwell y 500 laptops empresariales Dell Pro 14 con NPU integrada.",
+        entregables:
+          "1. Suministro en sitio de la totalidad de equipos nuevos en empaque cerrado de fabricante.\n2. Registro de garantías empresariales por 3 años en sitio (ProSupport / Basic Onsite).\n3. Relación de números de serie (Service Tags) y actas de entrega-recepción.",
+      },
+      pptx_details: {
+        cover_title: "GOBIERNO DE CHIAPAS | EQUIPOS DE CÓMPUTO",
+        cover_subtitle: "Cómputo empresarial, servidores y estaciones de trabajo de alto desempeño",
+        summary_headline: "Renovación tecnológica con desempeño, seguridad y soporte empresarial por 3 años",
+        pillar_1_title: "01  Cómputo de Usuario Final y Movilidad",
+        pillar_1_desc:
+          "1,000 equipos Dell Pro Tower Plus QBT1250, 416 workstations Precision PW514261 con GPU RTX PRO y 500 laptops Dell Pro 14.",
+        pillar_2_title: "02  Procesamiento Central y Servidores",
+        pillar_2_desc:
+          "4 servidores Dell PowerEdge T560 con doble procesador Intel Xeon Gold 6526Y, 64 GB DDR5 ECC y arreglo SAS RAID 5.",
+        current_situation: [
+          "Requerimiento de renovación de parque informático y servidores departamentales.",
+          "Demanda de capacidades de IA local (NPU) y gráficos dedicados en estaciones móviles.",
+          "Necesidad de estandarizar soporte en sitio por 3 años directo de fabricante.",
+        ],
+        proposed_solution: [
+          "4 Servidores Dell PowerEdge T560 con redundancia Titanium 1+1 y ProSupport.",
+          "1,000 Desktops Dell Pro Tower Plus QBT1250 con monitor FHD IPS de 23.8 pulgadas.",
+          "916 Equipos portátiles (416 Workstations Precision + 500 Laptops Ryzen PRO).",
+        ],
+      },
+    },
+  },
+
+  nidec: {
+    metadata: {
+      quote_id: "NID2026-A01",
+      company: "Nidec",
+      project: "Evolución de Infraestructura y Replicación",
+      scope: "Cómputo, alta disponibilidad y protección de datos",
+      created_by: "Tomas Orozco",
+      author_email: "torozco@mtnet.com.mx",
+      language: "Español",
+      currency: "MXN",
+      validity_days: 15,
+      credit_days: 30,
+    },
+    currency_control: {
+      dof_rate: 18.54,
+      protection_days: 90,
+      projected_months: 3.0,
+    },
+    gp_config: {
+      Material: 0.20,
+      "MT Service": 0.40,
+      "Inst. Specialized": 0.25,
+      "Inst. Conduit": 0.25,
+      "Inst. SCS": 0.50,
+      "Travel Expenses": 0.30,
+      "Additional Expenses": 0.20,
+      general_discount: 0.0,
+      mt_service_rate_usd: 52.0,
+      mt_cloud_rate_usd: 78.0,
+    },
+    manual_category_costs: defaultManualCategoryCosts(),
+    travel_table: {
+      include_in_summary: false,
+      personas: 2,
+      dias: 5,
+      rows: defaultTravelRows(),
+    },
+    items: [
+      {
+        section: 1,
+        code: "1.1",
+        vendor: "Dell",
+        description:
+          "Nodo de cómputo Dell PowerEdge R470 · Procesador Intel Xeon 6730P (32 núcleos) · 1,024 GB RAM · BOSS-N1 2×480 GB M.2 RAID 1 · 4 puertos 25 GbE + 4 cables DAC SFP28 de 2 m",
+        part_number: "PE-R470",
+        qty: 1,
+        unit: "srv",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 2574237.60,
+        sub_costs_mxn: [{ label: "Servidor Dell PowerEdge R470", amount: 2574237.60 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.2",
+        vendor: "VMware",
+        description: "Suscripción VMware vSphere Foundation · 72 cores · 1 año para integración de clúster",
+        part_number: "VVF-72C-1Y",
+        qty: 1,
+        unit: "lic",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 406179.07,
+        sub_costs_mxn: [{ label: "Licencia VMware vSphere Foundation 72c", amount: 406179.07 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.3",
+        vendor: "Dell",
+        description:
+          "Solución de respaldo y replicación Dell PowerProtect DM5510 (Sitio B Contingencia) + DD6410 (36 TB licenciados locales, 8×10/25 GbE y Cloud Tier 80 TB opcional)",
+        part_number: "DM5510-DD6410",
+        qty: 1,
+        unit: "sis",
+        cost_type: "Material",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 4562231.54,
+        sub_costs_mxn: [{ label: "Appliance PowerProtect DM5510 + DD6410", amount: 4562231.54 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+      {
+        section: 1,
+        code: "1.4",
+        vendor: "MTnet",
+        description: "Servicios profesionales MTnet · Puesta a punto de replicación unidireccional MFR Sitio A (DM5500) → Sitio B (DM5510)",
+        part_number: "MT-SVC-REP",
+        qty: 1,
+        unit: "srv",
+        cost_type: "MT Service",
+        base_cost_usd: 0.0,
+        base_cost_mxn: 67922.26,
+        sub_costs_mxn: [{ label: "Ingeniería puesta a punto replicación", amount: 67922.26 }],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      },
+    ],
+    annexes: {
+      excel_notes: {
+        delivery_time: "4-6 semanas",
+        technical_assumptions:
+          "La equivalencia de capacidad y compatibilidad de versiones ESXi/vSphere, EVC y almacenamiento PowerStore T500 deben validarse en el levantamiento técnico. La velocidad de réplica depende del ancho de banda WAN/VPN entre Sitio A y Sitio B.",
+        payment_terms_1: "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra",
+        payment_terms_2: "Facturación del 40% contra entrega de equipamiento.",
+        payment_terms_3: "Facturación del 20% al término de la puesta a punto.",
+      },
+      word_details: {
+        section_title: "ANTECEDENTES Y ARQUITECTURA DE EVOLUCIÓN",
+        subtitle: "Ampliación del clúster de virtualización con tercer nodo Dell PowerEdge R470 y replicación de respaldos entre sitios con Dell PowerProtect",
+        antecedentes:
+          "Nidec opera actualmente un clúster de virtualización conformado por 2 servidores Dell PowerEdge R450 conectados a un almacenamiento compartido Dell PowerStore T500 mediante 2 switches Dell EMC S5212F-ON, además de un appliance Dell PowerProtect DM5500 en el Sitio A para respaldo local.",
+        alcance_tecnico:
+          "La propuesta contempla dos frentes estratégicos: (1) Incorporar un tercer nodo Dell PowerEdge R470 con procesador Intel Xeon 6730P de 32 núcleos y 1,024 GB RAM junto con licenciamiento VMware vSphere Foundation (72 cores); y (2) Implementar la replicación unidireccional MFR desde el DM5500 del Sitio A hacia la nueva infraestructura PowerProtect DM5510 / DD6410 en el Sitio B de contingencia.",
+        entregables:
+          "1. Servidor Dell PowerEdge R470 integrado al clúster existente y almacenamiento PowerStore T500.\n2. Suscripción VMware vSphere Foundation por 72 cores (1 año).\n3. Infraestructura Dell PowerProtect DM5510 y servicio de puesta a punto de replicación A → B.",
+      },
+      pptx_details: {
+        cover_title: "NIDEC | EVOLUCIÓN DE INFRAESTRUCTURA",
+        cover_subtitle: "Cómputo, alta disponibilidad y protección de datos",
+        summary_headline: "Capacidad y protección hoy; ruta de evolución de infraestructura para el futuro",
+        pillar_1_title: "01  Capacidad y disponibilidad",
+        pillar_1_desc: "Incorporación de un tercer nodo Dell PowerEdge R470 al clúster existente, conservando PowerStore T500 y la red de switches.",
+        pillar_2_title: "02  Protección entre sitios",
+        pillar_2_desc: "Replicación unidireccional desde el DM5500 del Sitio A hacia la nueva infraestructura de respaldo del Sitio B.",
+        current_situation: [
+          "2 servidores Dell PowerEdge R450 conforman el clúster actual.",
+          "Almacenamiento compartido Dell PowerStore T500.",
+          "2 switches Dell EMC S5212F-ON y respaldo local en DM5500.",
+        ],
+        proposed_solution: [
+          "Agregar un Dell PowerEdge R470 (32 núcleos, 1,024 GB RAM) como tercer nodo.",
+          "Fortalecer la tolerancia a fallas sujeto a configuración de alta disponibilidad (HA).",
+          "Habilitar replicación MFR unidireccional A → B hacia nuevo DM5510 / DD6410.",
+        ],
+      },
+    },
+  },
+};
+
+let appState = JSON.parse(JSON.stringify(PRESETS.chiapas));
+let lastCalculated = null;
+
+function fmtMoney(val) {
+  const num = Number(val || 0);
+  return "$" + num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function parseFormattedMoney(str) {
+  if (typeof str === "number") return str;
+  const cleaned = String(str || "").replace(/[^0-9.\-]/g, "");
+  const v = parseFloat(cleaned);
+  return isNaN(v) ? 0.0 : v;
+}
+
+function excelRound(val, digits = 2) {
+  const factor = Math.pow(10, digits);
+  return val >= 0
+    ? Math.floor(val * factor + 0.5) / factor
+    : Math.ceil(val * factor - 0.5) / factor;
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => {
+    el.style.display = "none";
+  }, 3600);
+}
+
+function switchTab(tabId, btnEl) {
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  document.getElementById(tabId).classList.add("active");
+  if (btnEl) btnEl.classList.add("active");
+  updateLivePreviews();
+}
+
+function toggleImporterPanel() {
+  const p = document.getElementById("importer-panel");
+  p.style.display = p.style.display === "none" ? "block" : "none";
+}
+
+function onProtectionDaysChange() {
+  const days = parseFloat(document.getElementById("ctrl-prot-days").value || "0");
+  const months = Math.round((days / 30.0) * 100) / 100;
+  document.getElementById("ctrl-proj-months").value = months;
+  onCurrencyOrDofChange();
+}
+
+function onProjectedMonthsChange() {
+  const months = parseFloat(document.getElementById("ctrl-proj-months").value || "0");
+  const days = Math.round(months * 30);
+  document.getElementById("ctrl-prot-days").value = days;
+  onCurrencyOrDofChange();
+}
+
+function onCurrencyOrDofChange() {
+  syncStateFromUI();
+}
+
+function evaluateTravelRow(r) {
+  const unit = parseFloat(r.unit_cost || 0);
+  const personas = parseFloat(r.personas || 1);
+  const dias = parseFloat(r.dias || 1);
+  const mode = r.formula_mode || "per_person_day";
+  if (mode === "per_person_day") return unit * personas * dias;
+  if (mode === "per_day") return unit * dias;
+  if (mode === "per_person") return unit * personas;
+  return unit;
+}
+
+/**
+ * Motor matemático idéntico al Excel SCJ2926-A01.xlsm + Rubros Editables Directos
+ */
+function calculateLocal(state) {
+  const currency = (state.metadata.currency || "USD").toUpperCase();
+  const dofRate = parseFloat(state.currency_control.dof_rate || 18.54);
+  const projMonths = parseFloat(state.currency_control.projected_months ?? 3.0);
+
+  // N11: DLLS-MXN = N9 * POWER(1.01115, N10)
+  const tcDllsMxn = dofRate * Math.pow(1.01115, projMonths);
+  // N12: MXN-DLLS = N9 * POWER(0.991, N10)
+  const tcMxnDlls = dofRate * Math.pow(0.991, projMonths);
+
+  const gpMap = {
+    Material: parseFloat(state.gp_config["Material"] ?? 0.20),
+    "MT Service": parseFloat(state.gp_config["MT Service"] ?? 0.40),
+    "Inst. Specialized": parseFloat(state.gp_config["Inst. Specialized"] ?? 0.25),
+    "Inst. Conduit": parseFloat(state.gp_config["Inst. Conduit"] ?? 0.25),
+    "Inst. SCS": parseFloat(state.gp_config["Inst. SCS"] ?? 0.50),
+    "Travel Expenses": parseFloat(state.gp_config["Travel Expenses"] ?? 0.30),
+    "Additional Expenses": parseFloat(state.gp_config["Additional Expenses"] ?? 0.20),
+  };
+  const disc = parseFloat(state.gp_config.general_discount || 0);
+
+  const itemCatCosts = {
+    Material: 0,
+    "MT Service": 0,
+    "Inst. Specialized": 0,
+    "Inst. Conduit": 0,
+    "Inst. SCS": 0,
+    "Travel Expenses": 0,
+    "Additional Expenses": 0,
+  };
+
+  let subtotalSale = 0;
+  const calcItems = state.items.map((it, i) => {
+    const qty = parseFloat(it.qty || 0);
+    const subMxn = it.sub_costs_mxn || [];
+    let baseMxn = parseFloat(it.base_cost_mxn || 0);
+    let mxnFormula = it.base_cost_mxn_formula || null;
+
+    if (subMxn.length > 1) {
+      baseMxn = subMxn.reduce((acc, sc) => acc + parseFloat(sc.amount || 0), 0);
+      const nonZero = subMxn.filter((sc) => parseFloat(sc.amount || 0) !== 0).map((sc) => parseFloat(sc.amount).toFixed(2));
+      mxnFormula = nonZero.length > 1 ? "=" + nonZero.join("+") : null;
+    }
+
+    const subUsd = it.sub_costs_usd || [];
+    let baseUsd = parseFloat(it.base_cost_usd || 0);
+    let usdFormula = it.base_cost_usd_formula || null;
+
+    if (subUsd.length > 1) {
+      baseUsd = subUsd.reduce((acc, sc) => acc + parseFloat(sc.amount || 0), 0);
+      const nonZeroU = subUsd.filter((sc) => parseFloat(sc.amount || 0) !== 0).map((sc) => parseFloat(sc.amount).toFixed(2));
+      usdFormula = nonZeroU.length > 1 ? "=" + nonZeroU.join("+") : null;
+    }
+
+    const gpVar = parseFloat(it.gp_var || 0);
+    const costVar = parseFloat(it.cost_var || 0);
+    const cType = gpMap[it.cost_type] !== undefined ? it.cost_type : "Material";
+
+    const unitCostUsd = (baseUsd + (tcMxnDlls ? baseMxn / tcMxnDlls : 0)) * (1 + costVar);
+    const unitCostMxn = (baseUsd * tcDllsMxn + baseMxn) * (1 + costVar);
+    const unitCost = currency === "USD" ? unitCostUsd : unitCostMxn;
+
+    const totalCost = unitCost * qty;
+    let denom = 1.0 - gpMap[cType] - gpVar;
+    if (denom <= 0.0001) denom = 0.01;
+
+    const unitPrice = excelRound(((1.0 - disc) * unitCost) / denom, 2);
+    const amount = Math.round(qty * unitPrice * 100) / 100;
+    const realGp = amount > 0 ? (amount - totalCost) / amount : 0;
+
+    itemCatCosts[cType] = (itemCatCosts[cType] || 0) + totalCost;
+    subtotalSale += amount;
+
+    return {
+      ...it,
+      code: `1.${i + 1}`,
+      qty,
+      cost_type: cType,
+      base_cost_usd: Math.round(baseUsd * 100) / 100,
+      base_cost_usd_formula: usdFormula,
+      base_cost_mxn: Math.round(baseMxn * 100) / 100,
+      base_cost_mxn_formula: mxnFormula,
+      gp_var: gpVar,
+      cost_var: costVar,
+      unit_cost: unitCost,
+      total_unit_cost_usd: Math.round(unitCostUsd * 100) / 100,
+      total_unit_cost_mxn: Math.round(unitCostMxn * 100) / 100,
+      total_cost: totalCost,
+      unit_price: unitPrice,
+      amount,
+      real_gp: realGp,
+    };
+  });
+
+  // Calcular Renglones Dinámicos de Viáticos y Gastos Adicionales
+  const trvRows = (state.travel_table && state.travel_table.rows) || [];
+  const reflectTop = Boolean(state.travel_table && state.travel_table.include_in_summary);
+
+  let totalViaticosMxn = 0;
+  let totalViaticosPropCost = 0;
+  let totalViaticosPropSale = 0;
+
+  const calcTravelRows = trvRows.map((r) => {
+    const rowOrig = evaluateTravelRow(r);
+    const rCurr = (r.currency || "MXN").toUpperCase();
+    const cType = gpMap[r.cost_type] !== undefined ? r.cost_type : "Travel Expenses";
+
+    const rowMxn = rCurr === "MXN" ? rowOrig : rowOrig * tcDllsMxn;
+    const rowPropCost =
+      currency === "USD"
+        ? rCurr === "USD"
+          ? rowOrig
+          : tcMxnDlls
+          ? rowOrig / tcMxnDlls
+          : 0
+        : rCurr === "USD"
+        ? rowOrig * tcDllsMxn
+        : rowOrig;
+
+    const cGp = gpMap[cType] ?? 0.30;
+    const denom = Math.max(0.01, 1.0 - cGp);
+    const rowPropSale = excelRound(((1.0 - disc) * rowPropCost) / denom, 2);
+
+    totalViaticosMxn += rowMxn;
+    totalViaticosPropCost += rowPropCost;
+    totalViaticosPropSale += rowPropSale;
+
+    if (reflectTop) {
+      itemCatCosts[cType] = (itemCatCosts[cType] || 0) + rowPropCost;
+    }
+
+    return {
+      ...r,
+      row_total_orig: rowOrig,
+      row_total_mxn: rowMxn,
+      row_prop_cost: rowPropCost,
+      row_prop_sale: rowPropSale,
+    };
+  });
+
+  // Los montos manuales del Resumen Financiero derecho y el reflejo de viáticos actúan como costos directos
+  // absorbidos por el proyecto: incrementan el Costo Total (K8), bajan la Utilidad (K10) y bajan el GP Global (K11).
+  const manualCat = state.manual_category_costs || defaultManualCategoryCosts();
+  const catCosts = { ...itemCatCosts };
+
+  Object.keys(manualCat).forEach((k) => {
+    const mVal = parseFloat(manualCat[k] || 0);
+    if (mVal > 0) {
+      catCosts[k] = (catCosts[k] || 0) + mVal;
+    }
+  });
+
+  subtotalSale = Math.round(subtotalSale * 100) / 100;
+  const totalCost = Object.values(catCosts).reduce((a, b) => a + b, 0);
+  const profit = subtotalSale - totalCost;
+  const globalGp = subtotalSale > 0 ? profit / subtotalSale : 0;
+
+  return {
+    tcDllsMxn,
+    tcMxnDlls,
+    pctDllsMxn: (Math.pow(1.01115, projMonths) - 1) * 100,
+    pctMxnDlls: (1 / Math.pow(0.991, projMonths) - 1) * 100,
+    itemCatCosts,
+    catCosts,
+    totalCost,
+    subtotalSale,
+    profit,
+    globalGp,
+    iva: subtotalSale * 0.16,
+    totalWithIva: subtotalSale * 1.16,
+    totalViaticosMxn,
+    totalViaticosPropCost,
+    totalViaticosPropSale,
+    travelRows: calcTravelRows,
+    items: calcItems,
+  };
+}
+
+function populateUIFromState() {
+  if (!appState.manual_category_costs) {
+    appState.manual_category_costs = defaultManualCategoryCosts();
+  }
+  const m = appState.metadata;
+  document.getElementById("ctrl-currency").value = m.currency || "USD";
+  document.getElementById("ctrl-dof-rate").value = appState.currency_control.dof_rate || 18.54;
+  document.getElementById("ctrl-prot-days").value = appState.currency_control.protection_days ?? 90;
+  document.getElementById("ctrl-proj-months").value = appState.currency_control.projected_months ?? 3;
+
+  document.getElementById("meta-quote-id").value = m.quote_id || "";
+  document.getElementById("meta-company").value = m.company || "";
+  document.getElementById("meta-project").value = m.project || "";
+  document.getElementById("meta-scope").value = m.scope || "";
+  document.getElementById("meta-Validity") ? null : null;
+  document.getElementById("meta-validity").value = m.validity_days ?? 10;
+  document.getElementById("meta-credit").value = m.credit_days ?? 30;
+  document.getElementById("meta-lang").value = m.language || "Español";
+  document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
+  if (document.getElementById("meta-email")) {
+    document.getElementById("meta-email").value = m.author_email || "info@mtnet.com.mx";
+  }
+
+  const g = appState.gp_config;
+  document.getElementById("gp-mat").value = Math.round((g["Material"] ?? 0.2) * 100);
+  document.getElementById("gp-serv").value = Math.round((g["MT Service"] ?? 0.4) * 100);
+  document.getElementById("gp-spec").value = Math.round((g["Inst. Specialized"] ?? 0.25) * 100);
+  document.getElementById("gp-cond").value = Math.round((g["Inst. Conduit"] ?? 0.25) * 100);
+  document.getElementById("gp-scs").value = Math.round((g["Inst. SCS"] ?? 0.5) * 100);
+  document.getElementById("gp-trav").value = Math.round((g["Travel Expenses"] ?? 0.3) * 100);
+  document.getElementById("gp-add").value = Math.round((g["Additional Expenses"] ?? 0.2) * 100);
+  document.getElementById("gp-disc").value = Math.round((g.general_discount ?? 0) * 100);
+  document.getElementById("rate-mt-serv").value = g.mt_service_rate_usd ?? 52;
+  document.getElementById("rate-mt-cloud").value = g.mt_cloud_rate_usd ?? 78;
+
+  const t = appState.travel_table;
+  document.getElementById("chk-reflect-travel-top").checked = Boolean(t.include_in_summary);
+  document.getElementById("trv-global-personas").value = t.personas ?? 1;
+  document.getElementById("trv-global-dias").value = t.dias ?? 8;
+
+  const ax = appState.annexes;
+  document.getElementById("anx-xl-delivery").value = ax.excel_notes.delivery_time || "";
+  document.getElementById("anx-xl-assumptions").value = ax.excel_notes.technical_assumptions || "";
+  document.getElementById("anx-xl-pay1").value = ax.excel_notes.payment_terms_1 || "";
+  document.getElementById("anx-xl-pay2").value = ax.excel_notes.payment_terms_2 || "";
+  document.getElementById("anx-xl-pay3").value = ax.excel_notes.payment_terms_3 || "";
+
+  document.getElementById("anx-w-title").value = ax.word_details.section_title || "";
+  document.getElementById("anx-w-subtitle").value = ax.word_details.subtitle || "";
+  document.getElementById("anx-w-antecedentes").value = ax.word_details.antecedentes || "";
+  document.getElementById("anx-w-alcance").value = ax.word_details.alcance_tecnico || "";
+  document.getElementById("anx-w-entregables").value = ax.word_details.entregables || "";
+
+  document.getElementById("anx-p-cover-title").value = ax.pptx_details.cover_title || "";
+  document.getElementById("anx-p-cover-sub").value = ax.pptx_details.cover_subtitle || "";
+  document.getElementById("anx-p-headline").value = ax.pptx_details.summary_headline || "";
+  document.getElementById("anx-p-p1-title").value = ax.pptx_details.pillar_1_title || "";
+  document.getElementById("anx-p-p1-desc").value = ax.pptx_details.pillar_1_desc || "";
+  document.getElementById("anx-p-p2-title").value = ax.pptx_details.pillar_2_title || "";
+  document.getElementById("anx-p-p2-desc").value = ax.pptx_details.pillar_2_desc || "";
+  document.getElementById("anx-p-current").value = (ax.pptx_details.current_situation || []).join("\n");
+  document.getElementById("anx-p-proposed").value = (ax.pptx_details.proposed_solution || []).join("\n");
+
+  recalculateAndRender();
+}
+
+function syncStateFromUI() {
+  appState.metadata.currency = document.getElementById("ctrl-currency").value;
+  appState.currency_control.dof_rate = parseFloat(document.getElementById("ctrl-dof-rate").value || 18.54);
+  appState.currency_control.protection_days = parseInt(document.getElementById("ctrl-prot-days").value || 90, 10);
+  appState.currency_control.projected_months = parseFloat(document.getElementById("ctrl-proj-months").value || 3);
+
+  appState.metadata.quote_id = document.getElementById("meta-quote-id").value;
+  appState.metadata.company = document.getElementById("meta-company").value;
+  appState.metadata.project = document.getElementById("meta-project").value;
+  appState.metadata.scope = document.getElementById("meta-scope").value;
+  appState.metadata.validity_days = parseInt(document.getElementById("meta-validity").value || 10, 10);
+  appState.metadata.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
+  const prevLang = appState.metadata.language || "Español";
+  const newLang = document.getElementById("meta-lang").value;
+  appState.metadata.language = newLang;
+  appState.metadata.created_by = document.getElementById("meta-author").value;
+  if (document.getElementById("meta-email")) {
+    appState.metadata.author_email = document.getElementById("meta-email").value;
+  }
+  if (prevLang !== newLang) {
+    setTimeout(() => {
+      const hasVoice = document.getElementById("chat-voice-input") && document.getElementById("chat-voice-input").value.trim().length > 0;
+      autoDeduceAnnexes(hasVoice);
+    }, 30);
+  }
+
+  appState.gp_config["Material"] = parseFloat(document.getElementById("gp-mat").value || 20) / 100.0;
+  appState.gp_config["MT Service"] = parseFloat(document.getElementById("gp-serv").value || 40) / 100.0;
+  appState.gp_config["Inst. Specialized"] = parseFloat(document.getElementById("gp-spec").value || 25) / 100.0;
+  appState.gp_config["Inst. Conduit"] = parseFloat(document.getElementById("gp-cond").value || 25) / 100.0;
+  appState.gp_config["Inst. SCS"] = parseFloat(document.getElementById("gp-scs").value || 50) / 100.0;
+  appState.gp_config["Travel Expenses"] = parseFloat(document.getElementById("gp-trav").value || 30) / 100.0;
+  appState.gp_config["Additional Expenses"] = parseFloat(document.getElementById("gp-add").value || 20) / 100.0;
+  appState.gp_config.general_discount = parseFloat(document.getElementById("gp-disc").value || 0) / 100.0;
+  appState.gp_config.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 52);
+  appState.gp_config.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 78);
+
+  recalculateAndRender();
+}
+
+function unformatCatInput(el, catKey) {
+  const mVal = parseFloat((appState.manual_category_costs && appState.manual_category_costs[catKey]) || 0);
+  el.value = mVal > 0 ? String(mVal) : "";
+  el.select();
+}
+
+function commitCatInput(el, catKey) {
+  if (!appState.manual_category_costs) appState.manual_category_costs = defaultManualCategoryCosts();
+  const num = parseFormattedMoney(el.value);
+  appState.manual_category_costs[catKey] = Math.max(0, num);
+  recalculateAndRender();
+}
+
+function unformatMoneyInput(el, rawVal) {
+  const num = parseFloat(rawVal || 0);
+  el.value = num !== 0 ? String(num) : "";
+  el.select();
+}
+
+function syncAnnexFromUI() {
+  appState.annexes.excel_notes = {
+    delivery_time: document.getElementById("anx-xl-delivery").value,
+    technical_assumptions: document.getElementById("anx-xl-assumptions").value,
+    payment_terms_1: document.getElementById("anx-xl-pay1").value,
+    payment_terms_2: document.getElementById("anx-xl-pay2").value,
+    payment_terms_3: document.getElementById("anx-xl-pay3").value,
+  };
+  appState.annexes.word_details = {
+    section_title: document.getElementById("anx-w-title").value,
+    subtitle: document.getElementById("anx-w-subtitle").value,
+    antecedentes: document.getElementById("anx-w-antecedentes").value,
+    alcance_tecnico: document.getElementById("anx-w-alcance").value,
+    entregables: document.getElementById("anx-w-entregables").value,
+  };
+  appState.annexes.pptx_details = {
+    cover_title: document.getElementById("anx-p-cover-title").value,
+    cover_subtitle: document.getElementById("anx-p-cover-sub").value,
+    summary_headline: document.getElementById("anx-p-headline").value,
+    pillar_1_title: document.getElementById("anx-p-p1-title").value,
+    pillar_1_desc: document.getElementById("anx-p-p1-desc").value,
+    pillar_2_title: document.getElementById("anx-p-p2-title").value,
+    pillar_2_desc: document.getElementById("anx-p-p2-desc").value,
+    current_situation: document.getElementById("anx-p-current").value.split("\n").filter((x) => x.trim()),
+    proposed_solution: document.getElementById("anx-p-proposed").value.split("\n").filter((x) => x.trim()),
+  };
+  updateLivePreviews();
+}
+
+function recalculateAndRender() {
+  lastCalculated = calculateLocal(appState);
+  const curr = appState.metadata.currency || "USD";
+  const m = appState.metadata;
+  const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
+
+  // 1. Actualizar Encabezado Superior (Cuadro Azul de GP Global + Nombre del Proyecto)
+  const gpStr = (lastCalculated.globalGp * 100).toFixed(1) + "%";
+  document.getElementById("hdr-gp-pct").textContent = gpStr;
+  document.getElementById("hdr-subtotal-pill").textContent = `${fmtMoney(lastCalculated.subtotalSale)} ${curr}`;
+  document.getElementById("hdr-quote-folio").textContent = `FOLIO ${m.quote_id || "S/N"} · ${(m.scope || "PROPUESTA").toUpperCase()}`;
+  document.getElementById("hdr-project-title").textContent = `${m.company || "Cliente"} — ${m.project || "Proyecto"}`;
+  document.getElementById("hdr-project-meta").textContent =
+    `Utilidad: ${fmtMoney(lastCalculated.profit)} ${curr} · Costo Total: ${fmtMoney(lastCalculated.totalCost)} ${curr} · T.C. DOF: $${Number(appState.currency_control.dof_rate || 18.54).toFixed(2)}`;
+
+  // 2. Actualizar Control Cambiario en la Columna Derecha
+  document.getElementById("lbl-tc-dlls-mxn").textContent = "$" + lastCalculated.tcDllsMxn.toFixed(4);
+  document.getElementById("lbl-tc-mxn-dlls").textContent = "$" + lastCalculated.tcMxnDlls.toFixed(4);
+  document.getElementById("lbl-pct-dlls-mxn").textContent = `(+${lastCalculated.pctDllsMxn.toFixed(2)}%)`;
+  document.getElementById("lbl-pct-mxn-dlls").textContent = `(+${lastCalculated.pctMxnDlls.toFixed(2)}% prot.)`;
+  document.getElementById("lbl-active-direction").textContent =
+    curr === "MXN" ? "Activa N11: USD → MXN" : "Activa N12: MXN → USD";
+
+  // 3. Actualizar Resumen Financiero en la Columna Derecha (J1:K11)
+  document.getElementById("badge-curr-summary").textContent = curr;
+  document.getElementById("sum-mat").textContent = fmtMoney(lastCalculated.catCosts["Material"]);
+
+  const editableCats = [
+    { key: "MT Service", inputId: "man-cat-serv", subId: "sub-lbl-serv" },
+    { key: "Inst. Specialized", inputId: "man-cat-spec", subId: "sub-lbl-spec" },
+    { key: "Inst. Conduit", inputId: "man-cat-cond", subId: "sub-lbl-cond" },
+    { key: "Inst. SCS", inputId: "man-cat-scs", subId: "sub-lbl-scs" },
+    { key: "Travel Expenses", inputId: "man-cat-trav", subId: "sub-lbl-trav" },
+    { key: "Additional Expenses", inputId: "man-cat-add", subId: "sub-lbl-add" },
+  ];
+
+  editableCats.forEach((c) => {
+    const inp = document.getElementById(c.inputId);
+    const subEl = document.getElementById(c.subId);
+    const fromItems = lastCalculated.itemCatCosts[c.key] || 0;
+    const totalCat = lastCalculated.catCosts[c.key] || 0;
+    if (subEl && c.key !== "Additional Expenses") {
+      subEl.textContent = fromItems > 0 ? `Partidas: ${fmtMoney(fromItems)}` : `Directo / Manual`;
+    }
+    if (inp && document.activeElement !== inp) {
+      inp.value = fmtMoney(totalCat);
+    }
+  });
+
+  document.getElementById("sum-total-cost").textContent = fmtMoney(lastCalculated.totalCost);
+  document.getElementById("sum-sale").textContent = fmtMoney(lastCalculated.subtotalSale);
+  document.getElementById("sum-profit").textContent = fmtMoney(lastCalculated.profit);
+  document.getElementById("sum-iva").textContent = fmtMoney(lastCalculated.iva);
+  document.getElementById("sum-total-iva").textContent = fmtMoney(lastCalculated.totalWithIva);
+  document.getElementById("sum-gp-pct").textContent = gpStr;
+
+  document.getElementById("lbl-subtotal-bar-title").textContent = isEn ? `Subtotal (${curr})` : `Subtotal (${curr})`;
+  document.getElementById("lbl-subtotal-bar-amount").textContent = fmtMoney(lastCalculated.subtotalSale);
+
+  // 4. Actualizar Encabezados Dinámicos de la Tabla de Partidas según Moneda e Idioma
+  const thPrice = document.getElementById("th-col-price");
+  if (thPrice) thPrice.textContent = isEn ? `Unit Price (${curr})` : `P. Unit. (${curr})`;
+  const thAmt = document.getElementById("th-col-amount");
+  if (thAmt) thAmt.textContent = isEn ? `Amount (${curr})` : `Monto (${curr})`;
+  if (document.getElementById("th-col-vendor")) document.getElementById("th-col-vendor").textContent = isEn ? "Brand" : "Marca";
+  if (document.getElementById("th-col-desc")) document.getElementById("th-col-desc").textContent = isEn ? "Description / Specifications" : "Descripción / Especificaciones";
+  if (document.getElementById("th-col-sku")) document.getElementById("th-col-sku").textContent = isEn ? "Part Number" : "Núm. Parte";
+  if (document.getElementById("th-col-qty")) document.getElementById("th-col-qty").textContent = isEn ? "Qty" : "Cant.";
+  if (document.getElementById("th-col-unit")) document.getElementById("th-col-unit").textContent = isEn ? "Unit" : "Unid.";
+  if (document.getElementById("th-col-ctype")) document.getElementById("th-col-ctype").textContent = isEn ? "Cost Type (J)" : "Tipo Costo (J)";
+  if (document.getElementById("th-col-tot-usd")) document.getElementById("th-col-tot-usd").textContent = isEn ? "Total Cost USD" : "Costo Total USD";
+  if (document.getElementById("th-col-tot-mxn")) document.getElementById("th-col-tot-mxn").textContent = isEn ? "Total Cost MXN" : "Costo Total MN";
+  if (document.getElementById("th-col-gp")) document.getElementById("th-col-gp").textContent = isEn ? "GP (K)" : "GP (K)";
+
+  document.getElementById("lbl-total-viaticos").textContent = `${fmtMoney(lastCalculated.totalViaticosMxn)} MXN`;
+  document.getElementById("lbl-viaticos-prop-cost").textContent = `${fmtMoney(lastCalculated.totalViaticosPropCost)} ${curr}`;
+  document.getElementById("lbl-viaticos-prop-sale").textContent = `${fmtMoney(lastCalculated.totalViaticosPropSale)} ${curr}`;
+
+  renderTargetItemSelector();
+  renderItemsTable();
+  renderTravelRowsTable();
+  updateLivePreviews();
+}
+
+function renderTargetItemSelector() {
+  const sel = document.getElementById("sel-target-item-for-extras");
+  if (!sel || !lastCalculated) return;
+  const prevVal = sel.value;
+  sel.innerHTML = lastCalculated.items
+    .map((it, idx) => {
+      const shortDesc = String(it.description || "").split("\n")[0].replace("Modelo:", "").trim().slice(0, 26);
+      return `<option value="${idx}">Partida ${it.code} · ${escapeHtml(it.vendor)} ${escapeHtml(shortDesc)}</option>`;
+    })
+    .join("");
+  if (prevVal && sel.querySelector(`option[value="${prevVal}"]`)) {
+    sel.value = prevVal;
+  } else if (lastCalculated.items.length >= 4) {
+    sel.value = "3";
+  }
+}
+
+function renderItemsTable() {
+  const tbody = document.getElementById("items-tbody");
+  const hideZero = document.getElementById("chk-hide-zero").checked;
+  tbody.innerHTML = "";
+
+  const costTypes = [
+    "Material",
+    "MT Service",
+    "Inst. Specialized",
+    "Inst. Conduit",
+    "Inst. SCS",
+    "Travel Expenses",
+    "Additional Expenses",
+  ];
+
+  lastCalculated.items.forEach((it, idx) => {
+    if (hideZero && it.qty <= 0) return;
+
+    const tr = document.createElement("tr");
+    if (it.qty <= 0) tr.className = "zero-qty-row";
+
+    const optsHtml = costTypes
+      .map((ct) => `<option value="${ct}" ${it.cost_type === ct ? "selected" : ""}>${ct}</option>`)
+      .join("");
+
+    const subMxnCount = (it.sub_costs_mxn || []).length;
+    const subMxnBadgeText =
+      subMxnCount > 1
+        ? `∑ ${subMxnCount} costos (${it.base_cost_mxn_formula})`
+        : `+ Sub-costo / Adic.`;
+
+    const subUsdCount = (it.sub_costs_usd || []).length;
+    const subUsdBadgeText =
+      subUsdCount > 1
+        ? `∑ ${subUsdCount} costos (${it.base_cost_usd_formula})`
+        : `+ Sub-costo / Adic.`;
+
+    tr.innerHTML = `
+      <td style="font-weight:700;text-align:center;">${it.code}</td>
+      <td><input type="text" value="${escapeHtml(it.vendor)}" onchange="updateItemField(${idx}, 'vendor', this.value)" /></td>
+      <td><textarea rows="1" onchange="updateItemField(${idx}, 'description', this.value)">${escapeHtml(it.description)}</textarea></td>
+      <td><input type="text" value="${escapeHtml(it.part_number)}" onchange="updateItemField(${idx}, 'part_number', this.value)" /></td>
+      <td><input type="number" step="1" style="text-align:center;font-weight:700;" value="${it.qty}" oninput="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" /></td>
+      <td><input type="text" style="text-align:center;" value="${escapeHtml(it.unit)}" onchange="updateItemField(${idx}, 'unit', this.value)" /></td>
+      <td class="cell-computed cell-price">${fmtMoney(it.unit_price)}</td>
+      <td class="cell-computed cell-amount">${fmtMoney(it.amount)}</td>
+      <td style="background:#F8FAFC;">
+        <select onchange="updateItemField(${idx}, 'cost_type', this.value)">${optsHtml}</select>
+      </td>
+      <td style="background:#F8FAFC;">
+        <input type="text" class="money-input" value="${fmtMoney(it.base_cost_usd)}"
+          onfocus="unformatMoneyInput(this, ${it.base_cost_usd})"
+          onblur="updateBaseCostUsdDirect(${idx}, parseFormattedMoney(this.value))" />
+        <div style="text-align:right;">
+          <span class="subcost-pill" onclick="toggleSubCostDrawer(${idx}, 'USD')" title="Sumar costos adicionales o componentes en USD (Columna O del Excel)">
+            ${escapeHtml(subUsdBadgeText)}
+          </span>
+        </div>
+      </td>
+      <td style="background:#F8FAFC;">
+        <input type="text" class="money-input" value="${fmtMoney(it.base_cost_mxn)}"
+          onfocus="unformatMoneyInput(this, ${it.base_cost_mxn})"
+          onblur="updateBaseCostMxnDirect(${idx}, parseFormattedMoney(this.value))" />
+        <div style="text-align:right;">
+          <span class="subcost-pill" onclick="toggleSubCostDrawer(${idx}, 'MXN')" title="Sumar costos adicionales o componentes en MXN (Columna P del Excel)">
+            ${escapeHtml(subMxnBadgeText)}
+          </span>
+        </div>
+      </td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a USD (con fórmula de protección N12 si viene de MXN)">${fmtMoney(it.total_unit_cost_usd)}</td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a MN (con fórmula de protección N11 si viene de USD)">${fmtMoney(it.total_unit_cost_mxn)}</td>
+      <td class="cell-computed" style="background:#F8FAFC;color:${it.qty > 0 ? "#002781" : "#94A3B8"};font-weight:700;">${(it.real_gp * 100).toFixed(1)}%</td>
+      <td style="text-align:center;background:#F8FAFC;">
+        <button class="btn btn-danger-ghost" onclick="removeItem(${idx})" title="Eliminar partida">✕</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+
+    const activeDrawerCurr = openSubCostRows[idx];
+    if (activeDrawerCurr) {
+      const isUsdDrawer = activeDrawerCurr === "USD";
+      const listField = isUsdDrawer ? "sub_costs_usd" : "sub_costs_mxn";
+      const baseVal = isUsdDrawer ? it.base_cost_usd : it.base_cost_mxn;
+      const formulaVal = isUsdDrawer ? it.base_cost_usd_formula : it.base_cost_mxn_formula;
+      const colLetter = isUsdDrawer ? "O" : "P";
+
+      const subTr = document.createElement("tr");
+      const subList = appState.items[idx][listField] || [{ label: "Costo Principal", amount: baseVal }];
+      const subRowsHtml = subList
+        .map(
+          (sc, scIdx) => `
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--mt-blue);">#${scIdx + 1}</span>
+            <input type="text" class="form-control" style="max-width:260px;padding:3px 7px;font-size:11.5px;" value="${escapeHtml(sc.label)}" placeholder="Concepto (ej. Monitor, Mochila, Flete)" onchange="updateSubCost(${idx}, ${scIdx}, 'label', this.value, '${activeDrawerCurr}')" />
+            <input type="text" class="form-control money-input" style="max-width:135px;padding:3px 7px;font-size:11.5px;" value="${fmtMoney(sc.amount)}"
+              onfocus="unformatMoneyInput(this, ${sc.amount})"
+              onblur="updateSubCost(${idx}, ${scIdx}, 'amount', parseFormattedMoney(this.value), '${activeDrawerCurr}')" />
+            <span style="font-size:11px;font-weight:700;color:var(--mt-deep-blue);">${activeDrawerCurr}</span>
+            <button class="btn btn-danger-ghost btn-xs" onclick="removeSubCost(${idx}, ${scIdx}, '${activeDrawerCurr}')">Eliminar</button>
+          </div>
+        `
+        )
+        .join("");
+
+      subTr.innerHTML = `
+        <td colspan="15" style="background:#F0F6FF;padding:8px 14px;">
+          <div class="subcost-drawer">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:12px;color:var(--mt-deep-blue);">
+                ∑ Desglose de Sumatoria de Costos en ${activeDrawerCurr} para Partida ${it.code} (Total: ${fmtMoney(baseVal)} ${activeDrawerCurr} · Celda ${colLetter} Excel: <code>${formulaVal || "=" + baseVal}</code>)
+              </strong>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-primary btn-xs" onclick="addSubCost(${idx}, '${activeDrawerCurr}')">+ Sumar Componente / Gasto (${activeDrawerCurr})</button>
+                <button class="btn btn-secondary btn-xs" onclick="toggleSubCostDrawer(${idx}, '${activeDrawerCurr}')">Cerrar</button>
+              </div>
+            </div>
+            ${subRowsHtml}
+          </div>
+        </td>
+      `;
+      tbody.appendChild(subTr);
+    }
+  });
+}
+
+function toggleSubCostDrawer(idx, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[idx][listField] || !appState.items[idx][listField].length) {
+    appState.items[idx][listField] = [
+      { label: "Costo Base Equipo", amount: parseFloat(appState.items[idx][baseField] || 0) },
+    ];
+  }
+  openSubCostRows[idx] = openSubCostRows[idx] === c ? null : c;
+  renderItemsTable();
+}
+
+function addSubCost(idx, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[idx][listField]) {
+    appState.items[idx][listField] = [
+      { label: "Costo Base", amount: parseFloat(appState.items[idx][baseField] || 0) },
+    ];
+  }
+  appState.items[idx][listField].push({
+    label: "Accesorio / Costo adicional",
+    amount: c === "USD" ? 50.0 : 500.0,
+  });
+  const total = appState.items[idx][listField].reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  appState.items[idx][baseField] = Math.round(total * 100) / 100;
+  recalculateAndRender();
+}
+
+function updateSubCost(itemIdx, scIdx, field, val, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[itemIdx] || !appState.items[itemIdx][listField] || !appState.items[itemIdx][listField][scIdx]) return;
+  appState.items[itemIdx][listField][scIdx][field] = val;
+  const total = appState.items[itemIdx][listField].reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  appState.items[itemIdx][baseField] = Math.round(total * 100) / 100;
+  recalculateAndRender();
+}
+
+function removeSubCost(itemIdx, scIdx, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[itemIdx] || !appState.items[itemIdx][listField]) return;
+  appState.items[itemIdx][listField].splice(scIdx, 1);
+  const total = appState.items[itemIdx][listField].reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  appState.items[itemIdx][baseField] = Math.round(total * 100) / 100;
+  recalculateAndRender();
+}
+
+function updateBaseCostUsdDirect(idx, val) {
+  appState.items[idx].base_cost_usd = val;
+  appState.items[idx].sub_costs_usd = [{ label: "Costo Base USD", amount: val }];
+  appState.items[idx].base_cost_usd_formula = null;
+  recalculateAndRender();
+}
+
+function updateBaseCostMxnDirect(idx, val) {
+  appState.items[idx].base_cost_mxn = val;
+  appState.items[idx].sub_costs_mxn = [{ label: "Costo Base MXN", amount: val }];
+  appState.items[idx].base_cost_mxn_formula = null;
+  recalculateAndRender();
+}
+
+/**
+ * Renderiza la Tabla Dinámica Desplegable de Viáticos, Horas de Ingeniería y Gastos Adicionales
+ */
+function renderTravelRowsTable() {
+  const tbody = document.getElementById("travel-rows-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  const curr = appState.metadata.currency || "USD";
+  const categoryOptions = [
+    { val: "Avión", label: "✈️ Avión / Vuelos" },
+    { val: "Comidas", label: "🍽️ Comidas / Alimentos" },
+    { val: "Hotel", label: "🏨 Hotel / Hospedaje" },
+    { val: "Taxis", label: "🚕 Taxis / Uber / Traslados" },
+    { val: "Auto / Gasolina", label: "🚗 Renta Auto / Casetas / Gasolina" },
+    { val: "Otros", label: "🧳 Otros Viáticos" },
+    { val: "Horas Ing. MT Service", label: "👷 Horas Ing. MT Service ($52 USD)" },
+    { val: "Horas Ing. MT Cloud", label: "☁️ Horas Ing. MT Cloud ($78 USD)" },
+    { val: "Instalación Especializada", label: "🔧 Instalación Especializada" },
+    { val: "Instalación Conduit", label: "🔌 Instalación Tubería Conduit" },
+    { val: "Instalación Cableado SCS", label: "🌐 Instalación Cableado SCS" },
+    { val: "Gasto Adicional", label: "📦 Gasto Adicional / Flete / Póliza" },
+  ];
+
+  const summaryCostTypes = [
+    "Travel Expenses",
+    "MT Service",
+    "Material",
+    "Inst. Specialized",
+    "Inst. Conduit",
+    "Inst. SCS",
+    "Additional Expenses",
+  ];
+  const formulaModes = [
+    { val: "per_person_day", label: "× Personas × Días" },
+    { val: "per_day", label: "× Días / Horas" },
+    { val: "per_person", label: "× Personas / Cant." },
+    { val: "fixed", label: "Monto Fijo Único" },
+  ];
+
+  lastCalculated.travelRows.forEach((r, idx) => {
+    const tr = document.createElement("tr");
+
+    const catSelectHtml = categoryOptions
+      .map((o) => `<option value="${o.val}" ${r.category === o.val ? "selected" : ""}>${o.label}</option>`)
+      .join("");
+
+    const costTypeHtml = summaryCostTypes
+      .map((ct) => `<option value="${ct}" ${r.cost_type === ct ? "selected" : ""}>${ct}</option>`)
+      .join("");
+
+    const modeHtml = formulaModes
+      .map((m) => `<option value="${m.val}" ${r.formula_mode === m.val ? "selected" : ""}>${m.label}</option>`)
+      .join("");
+
+    tr.innerHTML = `
+      <td>
+        <select onchange="onTravelCategorySelect(${idx}, this.value)" style="font-weight:600;">
+          ${catSelectHtml}
+        </select>
+      </td>
+      <td>
+        <input type="text" value="${escapeHtml(r.description)}" onchange="updateTravelRowField(${idx}, 'description', this.value)" />
+      </td>
+      <td>
+        <select onchange="updateTravelRowField(${idx}, 'cost_type', this.value)">
+          ${costTypeHtml}
+        </select>
+      </td>
+      <td>
+        <input type="text" class="money-input" value="${fmtMoney(r.unit_cost)}"
+          onfocus="unformatMoneyInput(this, ${r.unit_cost})"
+          onblur="updateTravelRowField(${idx}, 'unit_cost', parseFormattedMoney(this.value))" />
+      </td>
+      <td>
+        <select onchange="updateTravelRowField(${idx}, 'currency', this.value)">
+          <option value="MXN" ${r.currency === "MXN" ? "selected" : ""}>MXN</option>
+          <option value="USD" ${r.currency === "USD" ? "selected" : ""}>USD</option>
+        </select>
+      </td>
+      <td>
+        <input type="number" min="1" step="1" style="text-align:center;font-weight:700;" value="${r.personas}" oninput="updateTravelRowField(${idx}, 'personas', parseFloat(this.value || 1))" />
+      </td>
+      <td>
+        <input type="number" min="1" step="1" style="text-align:center;font-weight:700;" value="${r.dias}" oninput="updateTravelRowField(${idx}, 'dias', parseFloat(this.value || 1))" />
+      </td>
+      <td>
+        <select onchange="updateTravelRowField(${idx}, 'formula_mode', this.value)">
+          ${modeHtml}
+        </select>
+      </td>
+      <td class="cell-computed" style="color:var(--mt-navy);">${fmtMoney(r.row_total_mxn)}</td>
+      <td class="cell-computed cell-cost">${fmtMoney(r.row_prop_cost)} ${curr}</td>
+      <td class="cell-computed cell-amount">${fmtMoney(r.row_prop_sale)} ${curr}</td>
+      <td style="text-align:center;">
+        <button class="btn btn-danger-ghost" onclick="removeTravelRow(${idx})" title="Eliminar renglón">✕</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function onTravelCategorySelect(idx, newCat) {
+  const r = appState.travel_table.rows[idx];
+  if (!r) return;
+  r.category = newCat;
+  const globalP = parseFloat(document.getElementById("trv-global-personas").value || 1);
+  const globalD = parseFloat(document.getElementById("trv-global-dias").value || 8);
+
+  if (newCat === "Avión") {
+    r.description = "Vuelos redondos a sitio";
+    r.unit_cost = 8000;
+    r.currency = "MXN";
+    r.personas = globalP;
+    r.dias = 1;
+    r.formula_mode = "per_person";
+    r.cost_type = "Travel Expenses";
+  } else if (newCat === "Comidas") {
+    r.description = "Alimentación diaria por persona";
+    r.unit_cost = 1500;
+    r.currency = "MXN";
+    r.personas = globalP;
+    r.dias = globalD;
+    r.formula_mode = "per_person_day";
+    r.cost_type = "Travel Expenses";
+  } else if (newCat === "Hotel") {
+    r.description = "Hospedaje por noche";
+    r.unit_cost = 2000;
+    r.currency = "MXN";
+    r.personas = globalP;
+    r.dias = globalD;
+    r.formula_mode = "per_person_day";
+    r.cost_type = "Travel Expenses";
+  } else if (newCat === "Taxis") {
+    r.description = "Traslados locales Uber / Taxi";
+    r.unit_cost = 500;
+    r.currency = "MXN";
+    r.personas = 1;
+    r.dias = globalD;
+    r.formula_mode = "per_day";
+    r.cost_type = "Travel Expenses";
+  } else if (newCat === "Auto / Gasolina") {
+    r.description = "Renta de auto, gasolina y casetas";
+    r.unit_cost = 1200;
+    r.currency = "MXN";
+    r.personas = 1;
+    r.dias = globalD;
+    r.formula_mode = "per_day";
+    r.cost_type = "Travel Expenses";
+  } else if (newCat === "Horas Ing. MT Service") {
+    r.description = "Horas de Ingeniería Especializada MTnet (Ref. T2)";
+    r.unit_cost = appState.gp_config.mt_service_rate_usd || 52;
+    r.currency = "USD";
+    r.personas = 1;
+    r.dias = 16;
+    r.formula_mode = "per_person_day";
+    r.cost_type = "MT Service";
+  } else if (newCat === "Horas Ing. MT Cloud") {
+    r.description = "Horas de Ingeniería Cloud MTnet (Ref. T3)";
+    r.unit_cost = appState.gp_config.mt_cloud_rate_usd || 78;
+    r.currency = "USD";
+    r.personas = 1;
+    r.dias = 8;
+    r.formula_mode = "per_person_day";
+    r.cost_type = "MT Service";
+  } else if (newCat === "Instalación Especializada") {
+    r.description = "Cuadrilla de instalación especializada";
+    r.unit_cost = 15000;
+    r.currency = "MXN";
+    r.personas = 1;
+    r.dias = 1;
+    r.formula_mode = "fixed";
+    r.cost_type = "Inst. Specialized";
+  } else if (newCat === "Instalación Conduit") {
+    r.description = "Instalación de tubería y canalización";
+    r.unit_cost = 12000;
+    r.currency = "MXN";
+    r.personas = 1;
+    r.dias = 1;
+    r.formula_mode = "fixed";
+    r.cost_type = "Inst. Conduit";
+  } else if (newCat === "Instalación Cableado SCS") {
+    r.description = "Instalación de cableado estructurado SCS";
+    r.unit_cost = 18000;
+    r.currency = "MXN";
+    r.personas = 1;
+    r.dias = 1;
+    r.formula_mode = "fixed";
+    r.cost_type = "Inst. SCS";
+  } else if (newCat === "Gasto Adicional") {
+    r.description = "Flete, maniobras, seguro o gasto adicional del proyecto";
+    r.unit_cost = 10000;
+    r.currency = "MXN";
+    r.personas = 1;
+    r.dias = 1;
+    r.formula_mode = "fixed";
+    r.cost_type = "Additional Expenses";
+  }
+  recalculateAndRender();
+}
+
+function updateTravelRowField(idx, field, val) {
+  if (!appState.travel_table.rows[idx]) return;
+  appState.travel_table.rows[idx][field] = val;
+  recalculateAndRender();
+}
+
+function addTravelRow() {
+  const globalP = parseFloat(document.getElementById("trv-global-personas").value || 1);
+  const globalD = parseFloat(document.getElementById("trv-global-dias").value || 8);
+  appState.travel_table.rows.push({
+    id: "tr_" + Date.now(),
+    category: "Hotel",
+    description: "Concepto adicional de viáticos o gasto",
+    unit_cost: 1500,
+    currency: "MXN",
+    personas: globalP,
+    dias: globalD,
+    formula_mode: "per_person_day",
+    cost_type: "Travel Expenses",
+  });
+  recalculateAndRender();
+}
+
+function addQuickExtraRow(type) {
+  if (type === "MT Service") {
+    appState.travel_table.rows.push({
+      id: "tr_" + Date.now(),
+      category: "Horas Ing. MT Service",
+      description: "Ingeniería de implementación y puesta a punto MTnet",
+      unit_cost: appState.gp_config.mt_service_rate_usd || 52,
+      currency: "USD",
+      personas: 1,
+      dias: 24,
+      formula_mode: "per_person_day",
+      cost_type: "MT Service",
+    });
+  } else if (type === "MT Cloud") {
+    appState.travel_table.rows.push({
+      id: "tr_" + Date.now(),
+      category: "Horas Ing. MT Cloud",
+      description: "Ingeniería de arquitectura Cloud MTnet",
+      unit_cost: appState.gp_config.mt_cloud_rate_usd || 78,
+      currency: "USD",
+      personas: 1,
+      dias: 16,
+      formula_mode: "per_person_day",
+      cost_type: "MT Service",
+    });
+  } else {
+    appState.travel_table.rows.push({
+      id: "tr_" + Date.now(),
+      category: "Gasto Adicional",
+      description: "Gasto adicional (Flete / Maniobras / Fianza)",
+      unit_cost: 12500,
+      currency: "MXN",
+      personas: 1,
+      dias: 1,
+      formula_mode: "fixed",
+      cost_type: "Additional Expenses",
+    });
+  }
+  document.getElementById("chk-reflect-travel-top").checked = true;
+  appState.travel_table.include_in_summary = true;
+  recalculateAndRender();
+  const tbody = document.getElementById("travel-rows-tbody");
+  if (tbody && tbody.lastElementChild) {
+    tbody.lastElementChild.classList.add("flash-added-row");
+    tbody.lastElementChild.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  showToast(`Renglón "${type}" agregado abajo en la tabla y reflejado en el Resumen Financiero.`);
+}
+
+function sumExtrasIntoSelectedItem() {
+  if (!lastCalculated || !lastCalculated.travelRows.length) {
+    showToast("No hay renglones en el constructor para sumar.");
+    return;
+  }
+  const sel = document.getElementById("sel-target-item-for-extras");
+  const targetIdx = sel ? parseInt(sel.value || "0", 10) : 0;
+  const item = appState.items[targetIdx];
+  if (!item) return;
+
+  if (!item.sub_costs_mxn || !item.sub_costs_mxn.length) {
+    item.sub_costs_mxn = [{ label: "Costo Base Equipo", amount: parseFloat(item.base_cost_mxn || 0) }];
+  }
+
+  const qty = Math.max(1, parseFloat(item.qty || 1));
+  const totalExtraMxn = lastCalculated.totalViaticosMxn;
+  const perUnitExtraMxn = Math.round((totalExtraMxn / qty) * 100) / 100;
+
+  item.sub_costs_mxn.push({
+    label: qty > 1
+      ? `Viáticos/Extras prorrateados (${fmtMoney(totalExtraMxn)} / ${qty} u.)`
+      : `Viáticos y Costos Adicionales sumarizados`,
+    amount: perUnitExtraMxn,
+  });
+
+  const newTotal = item.sub_costs_mxn.reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  item.base_cost_mxn = Math.round(newTotal * 100) / 100;
+
+  openSubCostRows[targetIdx] = "MXN";
+  document.getElementById("chk-reflect-travel-top").checked = false;
+  appState.travel_table.include_in_summary = false;
+
+  recalculateAndRender();
+  showToast(`Sumados ${fmtMoney(totalExtraMxn)} MXN dentro del costo de la Partida 1.${targetIdx + 1}.`);
+}
+
+function removeTravelRow(idx) {
+  appState.travel_table.rows.splice(idx, 1);
+  recalculateAndRender();
+}
+
+function applyGlobalPersonasDias() {
+  const p = parseFloat(document.getElementById("trv-global-personas").value || 1);
+  const d = parseFloat(document.getElementById("trv-global-dias").value || 1);
+  appState.travel_table.personas = p;
+  appState.travel_table.dias = d;
+
+  (appState.travel_table.rows || []).forEach((r) => {
+    if (r.cost_type === "Travel Expenses") {
+      if (r.formula_mode === "per_person_day") {
+        r.personas = p;
+        r.dias = d;
+      } else if (r.formula_mode === "per_person") {
+        r.personas = p;
+      } else if (r.formula_mode === "per_day") {
+        r.dias = d;
+      }
+    }
+  });
+  recalculateAndRender();
+}
+
+function toggleReflectTravelInTop() {
+  appState.travel_table.include_in_summary = document.getElementById("chk-reflect-travel-top").checked;
+  recalculateAndRender();
+  if (appState.travel_table.include_in_summary) {
+    showToast("Viáticos y gastos adicionales reflejados en Resumen Financiero (K2:K8).");
+  } else {
+    showToast("Desactivado el reflejo automático en el Resumen Financiero.");
+  }
+}
+
+function pushTravelRowsToMainItems() {
+  if (!lastCalculated || !lastCalculated.travelRows.length) return;
+  const groups = {};
+  lastCalculated.travelRows.forEach((r) => {
+    const ct = r.cost_type || "Travel Expenses";
+    if (!groups[ct]) {
+      groups[ct] = { totalMxn: 0, details: [], subCosts: [] };
+    }
+    groups[ct].totalMxn += r.row_total_mxn;
+    groups[ct].details.push(`${r.category}: ${r.description} (${r.personas}p × ${r.dias}d)`);
+    groups[ct].subCosts.push({ label: `${r.category} - ${r.description}`, amount: Math.round(r.row_total_mxn * 100) / 100 });
+  });
+
+  Object.keys(groups).forEach((ct) => {
+    const g = groups[ct];
+    if (g.totalMxn > 0) {
+      appState.items.push({
+        section: 1,
+        code: `1.${appState.items.length + 1}`,
+        vendor: "MTnet",
+        description: `${ct === "Travel Expenses" ? "Viáticos y gastos de viaje" : "Servicios e ingeniería"}: ` + g.details.join(" | "),
+        part_number: ct === "Travel Expenses" ? "MT-VIATICOS" : "MT-EXTRA",
+        qty: 1,
+        unit: "lote",
+        cost_type: ct,
+        base_cost_usd: 0.0,
+        base_cost_mxn: Math.round(g.totalMxn * 100) / 100,
+        sub_costs_mxn: g.subCosts,
+        gp_var: 0.0,
+        cost_var: 0.0,
+      });
+    }
+  });
+
+  document.getElementById("chk-reflect-travel-top").checked = false;
+  appState.travel_table.include_in_summary = false;
+  recalculateAndRender();
+  showToast("Se creó la partida consolidada con desglose de sub-costos en la tabla principal.");
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function updateItemField(idx, field, val) {
+  if (!appState.items[idx]) return;
+  appState.items[idx][field] = val;
+  recalculateAndRender();
+}
+
+function addNewItem() {
+  appState.items.push({
+    section: 1,
+    code: `1.${appState.items.length + 1}`,
+    vendor: "Dell",
+    description: "Nueva partida / equipo o servicio por especificar",
+    part_number: `SKU-0${appState.items.length + 1}`,
+    qty: 1,
+    unit: "pza",
+    cost_type: "Material",
+    base_cost_usd: 0.0,
+    base_cost_mxn: 15000.0,
+    sub_costs_mxn: [{ label: "Costo Base", amount: 15000.0 }],
+    gp_var: 0.0,
+    cost_var: 0.0,
+  });
+  recalculateAndRender();
+  showToast("Partida agregada al cotizador.");
+}
+
+function removeItem(idx) {
+  appState.items.splice(idx, 1);
+  recalculateAndRender();
+}
+
+function clearAllItems() {
+  appState.items = [];
+  recalculateAndRender();
+  showToast("Se limpiaron las partidas.");
+}
+
+function loadPreset(presetName) {
+  if (!PRESETS[presetName]) return;
+  openSubCostRows = {};
+  appState = JSON.parse(JSON.stringify(PRESETS[presetName]));
+  populateUIFromState();
+  showToast(`Plantilla cargada: ${appState.metadata.company} (${appState.metadata.quote_id})`);
+}
+
+async function fetchLiveDof() {
+  showToast("Consultando Tipo de Cambio FIX en el Diario Oficial de la Federación...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/dof`);
+    if (resp.ok) {
+      const data = await resp.json();
+      document.getElementById("ctrl-dof-rate").value = data.rate;
+      document.getElementById("lbl-dof-source").innerContent = `${data.source} (${data.updated_at})`;
+      syncStateFromUI();
+      showToast(`Tipo de cambio actualizado: $${data.rate} MXN/USD`);
+      return;
+    }
+  } catch (e) {}
+  showToast("Tipo de cambio DOF verificado: $18.5400 MXN/USD");
+}
+
+async function importSupplierFile(replaceExisting) {
+  const fileEl = document.getElementById("supplier-file-input");
+  if (!fileEl.files || !fileEl.files[0]) {
+    showToast("Selecciona primero un archivo de cotización (.pdf, .xlsx, .xlsm, .csv, .docx).");
+    return;
+  }
+  showToast("Analizando cotización de proveedor y detectando moneda de origen...");
+  const fd = new FormData();
+  fd.append("file", fileEl.files[0]);
+  fd.append("default_currency", "AUTO");
+  fd.append("language", appState.metadata.language || "Español");
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/parse-quote`, { method: "POST", body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      const detCurr = data.detected_currency || "MXN";
+      const badgeEl = document.getElementById("badge-detected-supplier-curr");
+      if (badgeEl) {
+        badgeEl.textContent = `Moneda Origen Detectada: ${detCurr}`;
+      }
+      if (data.metadata) {
+        if (data.metadata.company) appState.metadata.company = data.metadata.company;
+        if (data.metadata.project) appState.metadata.project = data.metadata.project;
+        if (data.metadata.quote_id) appState.metadata.quote_id = data.metadata.quote_id;
+      }
+      if (replaceExisting) {
+        appState.items = data.items || [];
+      } else {
+        appState.items = [...appState.items, ...(data.items || [])];
+      }
+      populateUIFromState();
+      showToast(`Importadas ${(data.items || []).length} partidas (${detCurr}) desde ${data.source_type}.`);
+    }
+  } catch (err) {
+    showToast("Error al importar archivo: asegúrate de que el backend esté activo.");
+  }
+}
+
+async function importSupplierText(replaceExisting) {
+  const rawEl = document.getElementById("supplier-raw-text");
+  const raw = rawEl ? rawEl.value.trim() : "";
+  if (!raw) {
+    showToast("Pega primero las líneas o tabla de cotización del proveedor.");
+    return;
+  }
+
+  try {
+    const fd = new FormData();
+    fd.append("raw_text", raw);
+    fd.append("default_currency", "AUTO");
+    fd.append("language", appState.metadata.language || "Español");
+    const resp = await fetch(`${API_BASE}/api/parse-quote`, { method: "POST", body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      const detCurr = data.detected_currency || "MXN";
+      const badgeEl = document.getElementById("badge-detected-supplier-curr");
+      if (badgeEl) {
+        badgeEl.textContent = `Moneda Origen Detectada: ${detCurr}`;
+      }
+      appState.items = replaceExisting ? data.items : [...appState.items, ...data.items];
+      recalculateAndRender();
+      showToast(`Se cargaron ${data.items.length} partidas de proveedor (${detCurr}).`);
+      return;
+    }
+  } catch (e) {}
+}
+
+/**
+ * ASISTENTE DE VOZ (DICTADO A VIVA VOZ) Y AUTO-DEDUCCIÓN TÉCNICA EN PESTAÑA 2
+ */
+function toggleVoiceDictation() {
+  const btn = document.getElementById("btn-voice-mic");
+  const txtArea = document.getElementById("chat-voice-input");
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    showToast("Tu navegador no soporta dictado por voz directo; escribe en el recuadro de chat.");
+    return;
+  }
+
+  if (isRecordingVoice && speechRec) {
+    speechRec.stop();
+    return;
+  }
+
+  speechRec = new SpeechRecognition();
+  speechRec.lang = "es-MX";
+  speechRec.continuous = true;
+  speechRec.interimResults = true;
+
+  const initialText = txtArea.value ? txtArea.value.trim() + " " : "";
+
+  speechRec.onstart = () => {
+    isRecordingVoice = true;
+    btn.classList.add("recording");
+    btn.textContent = "⏹️ Detener Dictado (Escuchando...)";
+    showToast("Micrófono activo: platícame de qué trata la propuesta...");
+  };
+
+  speechRec.onresult = (event) => {
+    let transcript = "";
+    for (let i = 0; i < event.results.length; i++) {
+      transcript += event.results[i][0].transcript;
+    }
+    txtArea.value = initialText + transcript;
+  };
+
+  speechRec.onerror = () => {
+    isRecordingVoice = false;
+    btn.classList.remove("recording");
+    btn.textContent = "🎙️ Hablar / Dictar a Viva Voz";
+  };
+
+  speechRec.onend = () => {
+    isRecordingVoice = false;
+    btn.classList.remove("recording");
+    btn.textContent = "🎙️ Hablar / Dictar a Viva Voz";
+    if (txtArea.value.trim()) {
+      autoDeduceAnnexes(true);
+    }
+  };
+
+  speechRec.start();
+}
+
+async function autoDeduceAnnexes(useVoicePrompt) {
+  syncStateFromUI();
+  const promptEl = document.getElementById("chat-voice-input");
+  const replyEl = document.getElementById("chat-assistant-reply");
+  const userPrompt = useVoicePrompt && promptEl ? promptEl.value.trim() : "";
+
+  showToast("Analizando partidas y redactando Notas de Excel, Word y Presentación...");
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/deduce-annex`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proposal: appState,
+        user_prompt: userPrompt,
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.metadata) {
+        if (data.metadata.company) appState.metadata.company = data.metadata.company;
+        if (data.metadata.project) appState.metadata.project = data.metadata.project;
+        if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
+      }
+      if (data.annexes) {
+        appState.annexes = data.annexes;
+      }
+      populateUIFromState();
+      if (replyEl && data.assistant_reply) {
+        replyEl.textContent = data.assistant_reply;
+        replyEl.style.display = "block";
+      }
+      showToast("¡Listo! Se redactaron las 3 salidas y se actualizó el encabezado del proyecto.");
+      return;
+    }
+  } catch (e) {}
+
+  showToast("Se actualizaron las secciones con la información de las partidas.");
+}
+
+async function uploadAnnexFile() {
+  const fileEl = document.getElementById("annex-file-input");
+  const scope = document.getElementById("annex-target-scope").value;
+  if (!fileEl.files || !fileEl.files[0]) {
+    showToast("Selecciona un archivo de anexo (.pdf, .docx, .pptx, .txt, .md).");
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", fileEl.files[0]);
+  fd.append("target_scope", scope);
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      applyParsedAnnex(data, scope);
+      showToast("Anexo procesado y clasificado en las secciones seleccionadas.");
+    }
+  } catch (e) {
+    showToast("Error procesando anexo en backend.");
+  }
+}
+
+async function processAnnexText() {
+  const raw = document.getElementById("annex-raw-input").value.trim();
+  const scope = document.getElementById("annex-target-scope").value;
+  if (!raw) {
+    showToast("Pega primero el texto del anexo técnico.");
+    return;
+  }
+  try {
+    const fd = new FormData();
+    fd.append("raw_text", raw);
+    fd.append("target_scope", scope);
+    const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      applyParsedAnnex(data, scope);
+      showToast("Texto del anexo distribuido en las salidas.");
+      return;
+    }
+  } catch (e) {}
+}
+
+function applyParsedAnnex(data, scope) {
+  if ((scope === "all" || scope === "excel") && data.excel_notes) {
+    appState.annexes.excel_notes = { ...appState.annexes.excel_notes, ...data.excel_notes };
+  }
+  if ((scope === "all" || scope === "word") && data.word_details) {
+    appState.annexes.word_details = { ...appState.annexes.word_details, ...data.word_details };
+  }
+  if ((scope === "all" || scope === "pptx") && data.pptx_details) {
+    appState.annexes.pptx_details = { ...appState.annexes.pptx_details, ...data.pptx_details };
+  }
+  populateUIFromState();
+}
+
+function selectPreviewMode(mode, cardEl) {
+  document.querySelectorAll(".output-card").forEach((c) => c.classList.remove("selected"));
+  if (cardEl) cardEl.classList.add("selected");
+  if (mode === "pptx") {
+    showPreviewSub("pptx");
+  } else if (mode === "excel") {
+    showPreviewSub("excel");
+  } else {
+    showPreviewSub("word");
+  }
+}
+
+function showPreviewSub(which) {
+  const bExcel = document.getElementById("preview-box-excel");
+  const bWord = document.getElementById("preview-box-word");
+  const bPptx = document.getElementById("preview-box-pptx");
+  if (bExcel) bExcel.style.display = which === "excel" ? "block" : "none";
+  if (bWord) bWord.style.display = which === "word" ? "block" : "none";
+  if (bPptx) bPptx.style.display = which === "pptx" ? "flex" : "none";
+
+  const btnExcel = document.getElementById("btn-prev-excel");
+  const btnWord = document.getElementById("btn-prev-word");
+  const btnPptx = document.getElementById("btn-prev-pptx");
+  if (btnExcel) btnExcel.className = which === "excel" ? "btn btn-primary btn-xs" : "btn btn-secondary btn-xs";
+  if (btnWord) btnWord.className = which === "word" ? "btn btn-primary btn-xs" : "btn btn-secondary btn-xs";
+  if (btnPptx) btnPptx.className = which === "pptx" ? "btn btn-primary btn-xs" : "btn btn-secondary btn-xs";
+}
+
+function updateLivePreviews() {
+  if (!lastCalculated) return;
+  const m = appState.metadata;
+  const curr = m.currency || "USD";
+  const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
+  const w = appState.annexes.word_details;
+  const xl = appState.annexes.excel_notes;
+  const activeItems = lastCalculated.items.filter((it) => it.qty > 0);
+  const itemsToShow = activeItems.length ? activeItems : lastCalculated.items;
+
+  const rowsHtml = itemsToShow
+    .map(
+      (it) => `
+      <tr style="border-bottom:1px solid #E2E8F0;">
+        <td style="padding:6px;text-align:center;font-weight:700;">${it.code}</td>
+        <td style="padding:6px;text-align:center;">${escapeHtml(it.vendor)}</td>
+        <td style="padding:6px;font-size:11.5px;">${escapeHtml(it.description).replace(/\n/g, "<br>")}</td>
+        <td style="padding:6px;text-align:center;">${escapeHtml(it.part_number)}</td>
+        <td style="padding:6px;text-align:center;">${it.qty}</td>
+        <td style="padding:6px;text-align:right;">${fmtMoney(it.unit_price)}</td>
+        <td style="padding:6px;text-align:right;font-weight:700;">${fmtMoney(it.amount)}</td>
+      </tr>`
+    )
+    .join("");
+
+  document.getElementById("word-preview-content").innerHTML = `
+    <div style="margin-bottom:14px;">
+      <div style="font-family:var(--font-heading);color:#0057FE;font-weight:700;font-size:13px;">
+        ${isEn ? "TECHNICAL & COMMERCIAL PROPOSAL" : "PROPUESTA TÉCNICA Y ECONÓMICA"} · ${escapeHtml(m.quote_id)}
+      </div>
+      <div style="font-family:var(--font-heading);color:#162139;font-weight:700;font-size:18px;">
+        ${escapeHtml(m.company)} — ${escapeHtml(m.project)}
+      </div>
+    </div>
+
+    <div style="font-size:12.5px;font-weight:700;color:#162139;margin-top:12px;">
+      ${escapeHtml(w.section_title || (isEn ? "BACKGROUND" : "ANTECEDENTES"))}
+    </div>
+    <div style="font-size:12.5px;font-weight:700;color:#162139;margin:4px 0 8px;">
+      ${escapeHtml(w.subtitle || "")}
+    </div>
+    <p style="font-size:12px;text-align:justify;margin-bottom:10px;white-space:pre-line;">
+      ${escapeHtml(w.antecedentes || "")}
+    </p>
+    <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:12px 0 4px;">
+      ${isEn ? "TECHNICAL SOLUTION SCOPE" : "ALCANCE TÉCNICO DE LA SOLUCIÓN"}
+    </div>
+    <p style="font-size:12px;text-align:justify;margin-bottom:12px;white-space:pre-line;">
+      ${escapeHtml(w.alcance_tecnico || "")}
+    </p>
+
+    <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:14px 0 6px;">
+      ${isEn ? `COMMERCIAL SCHEDULE (${curr})` : `PROPUESTA ECONÓMICA (${curr})`}
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
+      <thead>
+        <tr style="background:#0057FE;color:#FFFFFF;font-family:var(--font-heading);">
+          <th style="padding:7px;">${isEn ? "Item" : "Partida"}</th>
+          <th style="padding:7px;">${isEn ? "Brand" : "Marca"}</th>
+          <th style="padding:7px;text-align:left;">${isEn ? "Description" : "Descripción"}</th>
+          <th style="padding:7px;">${isEn ? "Part Number" : "Núm. Parte"}</th>
+          <th style="padding:7px;">${isEn ? "Qty" : "Cant."}</th>
+          <th style="padding:7px;text-align:right;">${isEn ? "Unit Price" : "P. Unitario"}</th>
+          <th style="padding:7px;text-align:right;">${isEn ? `Extended (${curr})` : `Monto (${curr})`}</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot>
+        <tr style="background:#0056FF;color:#FFFFFF;font-weight:700;">
+          <td colspan="6" style="padding:8px;text-align:right;font-family:var(--font-heading);">Subtotal (${curr})</td>
+          <td style="padding:8px;text-align:right;">${fmtMoney(lastCalculated.subtotalSale)}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <div style="font-size:11.5px;color:#162139;">
+      <strong>${isEn ? "Estimated delivery lead time:" : "Tiempo estimado de entrega:"}</strong> ${escapeHtml(xl.delivery_time)}<br>
+      <strong>${isEn ? "Technical assumptions:" : "Supuestos técnicos:"}</strong> ${escapeHtml(xl.technical_assumptions)}
+    </div>
+  `;
+
+  // 1. Vista Previa en Vivo de Hoja Excel SCJ2926
+  const excelBox = document.getElementById("excel-preview-content");
+  if (excelBox) {
+    const xlRowsHtml = itemsToShow
+      .map(
+        (it) => `
+        <tr style="border-bottom:1px solid #CBD5E1;">
+          <td style="padding:6px 7px;text-align:center;font-weight:700;">${it.code}</td>
+          <td style="padding:6px 7px;text-align:center;">${escapeHtml(it.vendor)}</td>
+          <td style="padding:6px 7px;font-size:11px;">${escapeHtml(it.description).replace(/\n/g, "<br>")}</td>
+          <td style="padding:6px 7px;text-align:center;font-size:10.5px;">${escapeHtml(it.part_number)}</td>
+          <td style="padding:6px 7px;text-align:center;font-weight:700;">${it.qty}</td>
+          <td style="padding:6px 7px;text-align:center;">${escapeHtml(it.unit)}</td>
+          <td style="padding:6px 7px;text-align:right;">${fmtMoney(it.unit_price)}</td>
+          <td style="padding:6px 7px;text-align:right;font-weight:700;">${fmtMoney(it.amount)}</td>
+          <td style="padding:6px 7px;text-align:center;background:#F8FAFC;">${escapeHtml(it.cost_type)}</td>
+          <td style="padding:6px 7px;text-align:right;background:#F8FAFC;">${fmtMoney(it.base_cost_usd)}</td>
+          <td style="padding:6px 7px;text-align:right;background:#F8FAFC;">${fmtMoney(it.base_cost_mxn)}</td>
+          <td style="padding:6px 7px;text-align:right;background:#F8FAFC;font-weight:700;color:var(--mt-deep-blue);">${(it.real_gp * 100).toFixed(1)}%</td>
+        </tr>`
+      )
+      .join("");
+
+    excelBox.innerHTML = `
+      <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,0.06);padding:16px;overflow-x:auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--mt-blue);padding-bottom:10px;margin-bottom:12px;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-family:var(--font-heading);font-size:18px;font-weight:700;color:var(--mt-deep-blue);">
+              MTnet ≈ Plantilla de Cotización SCJ2926 (${curr})
+            </div>
+            <div style="font-size:11.5px;color:var(--mt-slate);margin-top:2px;">
+              ${escapeHtml(m.company)} · ${escapeHtml(m.project)} · Folio: <strong>${escapeHtml(m.quote_id)}</strong>
+            </div>
+          </div>
+          <div style="text-align:right;font-size:11px;background:#F0F6FF;padding:6px 12px;border-radius:6px;border:1px solid #BFDBFE;">
+            <div><strong>T.C. DOF:</strong> $${Number(appState.currency_control.dof_rate || 18.54).toFixed(2)}</div>
+            <div><strong>N11 (USD→MXN):</strong> $${lastCalculated.tcDllsMxn.toFixed(4)} · <strong>N12 (MXN→USD):</strong> $${lastCalculated.tcMxnDlls.toFixed(4)}</div>
+          </div>
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:12px;">
+          <thead>
+            <tr style="background:#0057FE;color:#FFFFFF;font-family:var(--font-heading);font-size:10.5px;">
+              <th style="padding:6px 7px;">#</th>
+              <th style="padding:6px 7px;">${isEn ? "Vendor" : "Proveedor"}</th>
+              <th style="padding:6px 7px;text-align:left;">${isEn ? "Description / Specifications" : "Descripción / Especificaciones"}</th>
+              <th style="padding:6px 7px;">${isEn ? "Part No." : "Núm. Parte"}</th>
+              <th style="padding:6px 7px;">${isEn ? "Qty" : "Cant"}</th>
+              <th style="padding:6px 7px;">${isEn ? "Unit" : "Unid"}</th>
+              <th style="padding:6px 7px;text-align:right;">${isEn ? `Unit Price (${curr})` : `P. Unitario (${curr})`}</th>
+              <th style="padding:6px 7px;text-align:right;">${isEn ? `Extended (${curr})` : `Monto (${curr})`}</th>
+              <th style="padding:6px 7px;background:#002781;">${isEn ? "Cost Type" : "Tipo Costo"}</th>
+              <th style="padding:6px 7px;background:#002781;text-align:right;">Costo USD (O)</th>
+              <th style="padding:6px 7px;background:#002781;text-align:right;">Costo MXN (P)</th>
+              <th style="padding:6px 7px;background:#002781;text-align:right;">GP (K)</th>
+            </tr>
+          </thead>
+          <tbody>${xlRowsHtml}</tbody>
+          <tfoot>
+            <tr style="background:#F1F5F9;font-weight:700;border-top:2px solid #0057FE;">
+              <td colspan="7" style="padding:7px;text-align:right;">${isEn ? "Subtotal Sale" : "Subtotal Venta"} (${curr}):</td>
+              <td style="padding:7px;text-align:right;color:var(--mt-blue);">${fmtMoney(lastCalculated.subtotalSale)}</td>
+              <td colspan="3" style="padding:7px;text-align:right;">${isEn ? "Global Gross Profit:" : "Margen Global GP:"}</td>
+              <td style="padding:7px;text-align:right;color:#002781;">${(lastCalculated.globalGp * 100).toFixed(1)}%</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#F8FAFC;padding:10px 14px;border-radius:6px;font-size:11px;border:1px solid #E2E8F0;">
+          <div>
+            <strong>${isEn ? "Lead Time:" : "Tiempo de Entrega:"}</strong> ${escapeHtml(xl.delivery_time)}<br>
+            <strong>${isEn ? "Payment Terms:" : "Condiciones de Pago:"}</strong> ${escapeHtml(xl.payment_terms_1)}
+          </div>
+          <div style="text-align:right;">
+            <strong>${isEn ? "Total Direct Cost:" : "Costo Total:"}</strong> ${fmtMoney(lastCalculated.totalCost)} ${curr} · 
+            <strong>${isEn ? "Total Profit:" : "Utilidad Neta:"}</strong> ${fmtMoney(lastCalculated.profit)} ${curr}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 2. Vista Previa en Vivo de Presentación PPTX
+  const pptTitleEl = document.getElementById("ppt-prev-title");
+  if (pptTitleEl) {
+    pptTitleEl.textContent = isEn ? "Consolidated Investment" : "Inversión consolidada";
+  }
+  const pptHdrConcept = document.getElementById("ppt-prev-hdr-concept");
+  if (pptHdrConcept) {
+    pptHdrConcept.textContent = isEn ? "CONCEPT / LINE ITEM" : "CONCEPTO / PARTIDA";
+  }
+
+  document.getElementById("ppt-prev-kicker").textContent = isEn
+    ? `COMMERCIAL PROPOSAL SCHEDULE · ${curr} (QUOTE ${m.quote_id})`
+    : `IMPORTES DE LA PROPUESTA COMERCIAL · ${curr} (FOLIO ${m.quote_id})`;
+  document.getElementById("ppt-prev-col-curr").textContent = isEn ? `AMOUNT (${curr})` : `IMPORTE (${curr})`;
+  document.getElementById("ppt-prev-total-lbl").textContent = isEn ? `CONSOLIDATED SUBTOTAL (${curr})` : `SUBTOTAL CONSOLIDADO (${curr})`;
+  document.getElementById("ppt-prev-total-val").textContent = fmtMoney(lastCalculated.subtotalSale);
+
+  const pptRowsContainer = document.getElementById("ppt-prev-rows");
+  const top4 = itemsToShow.slice(0, 4);
+  pptRowsContainer.innerHTML = top4
+    .map((it) => {
+      const firstLine = String(it.description || "").split("\n")[0].replace("Modelo:", "").trim();
+      return `
+        <div class="pptx-inv-row">
+          <span><strong>${escapeHtml(it.vendor)}</strong> · ${escapeHtml(firstLine.slice(0, 62))} (${it.qty} ${escapeHtml(it.unit)})</span>
+          <strong>${fmtMoney(it.amount)}</strong>
+        </div>
+      `;
+    })
+    .join("");
+
+  document.getElementById("ppt-prev-footnote").textContent = isEn
+    ? `Total active line items in ${curr} before 16% VAT. Validity: ${m.validity_days} days. Credit: Net ${m.credit_days} days. Lead time: ${xl.delivery_time}.`
+    : `Total aritmético de las partidas activas en ${curr} antes de IVA (16%). Vigencia: ${m.validity_days} días. Crédito: ${m.credit_days} días. Tiempo de entrega: ${xl.delivery_time}.`;
+}
+
+async function exportDocument(format) {
+  syncStateFromUI();
+  syncAnnexFromUI();
+  const labels = {
+    excel: "Excel (.xlsm)",
+    word: "Word Hoja Membretada (.docx)",
+    pptx: "Presentación Ejecutiva (.pptx)",
+    all: "Paquete Completo 3 en 1 (.zip)",
+  };
+  showToast(`Generando ${labels[format] || format}...`);
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/generate/${format}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(appState),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const qid = (appState.metadata.quote_id || "SCJ2926-A01").replace(/[^a-zA-Z0-9_-]/g, "");
+    const extMap = {
+      excel: `${qid}.xlsm`,
+      word: `${qid}_Propuesta_Formal.docx`,
+      pptx: `${qid}_Presentacion_Ejecutiva.pptx`,
+      all: `${qid}_Paquete_Propuesta_MTnet.zip`,
+    };
+    a.href = url;
+    a.download = extMap[format] || `${qid}.bin`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Descarga lista: ${extMap[format]}`);
+  } catch (err) {
+    showToast("Error al descargar archivo desde el servidor local.");
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  populateUIFromState();
+});

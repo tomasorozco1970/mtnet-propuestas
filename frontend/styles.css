@@ -1,0 +1,934 @@
+/* ==========================================================================
+   MTnet Proposal Studio — Identidad Visual Oficial Compacta y Ejecutiva
+   Tipografías: Space Grotesk (Títulos/Encabezados), Inter Tight (Cuerpo/Tablas), Aptos (PPTX)
+   ========================================================================== */
+
+:root {
+  --mt-blue: #0057FE;
+  --mt-blue-alt: #0056FF;
+  --mt-electric: #075AFF;
+  --mt-deep-blue: #002781;
+  --mt-corp-blue: #034EA2;
+  --mt-navy: #162239;
+  --mt-navy-word: #162139;
+  --mt-navy-ppt: #1C2838;
+  --mt-surface-alt: #EEF0F5;
+  --mt-slate: #637083;
+  --mt-border: #D8DFEE;
+  --mt-bg: #EEF2F8;
+  --mt-white: #FFFFFF;
+  --mt-success: #0D9488;
+  --mt-warning: #D97706;
+  --mt-danger: #DC2626;
+  --font-heading: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ppt: 'Aptos', 'Inter Tight', sans-serif;
+  --shadow-sm: 0 2px 8px rgba(22, 34, 57, 0.06);
+  --shadow-md: 0 8px 24px rgba(22, 34, 57, 0.10);
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --page-max-width: 1360px;
+  --page-side-padding: 56px;
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --page-side-padding: 28px;
+  }
+}
+
+@media (max-width: 680px) {
+  :root {
+    --page-side-padding: 14px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  font-weight: 400;
+  color: var(--mt-navy);
+  background-color: var(--mt-bg);
+  line-height: 1.38;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header Superior con GP Global llamativo y Nombre del Proyecto */
+.top-header {
+  background: linear-gradient(135deg, var(--mt-navy) 0%, #0E1B33 55%, var(--mt-deep-blue) 100%);
+  color: var(--mt-white);
+  padding: 14px var(--page-side-padding);
+  border-bottom: 3px solid var(--mt-blue);
+  box-shadow: var(--shadow-md);
+}
+
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+}
+
+.brand-block {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mt-logo-badge {
+  background: var(--mt-blue);
+  color: var(--mt-white);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 4px 14px rgba(0, 87, 254, 0.45);
+}
+
+.mt-logo-waves {
+  font-size: 15px;
+  line-height: 0.8;
+  opacity: 0.9;
+}
+
+.brand-titles h1 {
+  font-family: var(--font-heading);
+  font-size: 18.5px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.brand-titles p {
+  font-size: 11.5px;
+  color: #B4C2DC;
+}
+
+/* Header Executive Project Summary + Striking Blue GP Badge */
+.header-project-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 8px 16px;
+  border-radius: 12px;
+}
+
+.header-gp-box {
+  background: linear-gradient(135deg, var(--mt-blue) 0%, #2563EB 100%);
+  color: var(--mt-white);
+  padding: 8px 16px;
+  border-radius: 9px;
+  box-shadow: 0 4px 15px rgba(0, 87, 254, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 115px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.header-gp-box .gp-lbl {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: #DBEAFE;
+  font-weight: 700;
+}
+
+.header-gp-box .gp-num {
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.header-gp-box .gp-sub {
+  font-size: 10px;
+  color: #E0F2FE;
+}
+
+.header-project-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.header-project-info .proj-kicker {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: #60A5FA;
+  font-weight: 700;
+}
+
+.header-project-info .proj-title {
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.header-project-info .proj-meta {
+  font-size: 11.5px;
+  color: #CBD5E1;
+}
+
+/* Navigation Tabs */
+.nav-bar {
+  background: var(--mt-white);
+  border-bottom: 1px solid var(--mt-border);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  box-shadow: var(--shadow-sm);
+  padding: 0 var(--page-side-padding);
+}
+
+.nav-container {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tabs-list {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  padding: 12px 16px;
+  font-family: var(--font-heading);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mt-slate);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.tab-btn:hover {
+  color: var(--mt-blue);
+  background: rgba(0, 87, 254, 0.04);
+}
+
+.tab-btn.active {
+  color: var(--mt-blue);
+  border-bottom-color: var(--mt-blue);
+  background: rgba(0, 87, 254, 0.06);
+}
+
+/* Main Workspace Container with Balanced Left/Right Margins */
+.workspace {
+  max-width: calc(var(--page-max-width) + (var(--page-side-padding) * 2));
+  margin: 18px auto;
+  padding: 0 var(--page-side-padding) 56px;
+}
+
+/* Buttons */
+.btn {
+  font-family: var(--font-heading);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.16s ease;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn-primary {
+  background: var(--mt-blue);
+  color: var(--mt-white);
+  box-shadow: 0 2px 6px rgba(0, 87, 254, 0.25);
+}
+
+.btn-primary:hover {
+  background: var(--mt-deep-blue);
+}
+
+.btn-secondary {
+  background: var(--mt-surface-alt);
+  color: var(--mt-navy);
+  border-color: var(--mt-border);
+}
+
+.btn-secondary:hover {
+  background: #E2E7F2;
+}
+
+.btn-outline-light {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--mt-white);
+  border-color: rgba(255, 255, 255, 0.35);
+  font-size: 11.5px;
+  padding: 5px 10px;
+}
+
+.btn-outline-light:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.btn-voice {
+  background: #FEF2F2;
+  color: #DC2626;
+  border-color: #FECACA;
+}
+
+.btn-voice.recording {
+  background: #DC2626;
+  color: #FFFFFF;
+  animation: pulseVoice 1.2s infinite;
+}
+
+@keyframes pulseVoice {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.5); }
+  70% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+
+.btn-danger-ghost {
+  background: transparent;
+  color: var(--mt-danger);
+  padding: 2px 6px;
+  font-size: 11.5px;
+}
+
+.btn-danger-ghost:hover {
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.btn-xs {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+
+.tab-panel {
+  display: none;
+}
+
+.tab-panel.active {
+  display: block;
+}
+
+/* Two-Column Layout: minmax(0, 1fr) prevents left tables from pushing the right column off screen */
+.grid-cotizador {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 345px;
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .grid-cotizador {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  background: var(--mt-white);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.card-header {
+  background: var(--mt-surface-alt);
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--mt-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.card-header.blue-header {
+  background: var(--mt-blue);
+  color: var(--mt-white);
+  border-bottom: none;
+}
+
+.card-header.deep-blue-header {
+  background: linear-gradient(90deg, var(--mt-deep-blue), var(--mt-corp-blue));
+  color: var(--mt-white);
+  border-bottom: none;
+}
+
+.card-title {
+  font-family: var(--font-heading);
+  font-size: 13.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-body {
+  padding: 12px 15px;
+}
+
+/* Form Controls */
+.form-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .form-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.form-group label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--mt-slate);
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+
+.form-control {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  color: var(--mt-navy);
+  background: var(--mt-white);
+  border: 1px solid var(--mt-border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  width: 100%;
+  transition: border-color 0.15s;
+}
+
+.form-control:focus {
+  outline: none;
+  border-color: var(--mt-blue);
+  box-shadow: 0 0 0 2px rgba(0, 87, 254, 0.12);
+}
+
+textarea.form-control {
+  resize: vertical;
+  min-height: 58px;
+}
+
+/* COMPACT TABLES (Partidas & Constructor de Viáticos/Extras) */
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.mt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  table-layout: fixed;
+}
+
+.mt-table thead th {
+  background: var(--mt-blue);
+  color: var(--mt-white);
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: 10.6px;
+  padding: 6px 5px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.mt-table thead th.cost-col-hdr {
+  background: var(--mt-deep-blue);
+}
+
+.mt-table tbody tr {
+  border-bottom: 1px solid var(--mt-border);
+  transition: background 0.12s;
+}
+
+.mt-table tbody tr:hover {
+  background: #F8FAFF;
+}
+
+.mt-table tbody tr.zero-qty-row {
+  opacity: 0.60;
+  background: #FAFAFC;
+}
+
+.mt-table tbody tr.flash-added-row {
+  animation: highlightRow 1.8s ease;
+}
+
+@keyframes highlightRow {
+  0% { background-color: #DBEAFE; }
+  100% { background-color: transparent; }
+}
+
+.mt-table td {
+  padding: 3px 4px;
+  vertical-align: middle;
+}
+
+.mt-table input,
+.mt-table select,
+.mt-table textarea {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  color: var(--mt-navy);
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 4px;
+  width: 100%;
+  line-height: 1.25;
+}
+
+.mt-table textarea {
+  resize: vertical;
+  min-height: 28px;
+  height: 30px;
+}
+
+.mt-table input:hover,
+.mt-table select:hover,
+.mt-table textarea:hover,
+.mt-table input:focus,
+.mt-table select:focus,
+.mt-table textarea:focus {
+  border-color: var(--mt-border);
+  background: var(--mt-white);
+  outline: none;
+}
+
+.money-input {
+  font-family: var(--font-heading) !important;
+  font-weight: 600;
+  text-align: right;
+  color: var(--mt-navy) !important;
+}
+
+.cell-computed {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+  font-size: 11.4px;
+  padding: 3px 5px !important;
+}
+
+.cell-price {
+  color: var(--mt-navy);
+}
+
+.cell-amount {
+  color: var(--mt-blue);
+}
+
+.cell-cost {
+  color: var(--mt-corp-blue);
+}
+
+/* Sub-cost sumatoria badge under Base Cost */
+.subcost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9.8px;
+  font-family: var(--font-heading);
+  background: #EFF6FF;
+  color: var(--mt-blue);
+  border: 1px solid #BFDBFE;
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-top: 1px;
+  cursor: pointer;
+}
+
+.subcost-pill:hover {
+  background: #DBEAFE;
+}
+
+.subcost-drawer {
+  background: #F8FAFC;
+  border: 1px dashed #93C5FD;
+  border-radius: 7px;
+  padding: 8px 12px;
+  margin: 2px 0;
+}
+
+.subtotal-bar {
+  background: var(--mt-blue);
+  color: var(--mt-white);
+  font-family: var(--font-heading);
+  padding: 9px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* RIGHT COLUMN STACK */
+.right-col-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kpi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 4px;
+}
+
+.kpi-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 11.8px;
+  background: #F8FAFC;
+  gap: 6px;
+}
+
+.kpi-row-edit {
+  display: grid;
+  grid-template-columns: 1fr 112px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11.8px;
+  background: #F8FAFC;
+  gap: 6px;
+}
+
+.kpi-cat-input {
+  font-family: var(--font-heading);
+  font-size: 11.8px;
+  font-weight: 600;
+  color: var(--mt-navy);
+  text-align: right;
+  padding: 3px 6px;
+  border: 1px solid var(--mt-border);
+  border-radius: 5px;
+  background: var(--mt-white);
+  width: 100%;
+}
+
+.kpi-cat-input:focus {
+  outline: none;
+  border-color: var(--mt-blue);
+}
+
+.kpi-row.highlight-sale {
+  background: var(--mt-surface-alt);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--mt-navy);
+  border-left: 3px solid var(--mt-blue);
+}
+
+.kpi-row.highlight-profit {
+  background: rgba(13, 148, 136, 0.09);
+  font-weight: 700;
+  color: #0F766E;
+  border-left: 3px solid #0D9488;
+}
+
+.kpi-gp-banner {
+  margin: 8px 4px 2px;
+  background: linear-gradient(135deg, var(--mt-blue), var(--mt-deep-blue));
+  color: var(--mt-white);
+  padding: 10px 14px;
+  border-radius: 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.kpi-gp-banner .gp-title {
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.kpi-gp-banner .gp-val {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* GP per Product Category Grid & Currency Control Table — Fixed Indentation */
+.gp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 98px;
+  gap: 5px 10px;
+  align-items: center;
+  font-size: 12px;
+  padding: 0 6px;
+}
+
+.gp-input-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 98px;
+}
+
+.gp-input-wrap .form-control {
+  width: 68px;
+  text-align: right;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gp-unit-lbl {
+  font-size: 11px;
+  color: var(--mt-slate);
+  font-weight: 600;
+  width: 22px;
+  text-align: left;
+}
+
+/* Voice & Chat Assistant Box in Tab 2 */
+.chat-assistant-box {
+  background: linear-gradient(135deg, #F0F6FF 0%, #F8FAFC 100%);
+  border: 1px solid #BFDBFE;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.chat-reply-bubble {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: #FFFFFF;
+  border-left: 3px solid var(--mt-blue);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--mt-navy);
+  white-space: pre-line;
+  display: none;
+}
+
+/* Annex 3-Column Classifier */
+.annex-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1100px) {
+  .annex-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.badge-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font-heading);
+}
+
+.badge-excel {
+  background: #DCFCE7;
+  color: #166534;
+}
+
+.badge-word {
+  background: #DBEAFE;
+  color: #1E40AF;
+}
+
+.badge-pptx {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+/* Output Format Selector Cards */
+.output-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+@media (max-width: 1024px) {
+  .output-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.output-card {
+  background: var(--mt-white);
+  border: 2px solid var(--mt-border);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.output-card:hover,
+.output-card.selected {
+  border-color: var(--mt-blue);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+/* Live Previews */
+.word-letterhead-preview {
+  background: var(--mt-white);
+  max-width: 850px;
+  margin: 0 auto;
+  padding: 36px 42px;
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+  font-family: var(--font-body);
+  color: var(--mt-navy-word);
+}
+
+.word-hdr-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid var(--mt-blue);
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+}
+
+.word-ftr-bar {
+  margin-top: 32px;
+  padding-top: 10px;
+  border-top: 1px solid #CBD5E1;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--mt-slate);
+  letter-spacing: 0.8px;
+}
+
+.pptx-slide-preview {
+  background: var(--mt-white);
+  aspect-ratio: 16 / 9;
+  max-width: 920px;
+  margin: 0 auto;
+  border: 1px solid var(--mt-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.15);
+  padding: 28px 36px;
+  font-family: var(--font-ppt);
+  color: var(--mt-navy-ppt);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+
+.pptx-kicker {
+  color: var(--mt-electric);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
+.pptx-inv-header {
+  background: var(--mt-deep-blue);
+  color: var(--mt-white);
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.pptx-inv-row {
+  background: #F1F5F9;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  margin-top: 6px;
+}
+
+.pptx-inv-total {
+  background: var(--mt-electric);
+  color: var(--mt-white);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px 20px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 17px;
+  margin-top: 10px;
+}
+
+.toast-banner {
+  position: fixed;
+  bottom: 22px;
+  right: 36px;
+  background: var(--mt-navy);
+  color: var(--mt-white);
+  padding: 10px 18px;
+  border-left: 4px solid var(--mt-blue);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+  z-index: 999;
+  display: none;
+}

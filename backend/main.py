@@ -1,0 +1,229 @@
+"""
+Servidor Backend FastAPI para el Generador de Propuestas MTnet (main.py)
+Preparado para despliegue en Google Cloud Run (PORT=8080) y ejecución local.
+"""
+
+from __future__ import annotations
+import io
+import json
+import os
+import zipfile
+from typing import Dict, Any, Optional
+
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_rate
+from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_annex_content, deduce_annexes_from_proposal
+from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
+TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
+
+SCRATCH_DIR = "/Users/tomasorozco/.gemini/antigravity/brain/5417403c-44c0-481e-a0d2-df8e222e5e0f/scratch"
+UPLOADED_DIR = "/Users/tomasorozco/.gemini/antigravity/brain/5417403c-44c0-481e-a0d2-df8e222e5e0f/.user_uploaded"
+
+
+def _resolve_template(filename: str, fallback_paths: list[str]) -> str:
+    candidate = os.path.join(TEMPLATES_DIR, filename)
+    if os.path.exists(candidate):
+        return candidate
+    for p in fallback_paths:
+        if os.path.exists(p):
+            return p
+    raise FileNotFoundError(f"No se encontró la plantilla requerida: {filename}")
+
+
+def get_excel_template_path() -> str:
+    return _resolve_template(
+        "SCJ2926-A01_Corregido.xlsm",
+        [
+            os.path.join(PROJECT_ROOT, "SCJ2926-A01_Corregido.xlsm"),
+            os.path.join(SCRATCH_DIR, "SCJ2926-A01_Corregido.xlsm"),
+        ],
+    )
+
+
+def get_word_template_path() -> str:
+    return _resolve_template(
+        "plantilla_word.docx",
+        [
+            os.path.join(PROJECT_ROOT, "plantilla_word.docx"),
+            os.path.join(SCRATCH_DIR, "plantilla_word.docx"),
+            os.path.join(UPLOADED_DIR, "media_1794937070331_bbc22e93.docx"),
+        ],
+    )
+
+
+def get_pptx_template_path() -> str:
+    return _resolve_template(
+        "plantilla_presentacion.pptx",
+        [
+            os.path.join(PROJECT_ROOT, "plantilla_presentacion.pptx"),
+            os.path.join(SCRATCH_DIR, "plantilla_presentacion.pptx"),
+            os.path.join(UPLOADED_DIR, "media_1794937043676_ffc331d4.pptx"),
+        ],
+    )
+
+
+app = FastAPI(
+    title="MTnet Proposal Studio API",
+    description="Motor de Cotización y Generación de Propuestas (Excel, Word y Presentación) con Tipo de Cambio DOF",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health_check():
+    return {
+        "status": "ok",
+        "service": "mtnet-proposal-studio",
+        "templates": {
+            "excel": os.path.exists(get_excel_template_path()),
+            "word": os.path.exists(get_word_template_path()),
+            "pptx": os.path.exists(get_pptx_template_path()),
+        },
+    }
+
+
+@app.get("/api/initial-data")
+def get_initial_data():
+    """Devuelve los datos iniciales de la plantilla SCJ2926-A01 ya calculados."""
+    return calculate_proposal(DEFAULT_PROPOSAL_DATA)
+
+
+@app.get("/api/dof")
+def get_dof_exchange_rate():
+    """Consulta el tipo de cambio oficial del Diario Oficial de la Federación (DOF / Banxico)."""
+    return fetch_dof_rate()
+
+
+@app.post("/api/calculate")
+def api_calculate(payload: Dict[str, Any]):
+    """Recalcula todas las partidas, coberturas cambiarias USD<->MXN, márgenes GP y viáticos."""
+    return calculate_proposal(payload)
+
+
+@app.post("/api/parse-quote")
+async def api_parse_quote(
+    file: Optional[UploadFile] = File(None),
+    raw_text: Optional[str] = Form(None),
+    default_currency: str = Form("MXN"),
+    language: Optional[str] = Form("Español"),
+):
+    """
+    Fuente 2: Recibe una cotización de proveedor/mayorista (archivo .xlsx, .xlsm, .csv, .docx o texto)
+    y devuelve las partidas con sus costos base listos para cotizar.
+    """
+    is_en = (language or "").strip().lower() in ("inglés", "ingles", "en", "english")
+    if file and file.filename:
+        content = await file.read()
+        return parse_supplier_quote_file(file.filename, content, default_currency, is_en=is_en)
+    elif raw_text and raw_text.strip():
+        return parse_supplier_quote_text(raw_text, default_currency, is_en=is_en)
+    else:
+        raise HTTPException(status_code=400, detail="Proporcione un archivo o texto con la cotización de proveedor.")
+
+
+@app.post("/api/parse-annex")
+async def api_parse_annex(
+    file: Optional[UploadFile] = File(None),
+    raw_text: Optional[str] = Form(None),
+    target_scope: str = Form("all"),
+):
+    """
+    Fuente 3: Recibe un Anexo Técnico/Descriptivo (.docx, .pptx, .txt, .md o texto)
+    y clasifica la información para Notas del Excel, Detalle del Word y Diapositivas de la Presentación.
+    """
+    if file and file.filename:
+        content = await file.read()
+        return parse_annex_content(file.filename, content, target_scope)
+    elif raw_text and raw_text.strip():
+        return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope)
+    else:
+        raise HTTPException(status_code=400, detail="Proporcione un archivo o texto de anexo técnico.")
+
+
+@app.post("/api/deduce-annex")
+def api_deduce_annex(body: Dict[str, Any]):
+    """
+    Analiza las partidas actuales de la cotización y las instrucciones habladas/escritas
+    en el chat para redactar y prellenar automáticamente las Notas de Excel, el Detalle de Word
+    y las Diapositivas de la Presentación.
+    """
+    proposal = body.get("proposal", body)
+    user_prompt = body.get("user_prompt", "")
+    return deduce_annexes_from_proposal(proposal, user_prompt)
+
+
+@app.post("/api/generate/{output_format}")
+def api_generate_document(output_format: str, payload: Dict[str, Any]):
+    """
+    Genera y descarga el formato seleccionado:
+    - 'excel': Cotización Excel (.xlsm) con todas las fórmulas vivas y estilos originales.
+    - 'word': Propuesta en Hoja Membretada Word (.docx).
+    - 'pptx': Presentación Ejecutiva PowerPoint (.pptx).
+    - 'all': Paquete ZIP con las 3 salidas generadas simultáneamente.
+    """
+    fmt = output_format.lower().strip()
+    quote_id = payload.get("metadata", {}).get("quote_id", "SCJ2926-A01").strip() or "Propuesta_MTnet"
+    safe_id = "".join(c for c in quote_id if c.isalnum() or c in ("-", "_"))
+
+    if fmt == "excel":
+        xl_bytes = generate_excel_bytes(payload, get_excel_template_path())
+        return StreamingResponse(
+            io.BytesIO(xl_bytes),
+            media_type="application/vnd.ms-excel.sheet.macroEnabled.12",
+            headers={"Content-Disposition": f'attachment; filename="{safe_id}.xlsm"'},
+        )
+    elif fmt == "word":
+        doc_bytes = generate_word_bytes(payload, get_word_template_path())
+        return StreamingResponse(
+            io.BytesIO(doc_bytes),
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{safe_id}_Propuesta_Formal.docx"'},
+        )
+    elif fmt in ("pptx", "presentation"):
+        ppt_bytes = generate_pptx_bytes(payload, get_pptx_template_path())
+        return StreamingResponse(
+            io.BytesIO(ppt_bytes),
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"Content-Disposition": f'attachment; filename="{safe_id}_Presentacion_Ejecutiva.pptx"'},
+        )
+    elif fmt in ("all", "zip", "bundle"):
+        xl_bytes = generate_excel_bytes(payload, get_excel_template_path())
+        doc_bytes = generate_word_bytes(payload, get_word_template_path())
+        ppt_bytes = generate_pptx_bytes(payload, get_pptx_template_path())
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"{safe_id}.xlsm", xl_bytes)
+            zf.writestr(f"{safe_id}_Propuesta_Formal.docx", doc_bytes)
+            zf.writestr(f"{safe_id}_Presentacion_Ejecutiva.pptx", ppt_bytes)
+        return StreamingResponse(
+            io.BytesIO(zbuf.getvalue()),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{safe_id}_Paquete_Propuesta_MTnet.zip"'},
+        )
+    else:
+        raise HTTPException(status_code=400, detail=f"Formato de salida no soportado: {output_format}")
+
+
+# Servir el Frontend estático para despliegue unificado en Google Cloud Run
+if os.path.isdir(FRONTEND_DIR):
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
+
+    @app.get("/")
+    def serve_index():
+        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
