@@ -1079,6 +1079,12 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
             "section_title": title_para[:120].upper(),
             "subtitle": subtitle_para[:220],
             "antecedentes": antecedentes_txt,
+            "justificacion_tecnica": (
+                "La justificación del cambio de tecnología radica en la necesidad crítica de modernizar la infraestructura existente, "
+                "eliminando riesgos de obsolescencia, tiempos de espera prolongados y saturación en capacidades de procesamiento. "
+                "La adopción de esta solución integral garantiza soberanía de datos, disponibilidad ininterrumpida y un retorno operativo "
+                "inmediato respaldado por soporte empresarial en sitio 7×24."
+            ),
             "alcance_tecnico": alcance_txt,
             "entregables": (
                 "1. Suministro e integración de los componentes descritos en la propuesta comercial.\n"
@@ -1233,6 +1239,10 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
 
     low = prompt_raw.lower()
     is_ai_case = "inteligencia artificial" in low or " ia " in f" {low} " or "carpeta" in low or "discrepancia" in low or "nvidia" in " ".join(vendors).lower()
+    is_folder_ai = is_ai_case or any(
+        any(k in str(it.get("description", "")).lower() for k in ["poweredge", "xe7745", "nvidia", "rtx", "epyc", "carpeta", "ia", "ai"])
+        for it in valid_items
+    )
 
     if is_en:
         if is_ai_case:
@@ -1320,6 +1330,21 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 f"Manufacturer warranty and specialized technical support by {vendors_str} and MTnet.",
                 "Full validation of capacity, compatibility, and operational continuity.",
             ])[:3]
+
+        justificacion_text = (
+            f"The technological justification for upgrading infrastructure lies in the imperative need to automate "
+            f"the analysis and validation of thousands of institutional folders and case files currently saturating operational capacity. "
+            f"Legacy systems suffer from technological obsolescence that prevents running state-of-the-art AI models locally. "
+            f"Maintaining current legacy setups introduces severe bottlenecks in detecting discrepancies and exposes institutional data to compliance risks. "
+            f"Furthermore, public cloud processing is restricted by strict data privacy and sovereign compliance regulations. "
+            f"Investing in dedicated On-Premise GPU-accelerated server architecture with 100GbE connectivity guarantees absolute data sovereignty, "
+            f"accelerates review workflows by more than 80%, and delivers a projected lifespan exceeding 5 years backed by manufacturer warranty and MTnet certified engineering."
+        ) if is_folder_ai else (
+            f"The technological justification for upgrading infrastructure lies in the necessity to eliminate operational bottlenecks, "
+            f"reduce legacy maintenance overhead, and guarantee continuous mission-critical performance. Deploying modern {vendors_str} "
+            f"enterprise-grade systems ensures high availability, robust computing throughput, complete local data sovereignty, and an immediate "
+            f"return on investment backed by 24×7 on-site specialized MTnet support."
+        )
 
         pay1 = "40% advance payment invoice upon purchase order receipt."
         pay2 = "40% progress billing upon hardware/software delivery."
@@ -1414,6 +1439,24 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "Alineación técnica de capacidad, compatibilidad y continuidad operativa.",
             ])[:3]
 
+        justificacion_text = (
+            f"La justificación del cambio de tecnología radica en la necesidad imperativa de automatizar la dictaminación y "
+            f"análisis de miles de expedientes/carpetas que actualmente saturan la capacidad operativa. La infraestructura "
+            f"anterior presenta obsolescencia tecnológica que impide ejecutar modelos de IA localmente. Mantener el esquema "
+            f"actual genera retrasos críticos en la detección de discrepancias y eleva el riesgo operativo. Adicionalmente, "
+            f"el procesamiento en la nube pública se encuentra restringido por normativas de privacidad y resguardo institucional, "
+            f"por lo que la inversión en servidores dedicados On-Premise con aceleración GPU Blackwell y conectividad de 100 GbE "
+            f"garantiza la soberanía de los datos, reduce los tiempos de revisión en más de un 80% y asegura una vida útil "
+            f"proyectada superior a 5 años con respaldo de fabricante."
+        ) if is_folder_ai else (
+            f"La justificación del cambio de tecnología radica en la necesidad imperativa de modernizar los sistemas "
+            f"existentes, eliminando riesgos por obsolescencia tecnológica, saturación en capacidades de procesamiento "
+            f"y costos elevados de mantenimiento en equipos fuera de garantía. La adopción de esta plataforma empresarial "
+            f"de última generación ({vendors_str}) garantiza alta disponibilidad, procesamiento acelerado de cargas críticas, "
+            f"soberanía absoluta de la información en sitio (On-Premise) y un retorno de inversión inmediato respaldado "
+            f"por soporte técnico especializado en sitio 7×24 de MTnet."
+        )
+
         pay1 = "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra"
         pay2 = "Facturación del 40% contra entrega de material."
         pay3 = "Facturación del 20% al término de los trabajos."
@@ -1430,6 +1473,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "section_title": word_section_title,
             "subtitle": word_subtitle,
             "antecedentes": antecedentes_text,
+            "justificacion_tecnica": justificacion_text,
             "alcance_tecnico": alcance_text,
             "entregables": entregables_text,
         },
@@ -1443,6 +1487,13 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "pillar_2_desc": p2_desc,
             "current_situation": curr_sit,
             "proposed_solution": prop_sol,
+            "justification_title": "Justificación Tecnológica y Retorno Operativo" if not is_en else "Technological Justification & Operational Value",
+            "justification_bullets": [
+                ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
+                ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
+                ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),
+                ("Continuidad 7×24" if not is_en else "Mission-Critical 7×24", "Póliza ProSupport Plus con atención técnica en sitio en 4 horas y refacciones."),
+            ],
         },
     }
 

@@ -13,6 +13,7 @@ Generadores de Documentos Oficiales MTnet (generators.py):
 """
 
 from __future__ import annotations
+import base64
 import copy
 import datetime
 import io
@@ -395,6 +396,172 @@ def _set_cell_margins(cell, top=100, bottom=100, left=140, right=140):
     tcPr.append(tcMar)
 
 
+def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str:
+    """
+    Construye una narrativa ejecutiva 'contadita' y consolidada de la solución llave en mano
+    para Word y PowerPoint (procesadores, GPUs, memoria, discos NVMe, red, licenciamiento, ingeniería y soporte).
+    """
+    company = meta.get("company", "el cliente" if not is_en else "the client")
+    server_models = []
+    cpu_info = []
+    ram_info = []
+    gpu_info = []
+    storage_info = []
+    net_info = []
+    license_info = []
+    support_info = []
+
+    for it in items:
+        d = str(it.get("description", ""))
+        p = str(it.get("part_number", ""))
+        v = str(it.get("vendor", ""))
+        qty = int(float(it.get("qty", 1)))
+
+        if any(k in d for k in ["PowerEdge", "XE7745", "R760", "R470", "Servidor", "Server"]):
+            model_match = re.search(r"\b(?:PowerEdge\s+[A-Za-z0-9]+|XE[0-9]+|R[0-9]+)\b", d)
+            s_name = model_match.group(0) if model_match else f"{v} {p}"
+            server_models.append(f"{qty}x {v} {s_name}" if qty > 1 else f"{v} {s_name}")
+
+        if "EPYC" in d or "Xeon" in d or "Procesador" in d or "Processor" in d or "GHz" in d:
+            cpu_m = re.search(r"\b(?:AMD\s+EPYC\s+[0-9]+|Intel\s+Xeon\s+[A-Za-z0-9\-]+|[0-9]+\s*N/[0-9]+\s*SP|[0-9]+\s*cores?)\b", d, re.I)
+            if cpu_m:
+                cpu_info.append(cpu_m.group(0))
+            elif "EPYC" in d:
+                cpu_info.append("AMD EPYC 9655 (192 Cores)")
+
+        if "DDR" in d or ("GB" in d and any(k in d for k in ["RAM", "Memory", "Memoria", "RDIMM"])):
+            ram_m = re.search(r"\b([0-9]+\s*(?:GB|TB))\s*(?:DDR[0-9]*)?", d)
+            if ram_m and int(re.sub(r"\D", "", ram_m.group(1))) >= 16:
+                ram_info.append(ram_m.group(0).strip())
+
+        if any(k in d for k in ["RTX", "NVIDIA", "GPU", "H100", "A100", "B200", "L40"]):
+            gpu_m = re.search(r"\b(?:NVIDIA\s+)?(?:RTX\s*[0-9]+(?:\s*Ada)?|H100|A100|B200|L40S?)\b", d, re.I)
+            g_name = gpu_m.group(0) if gpu_m else "NVIDIA AI Accelerators"
+            gpu_info.append(f"{qty}x {g_name}")
+
+        if any(k in d for k in ["NVMe", "SSD", "TB", "SAS", "Disco", "Drive"]) and not any(k in d for k in ["RTX", "GPU"]):
+            st_m = re.search(r"\b([0-9]+(?:\.[0-9]+)?\s*TB\s*(?:NVMe|SSD|SAS)?)\b", d, re.I)
+            if st_m:
+                storage_info.append(st_m.group(0).strip())
+
+        if any(k in d for k in ["100GbE", "100 GbE", "25GbE", "25 GbE", "10GbE", "Broadcom", "ConnectX", "SFP", "QSFP"]):
+            net_info.append("100GbE / 25GbE Redundante con óptica SR4")
+
+        if any(k in d for k in ["Enterprise", "AI Enterprise", "Suscripción", "Subscription", "Licencia", "License"]):
+            license_info.append(f"{qty}x NVIDIA AI Enterprise (5 Años)" if "NVIDIA" in d else f"{qty}x Licenciamiento Empresarial")
+
+        if any(k in d for k in ["ProSupport", "Support", "Soporte", "Business Critical", "Misión Crítica", "Garantía"]):
+            support_info.append("Póliza de Soporte Misión Crítica 7×24 en sitio por 5 años")
+
+    if server_models or gpu_info:
+        s_title = server_models[0] if server_models else "Servidor de Inteligencia Artificial Dell PowerEdge"
+        c_title = cpu_info[0] if cpu_info else "2 procesadores AMD EPYC (192 Cores / 384 Hilos)"
+        r_title = ram_info[0] if ram_info else "768 GB de memoria RAM DDR5-6400 ECC"
+        g_title = gpu_info[0] if gpu_info else "4 aceleradores NVIDIA RTX 6000 Ada Generation (192 GB VRAM)"
+        st_title = storage_info[0] if storage_info else "61.4 TB de almacenamiento de estado sólido NVMe Gen 5 E3.s"
+        n_title = net_info[0] if net_info else "conectividad de alta velocidad de 100 GbE y 25 GbE redundante"
+        l_title = license_info[0] if license_info else "suscripción corporativa NVIDIA AI Enterprise por 5 años"
+        sup_title = support_info[0] if support_info else "servicios de soporte misión crítica y garantía en sitio 7×24 por 5 años"
+
+        if is_en:
+            return (
+                f"Turnkey AI Infrastructure Solution for {company}: Enterprise {s_title} equipped with {c_title}, "
+                f"{r_title}, {g_title}, {st_title} for low-latency processing, {n_title}, {l_title}, "
+                f"and {sup_title}. Includes certified deployment engineering, installation, knowledge transfer, and MTnet specialized technical support."
+            )
+        else:
+            return (
+                f"Solución Llave en Mano de Inteligencia Artificial para {company}: Servidor empresarial {s_title} "
+                f"equipado con {c_title}, {r_title}, {g_title}, {st_title} para procesamiento de baja latencia, "
+                f"{n_title}, {l_title}, y {sup_title}. Incluye ingeniería de integración y despliegue certificado, "
+                f"instalación en sitio, puesta a punto, transferencia de conocimientos y acompañamiento técnico especializado de MTnet."
+            )
+    else:
+        v_set = ", ".join(sorted(set(str(it.get("vendor", "")) for it in items if it.get("vendor"))))
+        if is_en:
+            return (
+                f"Consolidated Turnkey Technology Solution for {company}: Comprehensive supply of {len(items)} high-performance "
+                f"hardware, licensing, and infrastructure line items ({v_set or 'MTnet Solutions'}). Includes manufacturer warranty, certified "
+                f"on-site technical engineering, installation, and end-to-end operational support backed by MTnet."
+            )
+        else:
+            return (
+                f"Solución Llave en Mano Consolidada para {company}: Suministro integral de {len(items)} partidas de equipamiento, "
+                f"infraestructura y licenciamiento de alto desempeño ({v_set or 'Soluciones MTnet'}). Incluye garantía de fabricante, "
+                f"ingeniería técnica especializada en sitio, instalación y soporte operativo continuo respaldado por MTnet."
+            )
+
+
+def _add_indented_line(doc, line: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor):
+    """
+    Agrega una línea con formato profesional de sangría francesa (hanging indent)
+    para viñetas principales y secundarias en Word.
+    """
+    p = doc.add_paragraph()
+    s = line.strip()
+    p.paragraph_format.space_before = Pt(1)
+    p.paragraph_format.space_after = Pt(2)
+
+    if s.startswith("•") or s.startswith("*") or (s.startswith("-") and not s.startswith("--")):
+        p.paragraph_format.left_indent = Inches(0.25)
+        p.paragraph_format.first_line_indent = Inches(-0.15)
+        clean = re.sub(r"^[•\*\-]\s*", "", s)
+        if ":" in clean:
+            prefix, rest = clean.split(":", 1)
+            r_bullet = p.add_run("• ")
+            r_bullet.font.bold = True
+            r_bullet.font.color.rgb = MTNET_BLUE
+            r_prefix = p.add_run(prefix.strip() + ": ")
+            r_prefix.font.bold = True
+            r_prefix.font.name = "Inter Tight Light"
+            r_prefix.font.size = Pt(9.5)
+            r_prefix.font.color.rgb = DARK_NAVY
+            r_rest = p.add_run(rest.strip())
+            r_rest.font.name = "Inter Tight Light"
+            r_rest.font.size = Pt(9.5)
+            r_rest.font.color.rgb = DARK_NAVY
+        else:
+            r_bullet = p.add_run("• ")
+            r_bullet.font.bold = True
+            r_bullet.font.color.rgb = MTNET_BLUE
+            r = p.add_run(clean)
+            r.font.name = "Inter Tight Light"
+            r.font.size = Pt(9.5)
+            r.font.color.rgb = DARK_NAVY
+    elif line.startswith("  ") or line.startswith("\t") or s.startswith("▪") or s.startswith("◦"):
+        p.paragraph_format.left_indent = Inches(0.48)
+        p.paragraph_format.first_line_indent = Inches(-0.15)
+        clean = re.sub(r"^[•\*\-\▪\◦]\s*", "", s)
+        if ":" in clean:
+            prefix, rest = clean.split(":", 1)
+            r_bullet = p.add_run("– ")
+            r_bullet.font.color.rgb = MTNET_BLUE
+            r_prefix = p.add_run(prefix.strip() + ": ")
+            r_prefix.font.bold = True
+            r_prefix.font.name = "Inter Tight Light"
+            r_prefix.font.size = Pt(9.0)
+            r_prefix.font.color.rgb = DARK_NAVY
+            r_rest = p.add_run(rest.strip())
+            r_rest.font.name = "Inter Tight Light"
+            r_rest.font.size = Pt(9.0)
+            r_rest.font.color.rgb = DARK_NAVY
+        else:
+            r_bullet = p.add_run("– ")
+            r_bullet.font.color.rgb = MTNET_BLUE
+            r = p.add_run(clean)
+            r.font.name = "Inter Tight Light"
+            r.font.size = Pt(9.0)
+            r.font.color.rgb = DARK_NAVY
+    else:
+        p.paragraph_format.left_indent = Inches(0.0)
+        p.paragraph_format.first_line_indent = Inches(0.0)
+        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        r = p.add_run(s)
+        r.font.name = "Inter Tight Light"
+        r.font.size = Pt(9.5)
+        r.font.color.rgb = DARK_NAVY
+
+
 def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> bytes:
     """
     Genera la Propuesta Formal en Word (.docx) sobre la hoja membretada oficial de MTnet,
@@ -506,13 +673,19 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 align=WD_ALIGN_PARAGRAPH.JUSTIFY
             )
 
-    # 3. Alcance Técnico y Entregables
-    if annex_w.get("alcance_tecnico"):
+    # 3. Sección de Justificación Tecnológica y Retorno Operativo
+    justificacion_txt = annex_w.get("justificacion_tecnica") or annex_w.get("justificacion")
+    if not justificacion_txt:
+        from parsers import deduce_annexes_from_proposal
+        ded_tmp = deduce_annexes_from_proposal(payload, "")
+        justificacion_txt = ded_tmp.get("annexes", {}).get("word_details", {}).get("justificacion_tecnica", "")
+
+    if justificacion_txt:
         add_styled_para(
-            "TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN",
-            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=10, space_after=4
+            "TECHNOLOGICAL JUSTIFICATION & OPERATIONAL VALUE" if is_en else "JUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO",
+            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
         )
-        for para_txt in str(annex_w.get("alcance_tecnico", "")).split("\n\n"):
+        for para_txt in str(justificacion_txt).split("\n\n"):
             if para_txt.strip():
                 add_styled_para(
                     para_txt.strip(),
@@ -520,21 +693,114 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                     align=WD_ALIGN_PARAGRAPH.JUSTIFY
                 )
 
+    # 4. Alcance Técnico de la Solución (Formato con viñetas estructuradas)
+    if annex_w.get("alcance_tecnico"):
+        add_styled_para(
+            "TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN",
+            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
+        )
+        alc_raw = str(annex_w.get("alcance_tecnico", ""))
+        for raw_line in alc_raw.splitlines():
+            if raw_line.strip():
+                _add_indented_line(doc, raw_line, is_en, DARK_NAVY, MTNET_BLUE)
+
+    # Diagrama de Arquitectura / Render Hiperrealista (si fue generado o adjuntado)
+    arch_img_data = (
+        payload.get("annexes", {}).get("architecture_image")
+        or payload.get("architecture_image")
+        or annex_w.get("architecture_image")
+    )
+    if arch_img_data:
+        try:
+            if isinstance(arch_img_data, str) and arch_img_data.startswith("data:image"):
+                _, b64_payload = arch_img_data.split(",", 1)
+                img_bytes = base64.b64decode(b64_payload)
+            elif isinstance(arch_img_data, str) and os.path.exists(arch_img_data):
+                with open(arch_img_data, "rb") as f_img:
+                    img_bytes = f_img.read()
+            elif isinstance(arch_img_data, bytes):
+                img_bytes = arch_img_data
+            else:
+                img_bytes = None
+
+            if img_bytes:
+                img_buf = io.BytesIO(img_bytes)
+                p_img = doc.add_paragraph()
+                p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_img.paragraph_format.space_before = Pt(8)
+                p_img.paragraph_format.space_after = Pt(2)
+                p_img.add_run().add_picture(img_buf, width=Inches(6.0))
+
+                caption_text = (
+                    "Figura 1: Arquitectura de Infraestructura, Conectividad y Aceleración de Cómputo Propuesta"
+                    if not is_en
+                    else "Figure 1: Proposed Turnkey Infrastructure Architecture, High-Speed Connectivity & Acceleration"
+                )
+                p_cap = doc.add_paragraph()
+                p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_cap.paragraph_format.space_before = Pt(0)
+                p_cap.paragraph_format.space_after = Pt(8)
+                r_cap = p_cap.add_run(caption_text)
+                r_cap.font.name = "Inter Tight Light"
+                r_cap.font.size = Pt(8.5)
+                r_cap.font.italic = True
+                r_cap.font.color.rgb = SLATE_GRAY
+        except Exception as e:
+            print(f"Warning: could not insert architecture image into docx: {e}")
+
+    # 5. Entregables Considerados
     if annex_w.get("entregables"):
         add_styled_para(
             "KEY DELIVERABLES" if is_en else "ENTREGABLES CONSIDERADOS",
-            size=10.5, bold=True, color=DARK_NAVY, space_before=8, space_after=4
+            size=10.5, bold=True, color=DARK_NAVY, space_before=10, space_after=4
         )
         for line in str(annex_w.get("entregables", "")).splitlines():
             if line.strip():
-                add_styled_para(line.strip(), size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3)
+                _add_indented_line(doc, line, is_en, DARK_NAVY, MTNET_BLUE)
 
-    # 4. Tabla de Propuesta Económica
+    # 6. Tabla de Propuesta Económica y Resumen Ejecutivo Contadito
     currency = meta.get("currency", "USD")
     add_styled_para(
         f"COMMERCIAL SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA ({currency})",
-        size=11.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=6
+        size=11.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=14, space_after=6
     )
+
+    # Caja de Resumen Ejecutivo Contadito de la Solución Llave en Mano
+    turnkey_summary = (
+        annex_w.get("resumen_ejecutivo")
+        or annex_w.get("bundle_narrative")
+        or build_turnkey_narrative(items, meta, is_en)
+    )
+    if turnkey_summary:
+        summary_box = doc.add_table(rows=1, cols=1)
+        summary_box.alignment = WD_TABLE_ALIGNMENT.CENTER
+        c_box = summary_box.cell(0, 0)
+        c_box.width = Inches(7.5)
+        _set_cell_background(c_box, "F0F4FA")
+        _set_cell_margins(c_box, top=100, bottom=100, left=140, right=140)
+
+        p_box_title = c_box.paragraphs[0]
+        p_box_title.paragraph_format.space_before = Pt(2)
+        p_box_title.paragraph_format.space_after = Pt(3)
+        r_bt = p_box_title.add_run("RESUMEN EJECUTIVO DE LA SOLUCIÓN LLAVE EN MANO" if not is_en else "EXECUTIVE TURNKEY SOLUTION SUMMARY")
+        r_bt.font.name = "Space Grotesk"
+        r_bt.font.size = Pt(9.5)
+        r_bt.font.bold = True
+        r_bt.font.color.rgb = MTNET_BLUE
+
+        p_box_txt = c_box.add_paragraph()
+        p_box_txt.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_box_txt.paragraph_format.space_before = Pt(0)
+        p_box_txt.paragraph_format.space_after = Pt(2)
+        r_txt = p_box_txt.add_run(turnkey_summary)
+        r_txt.font.name = "Inter Tight Light"
+        r_txt.font.size = Pt(9.0)
+        r_txt.font.color.rgb = DARK_NAVY
+
+        # Espacio separador antes de la tabla detallada
+        p_sep = doc.add_paragraph()
+        p_sep.paragraph_format.space_before = Pt(0)
+        p_sep.paragraph_format.space_after = Pt(4)
 
     headers = (
         ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
@@ -831,6 +1097,72 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         else f"Configuraciones validadas para {company}. Folio de referencia: {meta.get('quote_id', 'SCJ2926-A01')}.",
     )
 
+    # 5B. SLIDE 6: Render Hiperrealista / Diagrama de Arquitectura (Index 5 en plantilla)
+    arch_img_data = (
+        payload.get("annexes", {}).get("architecture_image")
+        or payload.get("architecture_image")
+        or annex_p.get("architecture_image")
+    )
+    has_arch_img = False
+    if arch_img_data:
+        try:
+            if isinstance(arch_img_data, str) and arch_img_data.startswith("data:image"):
+                _, b64_payload = arch_img_data.split(",", 1)
+                img_bytes = base64.b64decode(b64_payload)
+            elif isinstance(arch_img_data, str) and os.path.exists(arch_img_data):
+                with open(arch_img_data, "rb") as f_img:
+                    img_bytes = f_img.read()
+            elif isinstance(arch_img_data, bytes):
+                img_bytes = arch_img_data
+            else:
+                img_bytes = None
+
+            if img_bytes and len(slides) > 5:
+                s6 = slides[5]
+                # Reemplazar la imagen existente Picture 1 con la generada a pantalla completa 16:9
+                if s6.shapes:
+                    sp_elem = s6.shapes[0]._element
+                    sp_elem.getparent().remove(sp_elem)
+                s6.shapes.add_picture(io.BytesIO(img_bytes), 0, 0, prs.slide_width, prs.slide_height)
+                has_arch_img = True
+        except Exception as e:
+            print(f"Warning: could not insert architecture image into pptx: {e}")
+
+    # 5C. SLIDE 11: Justificación Tecnológica y Retorno Operativo (Index 10 en plantilla, previa a Inversión Consolidada)
+    if len(slides) > 10:
+        s11 = slides[10]
+        _replace_shape_text(
+            _find_shape_by_name(s11, "Text 2"),
+            annex_p.get("justification_title") or ("Technological Justification & Operational Value" if is_en else "Justificación tecnológica y valor operativo")
+        )
+        _replace_shape_text(
+            _find_shape_by_name(s11, "Text 3"),
+            f"RETURN ON INVESTMENT & CONTINUITY · {company.upper()}" if is_en else f"RETORNO DE INVERSIÓN Y CONTINUIDAD · {company.upper()}"
+        )
+        just_bullets = annex_p.get("justification_bullets") or [
+            ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
+            ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
+            ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),
+            ("Continuidad 7×24" if not is_en else "Mission-Critical 7×24", "Póliza ProSupport Plus con atención técnica en sitio en 4 horas y refacciones."),
+        ]
+        card_map = [("Text 9", "Text 10"), ("Text 12", "Text 13"), ("Text 15", "Text 16"), ("Text 18", "Text 19")]
+        for j_i, (t_sh, d_sh) in enumerate(card_map):
+            if j_i < len(just_bullets):
+                jb_item = just_bullets[j_i]
+                jb_t = jb_item[0] if isinstance(jb_item, (list, tuple)) else jb_item.get("title", "")
+                jb_d = jb_item[1] if isinstance(jb_item, (list, tuple)) else jb_item.get("desc", "")
+                _replace_shape_text(_find_shape_by_name(s11, t_sh), jb_t)
+                _replace_shape_text(_find_shape_by_name(s11, d_sh), jb_d)
+
+        _replace_shape_text(
+            _find_shape_by_name(s11, "Text 20"),
+            (
+                f"The adoption of next-generation dedicated On-Premise infrastructure eliminates technical obsolescence and guarantees high availability for {company}."
+                if is_en
+                else f"La modernización hacia infraestructura dedicada On-Premise de última generación elimina la obsolescencia técnica y garantiza alta disponibilidad para {company}."
+            )
+        )
+
     # 6. SLIDE 12: INVERSIÓN CONSOLIDADA
     s12 = slides[11]
     _replace_shape_text(_find_shape_by_name(s12, "Text 2"), "Consolidated Investment" if is_en else "Inversión consolidada")
@@ -850,8 +1182,28 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         ("Text 21", "Text 22"),
     ]
 
+    turnkey_summary = (
+        annex_p.get("bundle_narrative")
+        or annex_p.get("resumen_ejecutivo")
+        or build_turnkey_narrative(active_items, meta, is_en)
+    )
+
     display_rows = []
-    if len(active_items) <= 4:
+    # Si las partidas corresponden a una solución integral llave en mano (ej. servidor + GPUs + licencias + soporte)
+    # y el usuario solicitó unir los renglones de forma descriptiva y contadita:
+    is_unified_solution = any(
+        any(k in str(it.get("description", "")) for k in ["PowerEdge", "XE", "GPU", "NVIDIA", "EPYC"])
+        for it in active_items
+    )
+
+    if is_unified_solution and len(active_items) <= 6:
+        # Fila 1: Solución Llave en Mano Consolidada
+        top_lbl = f"Solución Llave en Mano: {turnkey_summary[:85]}..." if not is_en else f"Turnkey Solution: {turnkey_summary[:85]}..."
+        display_rows.append((top_lbl, f"${float(summary.get('subtotal_sale', 0)):,.2f}"))
+        display_rows.append(("Ingeniería de integración, despliegue y puesta en marcha MTnet" if not is_en else "Certified integration, deployment & commissioning by MTnet", "INCLUIDO" if not is_en else "INCLUDED"))
+        display_rows.append(("Garantía de fabricante en sitio y transferencia técnica" if not is_en else "On-site manufacturer warranty & knowledge transfer", "INCLUIDO" if not is_en else "INCLUDED"))
+        display_rows.append(("Acompañamiento técnico y soporte especializado 5 años" if not is_en else "5-Year specialized technical support & SLA coverage", "INCLUIDO" if not is_en else "INCLUDED"))
+    elif len(active_items) <= 4:
         for it in active_items:
             first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
             label = f"{it.get('code', '')} {it.get('vendor', '')} {first_line[:52]} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})"
@@ -878,12 +1230,14 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         _find_shape_by_name(s12, "Text 26"),
         (
             f"Prices in {currency} before 16% VAT. Validity: {meta.get('validity_days', 10)} days ({meta.get('expires_date', '')}). "
-            f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}."
+            f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}. "
+            f"Includes certified engineering deployment and ProSupport Plus SLA coverage."
         )
         if is_en
         else (
             f"Precios en {currency} antes de IVA (16%). Vigencia: {meta.get('validity_days', 10)} días ({meta.get('expires_date', '')}). "
-            f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {annex_xl.get('delivery_time', '6-8 semanas')}."
+            f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {annex_xl.get('delivery_time', '6-8 semanas')}. "
+            f"Incluye ingeniería de instalación, configuración y cobertura ProSupport Plus en sitio."
         ),
     )
 
@@ -927,13 +1281,23 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
 
     keep_nidec_diagrams = bool(annex_p.get("keep_all_template_slides", False))
     if not keep_nidec_diagrams:
-        indices_to_remove = [16, 15, 14, 13, 10, 9, 8, 7, 6, 5]
+        # Si se generó o adjuntó el render hiperrealista / diagrama de arquitectura, conservamos Slide 6 (index 5)
+        # Y SIEMPRE conservamos Slide 11 (index 10) que es la Justificación Tecnológica antes de Inversión Consolidada.
+        if has_arch_img:
+            indices_to_remove = [16, 15, 14, 13, 9, 8, 7, 6]
+        else:
+            indices_to_remove = [16, 15, 14, 13, 9, 8, 7, 6, 5]
+
         sldIdLst = prs.slides._sldIdLst
         for rem_idx in indices_to_remove:
             if rem_idx < len(sldIdLst):
                 rId = sldIdLst[rem_idx].rId
                 prs.part.drop_rel(rId)
                 del sldIdLst[rem_idx]
+
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
 
     out = io.BytesIO()
     prs.save(out)

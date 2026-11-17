@@ -607,6 +607,44 @@
         </div>
       </div>
 
+      <!-- GENERADOR DE DIAGRAMA DE ARQUITECTURA / RENDER HIPERREALISTA -->
+      <div class="card" style="margin-top:14px;border:1px solid #C7D7FE;background:#F8FAFC;">
+        <div class="card-header deep-blue-header" style="background:#0F172A;">
+          <div class="card-title">🖼️ Diagrama de Arquitectura / Render Hiperrealista 3D de Datacenter</div>
+          <span id="badge-diagram-status" class="badge-tag" style="background:rgba(255,255,255,0.2);color:#FFF;">Sin Imagen Generada</span>
+        </div>
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+              <label style="font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;">
+                <input type="radio" name="diag-mode" value="block" checked /> 📐 Diagrama Técnico de Bloques y Topología (Instantáneo)
+              </label>
+              <label style="font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#0057FE;margin:0;">
+                <input type="radio" name="diag-mode" value="hyperrealistic" /> ✨ Render Hiperrealista 3D de Datacenter (Fotográfico con Iluminación LED)
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="triggerGenerateDiagram()" id="btn-gen-diagram">
+                🎨 Generar Render / Diagrama
+              </button>
+              <label class="btn btn-secondary btn-xs" style="margin:0;cursor:pointer;">
+                📁 Subir Imagen
+                <input type="file" id="diag-custom-upload" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="handleCustomDiagramUpload(this)" />
+              </label>
+              <button type="button" class="btn btn-outline-danger btn-xs" onclick="clearArchitectureImage()" id="btn-clear-diagram" style="display:none;">
+                🗑️ Quitar Imagen
+              </button>
+            </div>
+          </div>
+          <div id="diagram-preview-container" style="display:none;background:#0B1120;padding:12px;border-radius:8px;text-align:center;">
+            <img id="diagram-preview-img" style="max-width:100%;max-height:360px;border-radius:6px;border:1px solid #334155;box-shadow:0 8px 24px rgba(0,0,0,0.3);" />
+            <div style="color:#94A3B8;font-size:11.5px;margin-top:6px;">
+              ✓ Esta imagen se incrustará automáticamente en el <strong>Word</strong> (bajo Alcance Técnico con pie de figura) y a pantalla completa 16:9 en la <strong>Presentación Ejecutiva PowerPoint</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 3 PANELES DEDICADOS DE DETALLE POR SALIDA -->
       <div class="annex-grid-3">
 
@@ -660,7 +698,11 @@
               <textarea id="anx-w-antecedentes" class="form-control" rows="4" oninput="syncAnnexFromUI()"></textarea>
             </div>
             <div class="form-group">
-              <label>Alcance Técnico Detallado</label>
+              <label>Justificación Tecnológica y Retorno Operativo (Por qué renovar / Soberanía IA)</label>
+              <textarea id="anx-w-justificacion" class="form-control" rows="4" oninput="syncAnnexFromUI()"></textarea>
+            </div>
+            <div class="form-group">
+              <label>Alcance Técnico Detallado (Viñetas estructuradas)</label>
               <textarea id="anx-w-alcance" class="form-control" rows="4" oninput="syncAnnexFromUI()"></textarea>
             </div>
             <div class="form-group">

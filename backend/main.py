@@ -4,6 +4,7 @@ Preparado para despliegue en Google Cloud Run (PORT=8080) y ejecución local.
 """
 
 from __future__ import annotations
+import base64
 import io
 import json
 import os
@@ -18,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_rate
 from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_annex_content, deduce_annexes_from_proposal
 from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
+from diagrams import generate_architecture_diagram
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -166,6 +168,30 @@ def api_deduce_annex(body: Dict[str, Any]):
     proposal = body.get("proposal", body)
     user_prompt = body.get("user_prompt", "")
     return deduce_annexes_from_proposal(proposal, user_prompt)
+
+
+@app.post("/api/generate-diagram-image")
+def api_generate_diagram_image(body: Dict[str, Any]):
+    """
+    Genera bajo demanda un diagrama técnico de bloques o un render hiperrealista 3D de rack
+    de centro de datos empresarial, devolviendo la imagen codificada en base64 (Data URL).
+    """
+    payload = body.get("payload", body)
+    mode = str(body.get("mode", "block")).lower().strip()
+    if mode not in ("block", "hyperrealistic"):
+        mode = "block"
+    try:
+        img_bytes = generate_architecture_diagram(payload, mode=mode)
+        b64_str = base64.b64encode(img_bytes).decode("utf-8")
+        data_url = f"data:image/png;base64,{b64_str}"
+        return {
+            "status": "ok",
+            "mode": mode,
+            "image_data_url": data_url,
+            "size_bytes": len(img_bytes),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error generando diagrama/render: {str(exc)}")
 
 
 @app.post("/api/generate/{output_format}")

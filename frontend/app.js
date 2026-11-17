@@ -705,6 +705,8 @@ function populateUIFromState() {
   document.getElementById("anx-w-title").value = ax.word_details.section_title || "";
   document.getElementById("anx-w-subtitle").value = ax.word_details.subtitle || "";
   document.getElementById("anx-w-antecedentes").value = ax.word_details.antecedentes || "";
+  const justEl = document.getElementById("anx-w-justificacion");
+  if (justEl) justEl.value = ax.word_details.justificacion_tecnica || ax.word_details.justificacion || "";
   document.getElementById("anx-w-alcance").value = ax.word_details.alcance_tecnico || "";
   document.getElementById("anx-w-entregables").value = ax.word_details.entregables || "";
 
@@ -788,10 +790,13 @@ function syncAnnexFromUI() {
     payment_terms_2: document.getElementById("anx-xl-pay2").value,
     payment_terms_3: document.getElementById("anx-xl-pay3").value,
   };
+  const justVal = document.getElementById("anx-w-justificacion") ? document.getElementById("anx-w-justificacion").value : "";
   appState.annexes.word_details = {
     section_title: document.getElementById("anx-w-title").value,
     subtitle: document.getElementById("anx-w-subtitle").value,
     antecedentes: document.getElementById("anx-w-antecedentes").value,
+    justificacion_tecnica: justVal,
+    justificacion: justVal,
     alcance_tecnico: document.getElementById("anx-w-alcance").value,
     entregables: document.getElementById("anx-w-entregables").value,
   };
@@ -1783,6 +1788,109 @@ function applyParsedAnnex(data, scope) {
   populateUIFromState();
 }
 
+async function triggerGenerateDiagram() {
+  const btn = document.getElementById("btn-gen-diagram");
+  const badge = document.getElementById("badge-diagram-status");
+  const container = document.getElementById("diagram-preview-container");
+  const imgEl = document.getElementById("diagram-preview-img");
+  const btnClear = document.getElementById("btn-clear-diagram");
+
+  const modeEl = document.querySelector('input[name="diag-mode"]:checked');
+  const mode = modeEl ? modeEl.value : "block";
+  const origText = btn ? btn.innerHTML : "🎨 Generar";
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${mode === "hyperrealistic" ? "Generando Render 3D..." : "Generando Topología..."}`;
+  }
+  if (badge) {
+    badge.textContent = "Generando imagen...";
+    badge.style.background = "#D97706";
+  }
+
+  try {
+    syncStateFromUI();
+    syncAnnexFromUI();
+    const payload = JSON.parse(JSON.stringify(appState));
+    const resp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload, mode }),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`Error en servidor (${resp.status})`);
+    }
+
+    const data = await resp.json();
+    if (data.image_data_url) {
+      appState.annexes.architecture_image = data.image_data_url;
+      if (imgEl) imgEl.src = data.image_data_url;
+      if (container) container.style.display = "block";
+      if (btnClear) btnClear.style.display = "inline-flex";
+      if (badge) {
+        badge.textContent = mode === "hyperrealistic" ? "✨ Render 3D Listo" : "📐 Diagrama Topológico Listo";
+        badge.style.background = "#10B981";
+      }
+      showToast(mode === "hyperrealistic" ? "¡Render hiperrealista 3D generado con éxito!" : "¡Diagrama de topología generado con éxito!");
+      updateLivePreviews();
+    }
+  } catch (err) {
+    console.error(err);
+    if (badge) {
+      badge.textContent = "Error al generar";
+      badge.style.background = "#EF4444";
+    }
+    showToast(`No se pudo generar la imagen: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origText;
+    }
+  }
+}
+
+function handleCustomDiagramUpload(input) {
+  if (!input.files || !input.files[0]) return;
+  const file = input.files[0];
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    const dataUrl = e.target.result;
+    appState.annexes.architecture_image = dataUrl;
+    const imgEl = document.getElementById("diagram-preview-img");
+    const container = document.getElementById("diagram-preview-container");
+    const badge = document.getElementById("badge-diagram-status");
+    const btnClear = document.getElementById("btn-clear-diagram");
+    if (imgEl) imgEl.src = dataUrl;
+    if (container) container.style.display = "block";
+    if (btnClear) btnClear.style.display = "inline-flex";
+    if (badge) {
+      badge.textContent = "📁 Imagen Personalizada Lista";
+      badge.style.background = "#10B981";
+    }
+    showToast("Imagen de arquitectura cargada correctamente.");
+    updateLivePreviews();
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearArchitectureImage() {
+  appState.annexes.architecture_image = null;
+  const imgEl = document.getElementById("diagram-preview-img");
+  const container = document.getElementById("diagram-preview-container");
+  const badge = document.getElementById("badge-diagram-status");
+  const btnClear = document.getElementById("btn-clear-diagram");
+  if (imgEl) imgEl.src = "";
+  if (container) container.style.display = "none";
+  if (btnClear) btnClear.style.display = "none";
+  if (badge) {
+    badge.textContent = "Sin Imagen Generada";
+    badge.style.background = "rgba(255,255,255,0.2)";
+  }
+  showToast("Imagen de arquitectura eliminada.");
+  updateLivePreviews();
+}
+
 function selectPreviewMode(mode, cardEl) {
   document.querySelectorAll(".output-card").forEach((c) => c.classList.remove("selected"));
   if (cardEl) cardEl.classList.add("selected");
@@ -1855,12 +1963,44 @@ function updateLivePreviews() {
     <p style="font-size:12px;text-align:justify;margin-bottom:10px;white-space:pre-line;">
       ${escapeHtml(w.antecedentes || "")}
     </p>
+
+    ${(w.justificacion_tecnica || w.justificacion) ? `
+      <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:12px 0 4px;">
+        ${isEn ? "TECHNOLOGICAL JUSTIFICATION & OPERATIONAL VALUE" : "JUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO"}
+      </div>
+      <p style="font-size:12px;text-align:justify;margin-bottom:12px;white-space:pre-line;color:#162139;">
+        ${escapeHtml(w.justificacion_tecnica || w.justificacion)}
+      </p>
+    ` : ""}
+
     <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:12px 0 4px;">
       ${isEn ? "TECHNICAL SOLUTION SCOPE" : "ALCANCE TÉCNICO DE LA SOLUCIÓN"}
     </div>
     <p style="font-size:12px;text-align:justify;margin-bottom:12px;white-space:pre-line;">
       ${escapeHtml(w.alcance_tecnico || "")}
     </p>
+
+    ${appState.annexes.architecture_image ? `
+      <div style="text-align:center;margin:14px 0;background:#0B1120;padding:10px;border-radius:8px;">
+        <img src="${appState.annexes.architecture_image}" style="max-width:100%;max-height:260px;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,0.25);" />
+        <div style="font-size:11px;color:#94A3B8;margin-top:6px;font-style:italic;">
+          ${isEn ? "Figure 1: Proposed Turnkey Infrastructure Architecture, High-Speed Connectivity & Acceleration" : "Figura 1: Arquitectura de Infraestructura, Conectividad y Aceleración de Cómputo Propuesta"}
+        </div>
+      </div>
+    ` : ""}
+
+    <div style="background:#F0F4FA;border:1px solid #D6E3F8;border-left:4px solid #0057FE;padding:10px 14px;border-radius:6px;margin:14px 0 10px;">
+      <div style="font-family:var(--font-heading);font-size:11.5px;font-weight:700;color:#0057FE;margin-bottom:4px;">
+        ${isEn ? "EXECUTIVE TURNKEY SOLUTION SUMMARY" : "RESUMEN EJECUTIVO DE LA SOLUCIÓN LLAVE EN MANO"}
+      </div>
+      <div style="font-size:11.5px;text-align:justify;color:#162139;line-height:1.45;">
+        ${escapeHtml(w.bundle_narrative || w.resumen_ejecutivo || (
+          isEn
+            ? `Turnkey Technology Solution for ${m.company}: Enterprise-grade computing platform configured for low-latency mission-critical workloads, redundant high-speed networking, full on-premise data sovereignty, and 5-year SLA ProSupport Plus coverage with MTnet certified deployment engineering.`
+            : `Solución Llave en Mano para ${m.company}: Servidor de cómputo empresarial y aceleración local para cargas críticas de IA y dictaminación de expedientes con soberanía de datos, conectividad redundante de alta velocidad, licenciamiento especializado y póliza de soporte misión crítica en sitio 7×24 de 5 años con ingeniería MTnet.`
+        ))}
+      </div>
+    </div>
 
     <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:14px 0 6px;">
       ${isEn ? `COMMERCIAL SCHEDULE (${curr})` : `PROPUESTA ECONÓMICA (${curr})`}
@@ -1984,9 +2124,10 @@ function updateLivePreviews() {
     pptHdrConcept.textContent = isEn ? "CONCEPT / LINE ITEM" : "CONCEPTO / PARTIDA";
   }
 
+  const hasArch = Boolean(appState.annexes && appState.annexes.architecture_image);
   document.getElementById("ppt-prev-kicker").textContent = isEn
-    ? `COMMERCIAL PROPOSAL SCHEDULE · ${curr} (QUOTE ${m.quote_id})`
-    : `IMPORTES DE LA PROPUESTA COMERCIAL · ${curr} (FOLIO ${m.quote_id})`;
+    ? `COMMERCIAL PROPOSAL SCHEDULE · ${curr} (QUOTE ${m.quote_id}) · ${hasArch ? "Slide 8" : "Slide 7"} (Preceded by Justification)`
+    : `IMPORTES DE LA PROPUESTA COMERCIAL · ${curr} (FOLIO ${m.quote_id}) · ${hasArch ? "Diapositiva 8" : "Diapositiva 7"} (Precedida por Justificación)`;
   document.getElementById("ppt-prev-col-curr").textContent = isEn ? `AMOUNT (${curr})` : `IMPORTE (${curr})`;
   document.getElementById("ppt-prev-total-lbl").textContent = isEn ? `CONSOLIDATED SUBTOTAL (${curr})` : `SUBTOTAL CONSOLIDADO (${curr})`;
   document.getElementById("ppt-prev-total-val").textContent = fmtMoney(lastCalculated.subtotalSale);
