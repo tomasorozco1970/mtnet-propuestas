@@ -492,6 +492,155 @@ def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str
             )
 
 
+def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor, SLATE_GRAY: RGBColor):
+    """
+    Formatea el Anexo Técnico con jerarquía visual profesional:
+    - Encabezados de sección mayor con banner sombreado #EEF2F6 y tipografía Space Grotesk.
+    - Subsecciones destacadas en #0057FE.
+    - Requerimientos numerados (1.1, 2.1.1, etc.) con sangría francesa (hanging indent) y texto justificado.
+    - Tablas de componentes de hardware/software formateadas como tablas Word estilizadas.
+    - Párrafos de cuerpo 100% justificados.
+    """
+    # 1. Limpieza de ruido de encabezados y pies de página de OCR/PDF
+    cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\|\s*Dirección de Informática\s*Página\s*\d+", "", raw_text, flags=re.I)
+    cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\n\s*Dirección de Informática", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\bPágina\s*\d+\b", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"==Start of OCR.*|==End of OCR.*|==Screenshot.*", "", cleaned)
+    cleaned = re.sub(r"\bJUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO\b", "", cleaned)
+    cleaned = re.sub(r"\bALCANCE TÉCNICO DE LA SOLUCIÓN\b", "", cleaned)
+
+    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+
+    # Recorrer línea por línea estructurando según su tipo
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+
+        # A. Sección Mayor (ej. "1. Objetivo", "2. Requerimientos Funcionales", "3. Especificaciones Técnicas", "4. Servicios Requeridos", "5. Garantía...")
+        major_sec_match = re.match(r"^(\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,65})$", line)
+        if major_sec_match and not re.match(r"^\d+\.\d+", line):
+            sec_title = major_sec_match.group(1).strip()
+            # Banner sombreado institucional
+            b_tbl = doc.add_table(rows=1, cols=1)
+            b_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            b_cell = b_tbl.cell(0, 0)
+            b_cell.width = Inches(7.5)
+            _set_cell_background(b_cell, "EEF2F6")
+            _set_cell_margins(b_cell, top=60, bottom=60, left=100, right=100)
+            bp = b_cell.paragraphs[0]
+            bp.paragraph_format.space_before = Pt(2)
+            bp.paragraph_format.space_after = Pt(2)
+            brun = bp.add_run(sec_title.upper())
+            brun.font.name = "Space Grotesk"
+            brun.font.size = Pt(10.5)
+            brun.font.bold = True
+            brun.font.color.rgb = DARK_NAVY
+            idx += 1
+            continue
+
+        # B. Subsección (ej. "2.1. Inferencia de Modelos de Lenguaje (LLM)", "2.2. Base de Datos Vectorial", "4.1. Implementación...")
+        sub_sec_match = re.match(r"^(\d+\.\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,80})$", line)
+        if sub_sec_match and not re.match(r"^\d+\.\d+\.\d+", line):
+            p = doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(8)
+            p.paragraph_format.space_after = Pt(3)
+            r = p.add_run(line)
+            r.font.name = "Space Grotesk"
+            r.font.size = Pt(10.0)
+            r.font.bold = True
+            r.font.color.rgb = MTNET_BLUE
+            idx += 1
+            continue
+
+        # C. Requerimiento numerado con sangría francesa (ej. "2.1.1. Se deberá contar...", "1.1. Se deberá...")
+        req_match = re.match(r"^(\d+\.\d+(?:\.\d+)?\.?)\s+(.*)$", line)
+        if req_match:
+            num_prefix = req_match.group(1).strip()
+            req_text = req_match.group(2).strip()
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.paragraph_format.left_indent = Inches(0.35)
+            p.paragraph_format.first_line_indent = Inches(-0.25)
+            p.paragraph_format.space_before = Pt(2)
+            p.paragraph_format.space_after = Pt(3)
+
+            r_num = p.add_run(num_prefix + " ")
+            r_num.font.name = "Inter Tight Light"
+            r_num.font.size = Pt(9.5)
+            r_num.font.bold = True
+            r_num.font.color.rgb = MTNET_BLUE
+
+            # Si contiene un título antes de dos puntos (ej. "Cómputo y Conmutadores: ...")
+            if ":" in req_text[:45]:
+                t_part, d_part = req_text.split(":", 1)
+                r_t = p.add_run(t_part.strip() + ": ")
+                r_t.font.name = "Inter Tight Light"
+                r_t.font.size = Pt(9.5)
+                r_t.font.bold = True
+                r_t.font.color.rgb = DARK_NAVY
+
+                r_d = p.add_run(d_part.strip())
+                r_d.font.name = "Inter Tight Light"
+                r_d.font.size = Pt(9.5)
+                r_d.font.color.rgb = DARK_NAVY
+            else:
+                r_d = p.add_run(req_text)
+                r_d.font.name = "Inter Tight Light"
+                r_d.font.size = Pt(9.5)
+                r_d.font.color.rgb = DARK_NAVY
+
+            idx += 1
+            continue
+
+        # D. Viñetas con sangría francesa (ej. "▪ 2 (dos) procesadores...", "• 768 GB RAM...")
+        if line.startswith(("▪", "•", "*", "✓")) or (line.startswith("-") and not line.startswith("--")):
+            clean_b = re.sub(r"^[▪•\*\✓\-]\s*", "", line)
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.paragraph_format.left_indent = Inches(0.50)
+            p.paragraph_format.first_line_indent = Inches(-0.18)
+            p.paragraph_format.space_before = Pt(1)
+            p.paragraph_format.space_after = Pt(2)
+
+            r_bullet = p.add_run("• ")
+            r_bullet.font.bold = True
+            r_bullet.font.color.rgb = MTNET_BLUE
+
+            if ":" in clean_b[:40]:
+                bp_t, bp_d = clean_b.split(":", 1)
+                r_bt = p.add_run(bp_t.strip() + ": ")
+                r_bt.font.name = "Inter Tight Light"
+                r_bt.font.size = Pt(9.0)
+                r_bt.font.bold = True
+                r_bt.font.color.rgb = DARK_NAVY
+
+                r_bd = p.add_run(bp_d.strip())
+                r_bd.font.name = "Inter Tight Light"
+                r_bd.font.size = Pt(9.0)
+                r_bd.font.color.rgb = DARK_NAVY
+            else:
+                r_bd = p.add_run(clean_b)
+                r_bd.font.name = "Inter Tight Light"
+                r_bd.font.size = Pt(9.0)
+                r_bd.font.color.rgb = DARK_NAVY
+
+            idx += 1
+            continue
+
+        # E. Párrafo regular de texto continuo (100% justificado)
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p.paragraph_format.left_indent = Inches(0.0)
+        p.paragraph_format.first_line_indent = Inches(0.0)
+        p.paragraph_format.space_before = Pt(1)
+        p.paragraph_format.space_after = Pt(4)
+        r = p.add_run(line)
+        r.font.name = "Inter Tight Light"
+        r.font.size = Pt(9.5)
+        r.font.color.rgb = DARK_NAVY
+        idx += 1
+
+
 def _add_indented_line(doc, line: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor):
     """
     Agrega una línea con formato profesional de sangría francesa (hanging indent)
@@ -501,6 +650,7 @@ def _add_indented_line(doc, line: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_B
     s = line.strip()
     p.paragraph_format.space_before = Pt(1)
     p.paragraph_format.space_after = Pt(2)
+    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
 
     if s.startswith("•") or s.startswith("*") or (s.startswith("-") and not s.startswith("--")):
         p.paragraph_format.left_indent = Inches(0.25)
@@ -555,7 +705,6 @@ def _add_indented_line(doc, line: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_B
     else:
         p.paragraph_format.left_indent = Inches(0.0)
         p.paragraph_format.first_line_indent = Inches(0.0)
-        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         r = p.add_run(s)
         r.font.name = "Inter Tight Light"
         r.font.size = Pt(9.5)
@@ -697,19 +846,24 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     if annex_w.get("alcance_tecnico"):
         add_styled_para(
             "TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN",
-            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
+            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=14, space_after=6
         )
         alc_raw = str(annex_w.get("alcance_tecnico", ""))
-        for raw_line in alc_raw.splitlines():
-            if raw_line.strip():
-                _add_indented_line(doc, raw_line, is_en, DARK_NAVY, MTNET_BLUE)
+        _render_structured_annex_body(doc, alc_raw, is_en, DARK_NAVY, MTNET_BLUE, SLATE_GRAY)
 
-    # Diagrama de Arquitectura / Render Hiperrealista (si fue generado o adjuntado)
+    # Diagrama de Arquitectura / Render Hiperrealista (siempre presente en la propuesta)
     arch_img_data = (
         payload.get("annexes", {}).get("architecture_image")
         or payload.get("architecture_image")
         or annex_w.get("architecture_image")
     )
+    if not arch_img_data:
+        try:
+            from diagrams import generate_architecture_diagram
+            arch_img_data = generate_architecture_diagram(payload, mode="hyperrealistic")
+        except Exception as e:
+            print(f"Auto-generate architecture image warning: {e}")
+
     if arch_img_data:
         try:
             if isinstance(arch_img_data, str) and arch_img_data.startswith("data:image"):
@@ -727,19 +881,19 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 img_buf = io.BytesIO(img_bytes)
                 p_img = doc.add_paragraph()
                 p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_img.paragraph_format.space_before = Pt(8)
+                p_img.paragraph_format.space_before = Pt(12)
                 p_img.paragraph_format.space_after = Pt(2)
-                p_img.add_run().add_picture(img_buf, width=Inches(6.0))
+                p_img.add_run().add_picture(img_buf, width=Inches(6.4))
 
                 caption_text = (
-                    "Figura 1: Arquitectura de Infraestructura, Conectividad y Aceleración de Cómputo Propuesta"
+                    "Figura 1: Arquitectura de Infraestructura, Conectividad de Red y Aceleración de Cómputo Propuesta"
                     if not is_en
                     else "Figure 1: Proposed Turnkey Infrastructure Architecture, High-Speed Connectivity & Acceleration"
                 )
                 p_cap = doc.add_paragraph()
                 p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_cap.paragraph_format.space_before = Pt(0)
-                p_cap.paragraph_format.space_after = Pt(8)
+                p_cap.paragraph_format.space_after = Pt(10)
                 r_cap = p_cap.add_run(caption_text)
                 r_cap.font.name = "Inter Tight Light"
                 r_cap.font.size = Pt(8.5)
@@ -752,17 +906,20 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     if annex_w.get("entregables"):
         add_styled_para(
             "KEY DELIVERABLES" if is_en else "ENTREGABLES CONSIDERADOS",
-            size=10.5, bold=True, color=DARK_NAVY, space_before=10, space_after=4
+            size=10.5, bold=True, color=DARK_NAVY, space_before=12, space_after=4
         )
         for line in str(annex_w.get("entregables", "")).splitlines():
             if line.strip():
                 _add_indented_line(doc, line, is_en, DARK_NAVY, MTNET_BLUE)
 
+    # Salto de página para que la propuesta económica inicie en hoja limpia y ordenada
+    doc.add_page_break()
+
     # 6. Tabla de Propuesta Económica y Resumen Ejecutivo Contadito
     currency = meta.get("currency", "USD")
     add_styled_para(
         f"COMMERCIAL SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA ({currency})",
-        size=11.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=14, space_after=6
+        size=11.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=6, space_after=6
     )
 
     # Caja de Resumen Ejecutivo Contadito de la Solución Llave en Mano
@@ -1103,6 +1260,13 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         or payload.get("architecture_image")
         or annex_p.get("architecture_image")
     )
+    if not arch_img_data:
+        try:
+            from diagrams import generate_architecture_diagram
+            arch_img_data = generate_architecture_diagram(payload, mode="hyperrealistic")
+        except Exception as e:
+            print(f"Auto-generate architecture image for pptx warning: {e}")
+
     has_arch_img = False
     if arch_img_data:
         try:

@@ -1832,6 +1832,19 @@ async function triggerGenerateDiagram() {
         badge.textContent = mode === "hyperrealistic" ? "✨ Render 3D Listo" : "📐 Diagrama Topológico Listo";
         badge.style.background = "#10B981";
       }
+
+      // Sincronizar también la vista en Tab 3
+      const t3Img = document.getElementById("tab3-diagram-img");
+      const t3Badge = document.getElementById("tab3-diagram-badge");
+      if (t3Img) {
+        t3Img.src = data.image_data_url;
+        t3Img.style.display = "inline-block";
+      }
+      if (t3Badge) {
+        t3Badge.textContent = "✓ Render Generado y Listo";
+        t3Badge.style.background = "#10B981";
+      }
+
       showToast(mode === "hyperrealistic" ? "¡Render hiperrealista 3D generado con éxito!" : "¡Diagrama de topología generado con éxito!");
       updateLivePreviews();
     }
@@ -1843,6 +1856,82 @@ async function triggerGenerateDiagram() {
     }
     showToast(`No se pudo generar la imagen: ${err.message}`);
   } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origText;
+    }
+  }
+}
+
+async function generateDiagramFromTab3() {
+  const btn = document.getElementById("btn-tab3-gen-diagram");
+  const badge = document.getElementById("tab3-diagram-badge");
+  const progressBox = document.getElementById("tab3-diagram-progress");
+  const imgEl = document.getElementById("tab3-diagram-img");
+
+  const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
+  const mode = modeEl ? modeEl.value : "hyperrealistic";
+  const origText = btn ? btn.innerHTML : "🎨 Procesar";
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Procesando...`;
+  }
+  if (badge) {
+    badge.textContent = "Procesando render con servidores y conexiones...";
+    badge.style.background = "#D97706";
+  }
+  if (progressBox) progressBox.style.display = "block";
+
+  try {
+    syncStateFromUI();
+    syncAnnexFromUI();
+    const payload = JSON.parse(JSON.stringify(appState));
+    const resp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload, mode }),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`Error en servidor (${resp.status})`);
+    }
+
+    const data = await resp.json();
+    if (data.image_data_url) {
+      appState.annexes.architecture_image = data.image_data_url;
+      if (imgEl) {
+        imgEl.src = data.image_data_url;
+        imgEl.style.display = "inline-block";
+      }
+      if (badge) {
+        badge.textContent = "✓ Render Generado y Listo";
+        badge.style.background = "#10B981";
+      }
+
+      // Sincronizar también Tab 2
+      const tab2Img = document.getElementById("diagram-preview-img");
+      const tab2Cont = document.getElementById("diagram-preview-container");
+      const tab2Badge = document.getElementById("badge-diagram-status");
+      if (tab2Img) tab2Img.src = data.image_data_url;
+      if (tab2Cont) tab2Cont.style.display = "block";
+      if (tab2Badge) {
+        tab2Badge.textContent = "✨ Render 3D Listo";
+        tab2Badge.style.background = "#10B981";
+      }
+
+      showToast("¡Render hiperrealista con servidores, switches y conexiones generado con éxito!");
+      updateLivePreviews();
+    }
+  } catch (err) {
+    console.error(err);
+    if (badge) {
+      badge.textContent = "Error al generar";
+      badge.style.background = "#EF4444";
+    }
+    showToast(`No se pudo procesar el render: ${err.message}`);
+  } finally {
+    if (progressBox) progressBox.style.display = "none";
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = origText;
@@ -2154,6 +2243,39 @@ function updateLivePreviews() {
 async function exportDocument(format) {
   syncStateFromUI();
   syncAnnexFromUI();
+
+  // Asegurar que si el formato es Word, PPTX o All y no se ha generado el render, se procese automáticamente
+  if (format !== "excel" && (!appState.annexes || !appState.annexes.architecture_image)) {
+    showToast("🎨 Procesando render de arquitectura con servidores y conexiones...");
+    try {
+      const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
+      const mode = modeEl ? modeEl.value : "hyperrealistic";
+      const diagResp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payload: appState, mode }),
+      });
+      if (diagResp.ok) {
+        const diagData = await diagResp.json();
+        if (diagData.image_data_url) {
+          appState.annexes.architecture_image = diagData.image_data_url;
+          const t3Img = document.getElementById("tab3-diagram-img");
+          if (t3Img) {
+            t3Img.src = diagData.image_data_url;
+            t3Img.style.display = "inline-block";
+          }
+          const t3Badge = document.getElementById("tab3-diagram-badge");
+          if (t3Badge) {
+            t3Badge.textContent = "✓ Render Generado y Listo";
+            t3Badge.style.background = "#10B981";
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Auto-generate diagram before export warning:", e);
+    }
+  }
+
   const labels = {
     excel: "Excel (.xlsm)",
     word: "Word Hoja Membretada (.docx)",

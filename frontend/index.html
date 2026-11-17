@@ -769,6 +769,49 @@
         </button>
       </div>
 
+      <!-- MÓDULO DE RENDER HIPERREALISTA / DIAGRAMA EN SELECTOR DE SALIDA -->
+      <div class="card" style="margin-bottom:16px;border:1px solid #C7D7FE;background:#F8FAFC;box-shadow:0 2px 12px rgba(0,87,254,0.06);">
+        <div class="card-header deep-blue-header" style="background:#0F172A;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;">
+          <div class="card-title" style="color:#FFFFFF;font-size:13px;display:flex;align-items:center;gap:8px;">
+            🖼️ Render Hiperrealista / Diagrama de Arquitectura con Servidores y Conexiones
+          </div>
+          <span id="tab3-diagram-badge" class="badge-tag" style="background:#0057FE;color:#FFFFFF;font-size:11px;">✓ Listo para Incrustar en Word y PPTX</span>
+        </div>
+        <div class="card-body" style="padding:12px 16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0F172A;">
+                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" checked /> ✨ Render 3D de Datacenter (Gabinete 42U + Servidor XE7745 + 4× GPU + Switches Core + Fibra Óptica)
+              </label>
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#475569;">
+                <input type="radio" name="tab3-diag-mode" value="block" /> 📐 Diagrama Técnico de Bloques y Conexiones
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" class="btn btn-primary btn-xs" id="btn-tab3-gen-diagram" onclick="generateDiagramFromTab3()" style="padding:6px 14px;font-weight:600;">
+                🎨 Procesar / Regenerar Render
+              </button>
+              <label class="btn btn-secondary btn-xs" style="margin:0;cursor:pointer;padding:6px 12px;">
+                📁 Subir Imagen
+                <input type="file" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="handleCustomDiagramUpload(this)" />
+              </label>
+            </div>
+          </div>
+          <div id="tab3-diagram-progress" style="display:none;margin-top:10px;padding:8px 12px;background:#EFF6FF;border-radius:6px;border:1px solid #BFDBFE;">
+            <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#1D4ED8;font-weight:600;">
+              <span class="spinner-border spinner-border-sm" style="width:14px;height:14px;border-width:2px;"></span>
+              Procesando render con servidores XE7745, aceleradores GPU, switches 100GbE y cableado de fibra óptica...
+            </div>
+          </div>
+          <div id="tab3-diagram-preview" style="margin-top:12px;text-align:center;background:#080E1A;padding:12px;border-radius:8px;">
+            <img id="tab3-diagram-img" src="" style="max-width:100%;max-height:280px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:none;" />
+            <div id="tab3-diagram-note" style="font-size:11px;color:#94A3B8;margin-top:6px;">
+              ✓ Este render con servidores, switches y conexiones se incrustará automáticamente en tu <strong>Word</strong> (bajo Alcance Técnico con pie de figura) y como <strong>Diapositiva 6</strong> a pantalla completa en la <strong>Presentación Ejecutiva PowerPoint</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="output-cards-grid">
 
         <!-- OPCIÓN 1: SALIDA EXCEL -->

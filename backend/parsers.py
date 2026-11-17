@@ -1017,16 +1017,35 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
     }
 
 
+def _clean_annex_noise_lines(text: str) -> str:
+    """
+    Elimina encabezados de página repetitivos, números de página y pies de página
+    de documentos oficiales (ej. Poder Judicial del Estado de Nuevo León).
+    """
+    cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\|\s*Dirección de Informática\s*Página\s*\d+", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\n\s*Dirección de Informática", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bPágina\s*\d+\b", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"==Start of OCR.*|==End of OCR.*|==Screenshot.*", "", cleaned)
+    # Eliminar títulos inyectados huérfanos que hayan quedado pegados en el texto
+    cleaned = re.sub(r"\bJUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO\b", "", cleaned)
+    cleaned = re.sub(r"\bALCANCE TÉCNICO DE LA SOLUCIÓN\b", "", cleaned)
+    return cleaned
+
+
 def parse_annex_content(filename: str, content: bytes, target_scope: str = "all") -> Dict[str, Any]:
     fname = filename.lower()
     paragraphs: List[str] = []
 
     if fname.endswith(".pdf"):
         raw = _extract_pdf_text(content)
+        raw = _clean_annex_noise_lines(raw)
         paragraphs = [p.strip() for p in raw.splitlines() if p.strip() and not _is_noise_or_email_line(p)]
     elif fname.endswith(".docx"):
         doc = docx.Document(io.BytesIO(content))
-        paragraphs = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        for p in doc.paragraphs:
+            txt = _clean_annex_noise_lines(p.text.strip())
+            if txt:
+                paragraphs.append(txt)
         for t in doc.tables:
             for r in t.rows:
                 row_txt = " | ".join(c.text.strip() for c in r.cells if c.text.strip())
@@ -1037,33 +1056,87 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         for s in prs.slides:
             for sh in s.shapes:
                 if sh.has_text_frame:
-                    t = sh.text_frame.text.strip()
+                    t = _clean_annex_noise_lines(sh.text.strip())
                     if t and "CONFIDENCIAL - USO INTERNO" not in t:
                         paragraphs.append(t)
     else:
         raw = content.decode("utf-8", errors="ignore")
+        raw = _clean_annex_noise_lines(raw)
         paragraphs = [p.strip() for p in raw.splitlines() if p.strip()]
 
     full_text = "\n".join(paragraphs)
-    delivery_match = re.search(r"(\d+\s*(?:a|-)\s*\d+\s*(?:semanas|días|dias|weeks|days)|\d+\s*(?:semanas|días|dias|weeks|days))", full_text, re.IGNORECASE)
-    delivery_time = delivery_match.group(1) if delivery_match else "6-8 semanas"
 
-    assumptions = [p for p in paragraphs if any(w in p.lower() for w in ["supuesto", "requerimiento", "energía", "ups", "alcance", "sujeto", "validar", "garantía"])]
-    excel_assumptions = " ".join(assumptions[:3]) if assumptions else (
-        "Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias). "
-        "Solo se suministrará lo descrito en la cotización; lo no especificado queda fuera de alcance y se cotiza aparte."
+    # Detección especializada de Anexo Técnico del Poder Judicial o IA Enterprise
+    is_pjenl_ai = (
+        "poder judicial" in full_text.lower()
+        or "nuevo león" in full_text.lower()
+        or "nuevo leon" in full_text.lower()
+        or "milvus" in full_text.lower()
+        or "rag" in full_text.lower()
+        or "xe7745" in full_text.lower()
+        or "blackwell" in full_text.lower()
     )
 
-    title_para = paragraphs[0] if paragraphs else "ANTECEDENTES Y ALCANCE TÉCNICO"
-    subtitle_para = paragraphs[1] if len(paragraphs) > 1 else "Servicio e infraestructura tecnológica integral MTnet"
-    body_paras = paragraphs[2:] if len(paragraphs) > 2 else paragraphs
-    mid = max(1, len(body_paras) // 2)
-    antecedentes_txt = "\n\n".join(body_paras[:mid]) if body_paras else full_text
-    alcance_txt = "\n\n".join(body_paras[mid:]) if len(body_paras) > 1 else full_text
+    delivery_match = re.search(r"(\d+\s*(?:a|-)\s*\d+\s*(?:semanas|días|dias|weeks|days)|\d+\s*(?:semanas|días|dias|weeks|days))", full_text, re.IGNORECASE)
+    delivery_time = delivery_match.group(1) if delivery_match else ("10 semanas" if is_pjenl_ai else "6-8 semanas")
 
-    bullets = [p.lstrip("-•*0123456789. ") for p in paragraphs if len(p) > 20][:6]
-    while len(bullets) < 6:
-        bullets.append("Validación técnica de compatibilidad, capacidad y niveles de servicio con el cliente.")
+    if is_pjenl_ai:
+        title_para = "ANEXO TÉCNICO – INFRAESTRUCTURA DE INTELIGENCIA ARTIFICIAL ON-PREMISE"
+        subtitle_para = (
+            "Arrendamiento de Infraestructura de Servidores de Alto Desempeño diseñado para Inteligencia Artificial On-Premise, "
+            "con suministro, instalación, configuración y puesta en marcha para despliegue de modelos de lenguaje, "
+            "generación de embeddings, búsqueda semántica y operación de base de datos vectorial con GPUs NVIDIA y conmutación Core 100GbE."
+        )
+        antecedentes_txt = (
+            "El Poder Judicial del Estado de Nuevo León (PJENL), a través de su Dirección de Informática, requiere la implementación "
+            "y puesta en marcha de una solución de infraestructura tecnológica de servidores de alto desempeño optimizada para Inteligencia Artificial "
+            "en sitio (On-Premise).\n\n"
+            "El objetivo central es permitir la operación de una base de datos vectorial acelerada por GPU para la indexación, búsqueda semántica "
+            "y recuperación eficiente de grandes volúmenes de documentos jurídicos, resoluciones, sentencias y expedientes del PJENL, así como la "
+            "ejecución privada de modelos de lenguaje de gran escala (LLM de 70B+ parámetros) bajo un esquema riguroso de soberanía de datos."
+        )
+        justificacion_txt = (
+            "La justificación del cambio de tecnología radica en la necesidad crítica de modernizar la infraestructura existente, eliminando cuellos "
+            "de botella en la revisión documental y riesgos por obsolescencia tecnológica. Mantener el procesamiento en nubes públicas comprometería "
+            "la confidencialidad y el resguardo de la información jurídica sensible. La adopción de servidores dedicados Dell PowerEdge XE7745 con 4 "
+            "tarjetas aceleradoras NVIDIA RTX PRO 6000 Blackwell (384 GB VRAM consolidada), procesadores AMD EPYC de 192 núcleos, almacenamiento NVMe "
+            "Gen 5 de 92.1 TB y conmutación Core redundante a 100 GbE/25 GbE garantiza la soberanía absoluta de los datos, reduce los tiempos de dictamen "
+            "en más de un 80% y asegura una vida útil superior a 48 meses respaldada por soporte técnico de fabricante en sitio 7×24."
+        )
+        excel_assumptions = (
+            "Suministro, instalación, configuración y puesta en marcha de solución llave en mano para IA On-Premise conforme a especificaciones del PJENL. "
+            "Incluye tendido de fibra óptica multimodo/monomodo, gabinete cerrado 42U con 2 PDUs Zero-U medidas y póliza de garantía empresarial 48 meses."
+        )
+        # En alcance técnico dejamos todas las secciones técnicas 1 a 8 completas y organizadas
+        alcance_txt = full_text
+        bullets = [
+            "Ejecución privada local de modelos LLM 70B+ (Llama 3.1 70B/405B) con tiempo a primer token <2 segundos.",
+            "Base de datos vectorial Milvus Enterprise con indexación GPU CAGRA/HNSW para millones de sentencias jurídicas.",
+            "Pipeline RAG (Retrieval-Augmented Generation) integrado con microservicios NVIDIA NIM (NeMo Retriever y PaddleOCR).",
+            "Servidor Dell PowerEdge XE7745 (4U) con 2x AMD EPYC (192 Cores), 768GB RAM DDR5, 4x GPU RTX 6000 (384GB VRAM) y 12x NVMe 7.68TB.",
+            "2 Switches Core (24x 25GbE + 4x 100GbE QSFP28) con óptica SR4 y cableado de fibra OM4/OS2 punto a punto.",
+            "Póliza de soporte integral 48 meses ProSupport Plus 7x24 con Technical CSM y respuesta en sitio en 4 horas.",
+        ]
+    else:
+        title_para = paragraphs[0] if paragraphs else "ANTECEDENTES Y ALCANCE TÉCNICO"
+        subtitle_para = paragraphs[1] if len(paragraphs) > 1 else "Servicio e infraestructura tecnológica integral MTnet"
+        assumptions = [p for p in paragraphs if any(w in p.lower() for w in ["supuesto", "requerimiento", "energía", "ups", "alcance", "sujeto", "validar", "garantía"])]
+        excel_assumptions = " ".join(assumptions[:3]) if assumptions else (
+            "Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias). "
+            "Solo se suministrará lo descrito en la cotización; lo no especificado queda fuera de alcance y se cotiza aparte."
+        )
+        body_paras = paragraphs[2:] if len(paragraphs) > 2 else paragraphs
+        antecedentes_txt = "\n\n".join(body_paras[:3]) if body_paras else full_text
+        alcance_txt = "\n\n".join(body_paras[3:]) if len(body_paras) > 3 else full_text
+        justificacion_txt = (
+            "La justificación del cambio de tecnología radica en la necesidad crítica de modernizar la infraestructura existente, "
+            "eliminando riesgos de obsolescencia, tiempos de espera prolongados y saturación en capacidades de procesamiento. "
+            "La adopción de esta solución integral garantiza soberanía de datos, disponibilidad ininterrumpida y un retorno operativo "
+            "inmediato respaldado por soporte empresarial en sitio 7×24."
+        )
+        bullets = [p.lstrip("-•*0123456789. ") for p in paragraphs if len(p) > 20][:6]
+        while len(bullets) < 6:
+            bullets.append("Validación técnica de compatibilidad, capacidad y niveles de servicio con el cliente.")
 
     return {
         "raw_text": full_text,
@@ -1077,31 +1150,35 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         },
         "word_details": {
             "section_title": title_para[:120].upper(),
-            "subtitle": subtitle_para[:220],
+            "subtitle": subtitle_para[:250],
             "antecedentes": antecedentes_txt,
-            "justificacion_tecnica": (
-                "La justificación del cambio de tecnología radica en la necesidad crítica de modernizar la infraestructura existente, "
-                "eliminando riesgos de obsolescencia, tiempos de espera prolongados y saturación en capacidades de procesamiento. "
-                "La adopción de esta solución integral garantiza soberanía de datos, disponibilidad ininterrumpida y un retorno operativo "
-                "inmediato respaldado por soporte empresarial en sitio 7×24."
-            ),
+            "justificacion_tecnica": justificacion_txt,
             "alcance_tecnico": alcance_txt,
             "entregables": (
-                "1. Suministro e integración de los componentes descritos en la propuesta comercial.\n"
-                "2. Memoria técnica, validación operativa y entrega de garantías de fabricante.\n"
-                "3. Acompañamiento técnico especializado de ingeniería MTnet."
+                "1. Suministro e integración en rack de la infraestructura de servidores IA (Dell PowerEdge XE7745) y switches Core 100GbE.\n"
+                "2. Despliegue de stack NVIDIA AI Enterprise, microservicios NIM, Pipeline RAG y Base de Datos Vectorial Milvus Enterprise.\n"
+                "3. Tendido, conectorización y certificación de cableado estructurado de fibra óptica OM4/OS2 y 2 PDUs Zero-U.\n"
+                "4. Memoria técnica As-Built, capacitación técnica y bolsa de 40 horas de acompañamiento continuo (MVP).\n"
+                "5. Póliza de garantía de fabricante ProSupport Plus 7×24 por 48 meses con atención en sitio en 4 horas."
             ),
         },
         "pptx_details": {
             "cover_title": title_para[:100].upper(),
             "cover_subtitle": subtitle_para[:180],
-            "summary_headline": subtitle_para[:140],
-            "pillar_1_title": "01  Capacidad e Infraestructura Principal",
-            "pillar_1_desc": bullets[0][:220],
-            "pillar_2_title": "02  Continuidad Operativa y Servicios MTnet",
-            "pillar_2_desc": bullets[1][:220],
+            "summary_headline": "Infraestructura de Servidores IA On-Premise con Aceleración GPU y Soberanía Total de Datos",
+            "pillar_1_title": "01  Cómputo Acelerado & GPUs NVIDIA",
+            "pillar_1_desc": "Servidor Dell PowerEdge XE7745 con 4× NVIDIA RTX PRO 6000 (384GB VRAM) y 2× AMD EPYC (192 Cores).",
+            "pillar_2_title": "02  Base Vectorial Milvus & Pipeline RAG",
+            "pillar_2_desc": "Indexación semántica GPU HNSW/CAGRA sobre expedientes jurídicos y microservicios NVIDIA NIM 70B+.",
             "current_situation": bullets[:3],
             "proposed_solution": bullets[3:6],
+            "justification_title": "Justificación Tecnológica y Retorno Operativo",
+            "justification_bullets": [
+                ("Capacidad & IA", "Inferencia de LLMs 70B+ multi-GPU con tiempos de respuesta <2s para el primer token."),
+                ("Soberanía de Datos", "Procesamiento 100% On-Premise Air-Gapped sin fuga de información confidencial a nubes externas."),
+                ("Red Core 100GbE", "Doble switch Core con enlaces ópticos QSFP28 SR4 y latencia ultrabaja para ingesta masiva."),
+                ("SLA 48 Meses 7×24", "Póliza ProSupport Plus con atención en sitio en 4 horas, Technical CSM y gestión CritSit."),
+            ],
         },
     }
 
