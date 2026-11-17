@@ -1828,8 +1828,16 @@ async function triggerGenerateDiagram() {
       if (imgEl) imgEl.src = data.image_data_url;
       if (container) container.style.display = "block";
       if (btnClear) btnClear.style.display = "inline-flex";
+      const diagLabels = {
+        conceptual: { badge: "📊 Diagrama Conceptual Listo", toast: "¡Diagrama conceptual por capas (Estilo Dell Enterprise) generado con éxito!" },
+        hyperrealistic: { badge: "✨ Render 3D Datacenter Listo", toast: "¡Render hiperrealista 3D de datacenter generado con éxito!" },
+        technical: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
+        block: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
+      };
+      const info = diagLabels[mode] || diagLabels.conceptual;
+
       if (badge) {
-        badge.textContent = mode === "hyperrealistic" ? "✨ Render 3D Listo" : "📐 Diagrama Topológico Listo";
+        badge.textContent = info.badge;
         badge.style.background = "#10B981";
       }
 
@@ -1841,11 +1849,11 @@ async function triggerGenerateDiagram() {
         t3Img.style.display = "inline-block";
       }
       if (t3Badge) {
-        t3Badge.textContent = "✓ Render Generado y Listo";
+        t3Badge.textContent = info.badge;
         t3Badge.style.background = "#10B981";
       }
 
-      showToast(mode === "hyperrealistic" ? "¡Render hiperrealista 3D generado con éxito!" : "¡Diagrama de topología generado con éxito!");
+      showToast(info.toast);
       updateLivePreviews();
     }
   } catch (err) {
@@ -1904,8 +1912,16 @@ async function generateDiagramFromTab3() {
         imgEl.src = data.image_data_url;
         imgEl.style.display = "inline-block";
       }
+      const diagLabels = {
+        conceptual: { badge: "📊 Diagrama Conceptual Listo", toast: "¡Diagrama conceptual por capas (Estilo Dell Enterprise) generado con éxito!" },
+        hyperrealistic: { badge: "✨ Render 3D Datacenter Listo", toast: "¡Render hiperrealista 3D de datacenter generado con éxito!" },
+        technical: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
+        block: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
+      };
+      const info = diagLabels[mode] || diagLabels.conceptual;
+
       if (badge) {
-        badge.textContent = mode === "block" ? "✓ Diagrama de Bloques Listo" : "✓ Render Generado y Listo";
+        badge.textContent = info.badge;
         badge.style.background = "#10B981";
       }
 
@@ -1916,11 +1932,11 @@ async function generateDiagramFromTab3() {
       if (tab2Img) tab2Img.src = data.image_data_url;
       if (tab2Cont) tab2Cont.style.display = "block";
       if (tab2Badge) {
-        tab2Badge.textContent = mode === "block" ? "📐 Diagrama Topológico Listo" : "✨ Render 3D Listo";
+        tab2Badge.textContent = info.badge;
         tab2Badge.style.background = "#10B981";
       }
 
-      showToast(mode === "block" ? "¡Diagrama técnico de bloques generado con éxito!" : "¡Render hiperrealista con servidores, switches y conexiones generado con éxito!");
+      showToast(info.toast);
       updateLivePreviews();
     }
   } catch (err) {
@@ -2249,7 +2265,7 @@ async function exportDocument(format) {
     showToast("🎨 Procesando render de arquitectura con servidores y conexiones...");
     try {
       const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
-      const mode = modeEl ? modeEl.value : "hyperrealistic";
+      const mode = modeEl ? modeEl.value : "conceptual";
       const diagResp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

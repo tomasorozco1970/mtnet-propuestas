@@ -177,9 +177,9 @@ def api_generate_diagram_image(body: Dict[str, Any]):
     de centro de datos empresarial, devolviendo la imagen codificada en base64 (Data URL).
     """
     payload = body.get("payload", body)
-    mode = str(body.get("mode", "block")).lower().strip()
-    if mode not in ("block", "hyperrealistic"):
-        mode = "block"
+    mode = str(body.get("mode", "conceptual")).lower().strip()
+    if mode not in ("hyperrealistic", "technical", "block", "conceptual", "layered"):
+        mode = "conceptual"
     try:
         img_bytes = generate_architecture_diagram(payload, mode=mode)
         b64_str = base64.b64encode(img_bytes).decode("utf-8")

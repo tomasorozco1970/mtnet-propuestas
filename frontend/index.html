@@ -616,11 +616,14 @@
         <div class="card-body">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:10px;">
             <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-              <label style="font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;">
-                <input type="radio" name="diag-mode" value="block" checked /> 📐 Diagrama Técnico de Bloques y Topología (Instantáneo)
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0F172A;">
+                <input type="radio" name="diag-mode" value="conceptual" checked /> 📊 Conceptual por Capas (Estilo Dell Enterprise)
               </label>
-              <label style="font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#0057FE;margin:0;">
-                <input type="radio" name="diag-mode" value="hyperrealistic" /> ✨ Render Hiperrealista 3D de Datacenter (Fotográfico con Iluminación LED)
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#0057FE;margin:0;">
+                <input type="radio" name="diag-mode" value="hyperrealistic" /> ✨ Render 3D Datacenter (Hardware Dominante)
+              </label>
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#475569;margin:0;">
+                <input type="radio" name="diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Topología y Bus PCIe)
               </label>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -781,10 +784,13 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0F172A;">
-                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" checked /> ✨ Render 3D de Datacenter (Gabinete 42U + Servidor XE7745 + 4× GPU + Switches Core + Fibra Óptica)
+                <input type="radio" name="tab3-diag-mode" value="conceptual" checked /> 📊 Conceptual por Capas (Estilo Dell Enterprise)
+              </label>
+              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0057FE;">
+                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" /> ✨ Render 3D Datacenter (Hardware Dominante)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#475569;">
-                <input type="radio" name="tab3-diag-mode" value="block" /> 📐 Diagrama Técnico de Bloques y Conexiones
+                <input type="radio" name="tab3-diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Topología y Bus PCIe)
               </label>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
