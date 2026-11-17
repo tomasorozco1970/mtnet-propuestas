@@ -860,7 +860,8 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     if not arch_img_data:
         try:
             from diagrams import generate_architecture_diagram
-            arch_img_data = generate_architecture_diagram(payload, mode="hyperrealistic")
+            d_mode = payload.get("diagram_mode") or payload.get("annexes", {}).get("diagram_mode") or "hyperrealistic"
+            arch_img_data = generate_architecture_diagram(payload, mode=d_mode)
         except Exception as e:
             print(f"Auto-generate architecture image warning: {e}")
 
@@ -1263,7 +1264,8 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     if not arch_img_data:
         try:
             from diagrams import generate_architecture_diagram
-            arch_img_data = generate_architecture_diagram(payload, mode="hyperrealistic")
+            d_mode = payload.get("diagram_mode") or payload.get("annexes", {}).get("diagram_mode") or "hyperrealistic"
+            arch_img_data = generate_architecture_diagram(payload, mode=d_mode)
         except Exception as e:
             print(f"Auto-generate architecture image for pptx warning: {e}")
 

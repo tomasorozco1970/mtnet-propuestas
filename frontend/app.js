@@ -1905,7 +1905,7 @@ async function generateDiagramFromTab3() {
         imgEl.style.display = "inline-block";
       }
       if (badge) {
-        badge.textContent = "✓ Render Generado y Listo";
+        badge.textContent = mode === "block" ? "✓ Diagrama de Bloques Listo" : "✓ Render Generado y Listo";
         badge.style.background = "#10B981";
       }
 
@@ -1916,11 +1916,11 @@ async function generateDiagramFromTab3() {
       if (tab2Img) tab2Img.src = data.image_data_url;
       if (tab2Cont) tab2Cont.style.display = "block";
       if (tab2Badge) {
-        tab2Badge.textContent = "✨ Render 3D Listo";
+        tab2Badge.textContent = mode === "block" ? "📐 Diagrama Topológico Listo" : "✨ Render 3D Listo";
         tab2Badge.style.background = "#10B981";
       }
 
-      showToast("¡Render hiperrealista con servidores, switches y conexiones generado con éxito!");
+      showToast(mode === "block" ? "¡Diagrama técnico de bloques generado con éxito!" : "¡Render hiperrealista con servidores, switches y conexiones generado con éxito!");
       updateLivePreviews();
     }
   } catch (err) {
