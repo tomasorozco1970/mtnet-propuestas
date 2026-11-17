@@ -1829,10 +1829,10 @@ async function triggerGenerateDiagram() {
       if (container) container.style.display = "block";
       if (btnClear) btnClear.style.display = "inline-flex";
       const diagLabels = {
-        conceptual: { badge: "📊 Diagrama Conceptual Listo", toast: "¡Diagrama conceptual por capas (Estilo Dell Enterprise) generado con éxito!" },
-        hyperrealistic: { badge: "✨ Render 3D Datacenter Listo", toast: "¡Render hiperrealista 3D de datacenter generado con éxito!" },
-        technical: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
-        block: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
+        conceptual: { badge: "📊 Conceptual Ejecutivo Listo", toast: "¡Diagrama conceptual ejecutivo (cuadros sencillos para directores) generado con éxito!" },
+        hyperrealistic: { badge: "🖼️ Hiperrealista Fotorrealista Listo", toast: "¡Render fotorrealista de hardware real oficial generado con éxito!" },
+        technical: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
+        block: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
       };
       const info = diagLabels[mode] || diagLabels.conceptual;
 
@@ -1913,10 +1913,10 @@ async function generateDiagramFromTab3() {
         imgEl.style.display = "inline-block";
       }
       const diagLabels = {
-        conceptual: { badge: "📊 Diagrama Conceptual Listo", toast: "¡Diagrama conceptual por capas (Estilo Dell Enterprise) generado con éxito!" },
-        hyperrealistic: { badge: "✨ Render 3D Datacenter Listo", toast: "¡Render hiperrealista 3D de datacenter generado con éxito!" },
-        technical: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
-        block: { badge: "📐 Diagrama Técnico Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
+        conceptual: { badge: "📊 Conceptual Ejecutivo Listo", toast: "¡Diagrama conceptual ejecutivo (cuadros sencillos para directores) generado con éxito!" },
+        hyperrealistic: { badge: "🖼️ Hiperrealista Fotorrealista Listo", toast: "¡Render fotorrealista de hardware real oficial generado con éxito!" },
+        technical: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
+        block: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
       };
       const info = diagLabels[mode] || diagLabels.conceptual;
 
