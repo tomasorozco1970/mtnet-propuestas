@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v11" onerror="this.href='styles.css?v=20261118_v11'">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v12" onerror="this.href='styles.css?v=20261118_v12'">
   <style>
     .scs-step-nav {
       display: flex;
@@ -341,497 +341,505 @@
         </div>
       </div>
 
-      <!-- WORKSPACE CON LA ESTRUCTURA EXACTA DE APP-LAYOUT (CLON DE DATACENTER) -->
-      <div class="app-layout">
-        
-        <!-- COLUMNA IZQUIERDA: DATOS GENERALES, TABLA 1 (PARTIDAS) Y TABLA 2 (VIÁTICOS) -->
-        <div class="left-col-stack">
-          
-          <!-- FICHA DE DATOS GENERALES -->
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">📋 Datos Generales de la Propuesta (Se actualizan en automático al analizar o dictar)</div>
-            </div>
-            <div class="card-body">
-              <div class="form-grid-4">
-                <div class="form-group">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
-                    <label style="margin:0;">Folio Cotización (H12)</label>
-                    <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoCalculateQuoteId(true)">⚡ Auto-calcular</span>
-                  </div>
-                  <div style="display:flex;gap:4px;">
-                    <input type="text" id="meta-quote-id" class="form-control" value="SCJ2926-A01" oninput="handleManualQuoteIdChange()" style="font-weight:700;letter-spacing:0.5px;" />
-                    <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('minor')">+Rev</button>
-                    <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('major')">+Ver</button>
-                  </div>
-                </div>
-                <div class="form-group">
-                  <label>Empresa / Cliente (C12)</label>
-                  <input type="text" id="meta-company" class="form-control" value="Poder Judicial del Estado" oninput="handleCompanyChange()" />
-                </div>
-                <div class="form-group">
-                  <label>Proyecto (C16)</label>
-                  <input type="text" id="meta-project" class="form-control" value="Cableado Estructurado, Escalerilla y Fibra MPO" oninput="syncStateFromUI()" />
-                </div>
-                <div class="form-group">
-                  <label>Alcance (C17)</label>
-                  <input type="text" id="meta-scope" class="form-control" value="Suministro, canalización, conectorización y certificación" oninput="syncStateFromUI()" />
-                </div>
-                <div class="form-group">
-                  <label>⏱️ Tiempo de Entrega (Semanas)</label>
-                  <input type="text" id="meta-delivery-weeks" class="form-control" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
-                </div>
-                <div class="form-group">
-                  <label>Validez Oferta (Días - N4)</label>
-                  <input type="number" id="meta-validity" class="form-control" value="15" oninput="syncStateFromUI()" />
-                </div>
-                <div class="form-group">
-                  <label>Plazo Crédito (Días - N5)</label>
-                  <input type="number" id="meta-credit" class="form-control" value="30" oninput="syncStateFromUI()" />
-                </div>
-                <div class="form-group">
-                  <label>Creado por / Ejecutivo (H14)</label>
-                  <input type="text" id="meta-author" class="form-control" value="Tomas Orozco" oninput="syncStateFromUI()" />
-                </div>
-                <div class="form-group">
-                  <label>Correo Ejecutivo (H15)</label>
-                  <input type="text" id="meta-email" class="form-control" value="torozco@mtnet.com.mx" oninput="syncStateFromUI()" />
-                </div>
+      <!-- 1. FICHA DE DATOS GENERALES (ANCHO COMPLETO) -->
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-header">
+          <div class="card-title">📋 Datos Generales de la Propuesta (Se actualizan en automático al analizar o dictar)</div>
+        </div>
+        <div class="card-body">
+          <div class="form-grid-4">
+            <div class="form-group">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+                <label style="margin:0;">Folio Cotización (H12)</label>
+                <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoCalculateQuoteId(true)">⚡ Auto-calcular</span>
               </div>
+              <div style="display:flex;gap:4px;">
+                <input type="text" id="meta-quote-id" class="form-control" value="SCJ2926-A01" oninput="handleManualQuoteIdChange()" style="font-weight:700;letter-spacing:0.5px;" />
+                <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('minor')">+Rev</button>
+                <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('major')">+Ver</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Empresa / Cliente (C12)</label>
+              <input type="text" id="meta-company" class="form-control" value="Poder Judicial del Estado" oninput="handleCompanyChange()" />
+            </div>
+            <div class="form-group">
+              <label>Proyecto (C16)</label>
+              <input type="text" id="meta-project" class="form-control" value="Cableado Estructurado, Escalerilla y Fibra MPO" oninput="syncStateFromUI()" />
+            </div>
+            <div class="form-group">
+              <label>Alcance (C17)</label>
+              <input type="text" id="meta-scope" class="form-control" value="Suministro, canalización, conectorización y certificación" oninput="syncStateFromUI()" />
+            </div>
+            <div class="form-group">
+              <label>⏱️ Tiempo de Entrega (Semanas)</label>
+              <input type="text" id="meta-delivery-weeks" class="form-control" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+            </div>
+            <div class="form-group">
+              <label>Validez Oferta (Días - N4)</label>
+              <input type="number" id="meta-validity" class="form-control" value="15" oninput="syncStateFromUI()" />
+            </div>
+            <div class="form-group">
+              <label>Plazo Crédito (Días - N5)</label>
+              <input type="number" id="meta-credit" class="form-control" value="30" oninput="syncStateFromUI()" />
+            </div>
+            <div class="form-group">
+              <label>Creado por / Ejecutivo (H14)</label>
+              <input type="text" id="meta-author" class="form-control" value="Tomas Orozco" oninput="syncStateFromUI()" />
+            </div>
+            <div class="form-group">
+              <label>Correo Ejecutivo (H15)</label>
+              <input type="text" id="meta-email" class="form-control" value="torozco@mtnet.com.mx" oninput="syncStateFromUI()" />
             </div>
           </div>
+        </div>
+      </div>
 
-          <!-- TABLA 1: PARTIDAS DE LA COTIZACIÓN (CON SUBIDA DE MÚLTIPLES COTIZACIONES DE PROVEEDORES) -->
-          <div class="card">
-            <div class="card-header blue-header">
-              <div class="card-title">
-                🧮 Partidas de la Cotización (Con Sumatoria de Costos Adicionales como en P30:P32)
-              </div>
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                <label style="font-size:11.5px;display:flex;align-items:center;gap:4px;cursor:pointer;">
-                  <input type="checkbox" id="chk-hide-zero" onchange="renderItemsTable()" />
-                  Ocultar Cant = 0
-                </label>
-                <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;" onclick="toggleImporterPanel()">
-                  📥 Agregar Cotizaciones de Proveedores (Syscom, Anixter, Luger...)
-                </button>
-                <button class="btn btn-outline-light btn-xs" onclick="addNewItem()">+ Agregar Partida</button>
-                <button class="btn btn-outline-light btn-xs" onclick="clearAllItems()">Limpiar</button>
-              </div>
-            </div>
+      <!-- 2. DASHBOARD DE BLOQUES FINANCIEROS COMPACTOS (DEBAJITO DE DATOS GENERALES) -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:14px;align-items:stretch;">
 
-            <!-- PANEL DE SUBIDA DE COTIZACIONES DE MAYORISTAS -->
-            <div id="importer-panel" style="display:none;background:#F0F6FF;padding:12px 15px;border-bottom:2px solid #93C5FD;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+        <!-- CUADRO 1: RESUMEN FINANCIERO (J1:K11) COMPACTO (CELDA A ~2 CM DEL TEXTO) -->
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div class="card-header" style="padding:6px 12px;">
+            <div class="card-title" style="font-size:12.5px;">📈 Resumen Financiero (J1:K11)</div>
+            <span class="badge-tag badge-excel" id="badge-curr-summary">USD</span>
+          </div>
+          <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;height:100%;">
+            <div style="display:flex;flex-direction:column;gap:3px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span style="color:#334155;">Material (K2 = T35)</span>
+                <strong id="sum-mat" style="font-family:var(--font-heading);color:var(--mt-navy);">$0.00</strong>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:14px;">
                 <div>
-                  <strong style="font-size:12.5px;color:var(--mt-deep-blue);">
-                    🤖 Analizador de Cotizaciones de Distribuidores (Syscom, Anixter, Luger, Mayoristas en PDF, Excel o CSV)
-                  </strong>
-                  <div style="font-size:11px;color:var(--mt-slate);">
-                    Sube cotizaciones para cruzar SKUs y sustituir automáticamente costos base en el BOM oficial.
-                  </div>
+                  <div style="color:#334155;font-weight:600;font-size:11.2px;">MT Service (K3)</div>
+                  <div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-serv">Partidas: $0.00</div>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <button class="btn btn-secondary btn-xs" onclick="toggleImporterPanel()">Cerrar ✕</button>
+                <input type="text" id="man-cat-serv" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00"
+                  onfocus="unformatCatInput(this, 'MT Service')"
+                  onblur="commitCatInput(this, 'MT Service')"
+                  title="Capturar monto adicional directo de MT Service" />
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:14px;">
+                <div>
+                  <div style="color:#334155;font-weight:600;font-size:11.2px;">Inst. Specialized (K4)</div>
+                  <div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-spec">Partidas: $0.00</div>
                 </div>
+                <input type="text" id="man-cat-spec" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00"
+                  onfocus="unformatCatInput(this, 'Inst. Specialized')"
+                  onblur="commitCatInput(this, 'Inst. Specialized')"
+                  title="Capturar monto directo de Instalaciones Especiales" />
               </div>
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <input type="file" id="supplier-file-input" multiple class="form-control" style="max-width:440px;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
-                <button class="btn btn-primary btn-xs" style="padding:6px 12px;" onclick="importSupplierFile(false)">
-                  🤖 Analizar Cotizaciones y Actualizar Precios en BOM
-                </button>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:14px;">
+                <div>
+                  <div style="color:#334155;font-weight:600;font-size:11.2px;">Inst. Conduit (K5)</div>
+                  <div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-cond">Partidas: $0.00</div>
+                </div>
+                <input type="text" id="man-cat-cond" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00"
+                  onfocus="unformatCatInput(this, 'Inst. Conduit')"
+                  onblur="commitCatInput(this, 'Inst. Conduit')"
+                  title="Capturar monto directo de Instalación Tubería Conduit" />
               </div>
-              <div id="quotes-badge-list" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:14px;">
+                <div>
+                  <div style="color:#334155;font-weight:600;font-size:11.2px;">Inst. SCS (K6)</div>
+                  <div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-scs">Partidas: $0.00</div>
+                </div>
+                <input type="text" id="man-cat-scs" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00"
+                  onfocus="unformatCatInput(this, 'Inst. SCS')"
+                  onblur="commitCatInput(this, 'Inst. SCS')"
+                  title="Capturar monto directo de Instalación Cableado Estructurado SCS" />
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:14px;">
+                <div>
+                  <div style="color:#334155;font-weight:600;font-size:11.2px;">Travel Expenses (K7)</div>
+                  <div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-trav">Partidas: $0.00</div>
+                </div>
+                <input type="text" id="man-cat-trav" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00"
+                  onfocus="unformatCatInput(this, 'Travel Expenses')"
+                  onblur="commitCatInput(this, 'Travel Expenses')"
+                  title="Capturar monto directo de Viáticos" />
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#EFF6FF;border:1px dashed #93C5FD;border-radius:5px;font-size:11.5px;gap:14px;">
+                <div>
+                  <div style="color:var(--mt-deep-blue);font-weight:700;font-size:11.2px;">+ Gastos Adic.</div>
+                  <div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-add">Fletes, extras</div>
+                </div>
+                <input type="text" id="man-cat-add" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00"
+                  onfocus="unformatCatInput(this, 'Additional Expenses')"
+                  onblur="commitCatInput(this, 'Additional Expenses')"
+                  title="Capturar monto directo de Gastos Adicionales" />
+              </div>
             </div>
 
-            <div class="table-responsive">
-              <table class="mt-table">
-                <thead>
-                  <tr>
-                    <th id="th-col-idx" style="width:32px;text-align:center;">#</th>
-                    <th id="th-col-vendor" style="width:65px;">Marca</th>
-                    <th id="th-col-desc" style="width:200px;">Descripción / Especificaciones</th>
-                    <th id="th-col-sku" style="width:80px;">Núm. Parte</th>
-                    <th id="th-col-qty" style="width:42px;text-align:center;">Cant.</th>
-                    <th id="th-col-unit" style="width:40px;text-align:center;">Unid.</th>
-                    <th id="th-col-price" style="width:86px;text-align:right;">P. Unit. (USD)</th>
-                    <th id="th-col-amount" style="width:94px;text-align:right;">Monto (USD)</th>
-                    <th id="th-col-ctype" class="cost-col-hdr" style="width:92px;">Tipo Costo (J)</th>
-                    <th id="th-col-cusd" class="cost-col-hdr" style="width:98px;text-align:right;">Costo USD + ∑</th>
-                    <th id="th-col-cmxn" class="cost-col-hdr" style="width:98px;text-align:right;">Costo MXN + ∑</th>
-                    <th id="th-col-tot-usd" class="cost-col-hdr" style="width:82px;text-align:right;">Costo Total USD</th>
-                    <th id="th-col-tot-mxn" class="cost-col-hdr" style="width:86px;text-align:right;">Costo Total MN</th>
-                    <th id="th-col-gp" class="cost-col-hdr" style="width:58px;text-align:right;">GP (K)</th>
-                    <th class="cost-col-hdr" style="width:22px;"></th>
-                  </tr>
-                </thead>
-                <tbody id="items-tbody"></tbody>
-              </table>
+            <div style="margin-top:6px;border-top:1px solid var(--mt-border);padding-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11.2px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;">
+                <span>Costo Total (K8)</span>
+                <strong id="sum-total-cost" style="color:var(--mt-corp-blue);">$0.00</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--mt-navy);background:var(--mt-surface-alt);padding:2px 4px;border-left:3px solid var(--mt-blue);border-radius:3px;">
+                <span>Subtotal Venta (K9)</span>
+                <span id="sum-sale">$0.00</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;color:#0F766E;background:rgba(13,148,136,0.08);padding:2px 4px;border-left:3px solid #0D9488;border-radius:3px;">
+                <span>Utilidad Bruta (K10)</span>
+                <span id="sum-profit">$0.00</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;color:var(--mt-slate);font-size:10.5px;">
+                <span>IVA (16% inf.)</span>
+                <span id="sum-iva">$0.00</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:11.5px;">
+                <span>Total c/IVA</span>
+                <span id="sum-total-iva">$0.00</span>
+              </div>
             </div>
 
-            <div class="subtotal-bar">
+            <div class="kpi-gp-banner" style="margin-top:6px;padding:6px 10px;">
               <div>
-                <span id="lbl-subtotal-bar-title">Subtotal (USD)</span>
-                <span style="font-size:11.5px;font-weight:400;opacity:0.88;margin-left:8px;">(Precios antes de 16% de IVA)</span>
+                <div class="gp-title" style="font-size:12px;">GP Global (K11)</div>
+                <div style="font-size:9.5px;opacity:0.85;">Profit / Sale</div>
               </div>
-              <div id="lbl-subtotal-bar-amount">$0.00</div>
+              <div class="gp-val" id="sum-gp-pct" style="font-size:17px;">0.0%</div>
             </div>
           </div>
-
-          <!-- TABLA 2: CONSTRUCTOR DESPLEGABLE DE VIÁTICOS Y HORAS DE INGENIERÍA (CLON DATACENTER) -->
-          <div class="card">
-            <div class="card-header deep-blue-header">
-              <div class="card-title">
-                ✈️ Constructor Desplegable de Viáticos, Horas de Ingeniería y Gastos Adicionales (S1:T14 → Summary K2:K8)
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <label style="font-size:11.5px;background:rgba(255,255,255,0.16);padding:3px 9px;border-radius:6px;display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
-                  <input type="checkbox" id="chk-reflect-travel-top" onchange="toggleReflectTravelInTop()" />
-                  Reflejar directo en Resumen Financiero (K2:K8)
-                </label>
-                <button class="btn btn-outline-light btn-xs" onclick="addTravelRow()">+ Agregar Renglón Desplegable</button>
-              </div>
-            </div>
-
-            <div class="card-body">
-              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--mt-surface-alt);padding:7px 11px;border-radius:8px;margin-bottom:8px;">
-                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-                  <div style="display:flex;align-items:center;gap:5px;">
-                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">👥 Personas que viajan (T8):</label>
-                    <input type="number" min="0" step="1" id="trv-global-personas" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
-                  </div>
-                  <div style="display:flex;align-items:center;gap:5px;">
-                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">📅 Días de comisión (T13):</label>
-                    <input type="number" min="0" step="1" id="trv-global-dias" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
-                  </div>
-                  <div style="display:flex;align-items:center;gap:5px;">
-                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">⏱️ Entrega (semanas):</label>
-                    <input type="text" id="trv-delivery-weeks" class="form-control" style="width:115px;padding:3px 6px;font-weight:700;font-size:11.5px;text-align:center;" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
-                  </div>
-                </div>
-                <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($52 USD)</button>
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($78 USD)</button>
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('Gasto Adicional')">+ Gasto Adicional / Flete</button>
-                </div>
-              </div>
-
-              <div class="table-responsive">
-                <table class="mt-table">
-                  <thead>
-                    <tr>
-                      <th style="width:134px;">Concepto (Desplegable)</th>
-                      <th style="width:148px;">Detalle / Notas del Gasto</th>
-                      <th style="width:100px;">Categoría (J2:J7)</th>
-                      <th style="width:82px;text-align:right;">Costo Unit.</th>
-                      <th style="width:50px;text-align:center;">Mon.</th>
-                      <th style="width:48px;text-align:center;">Pers/Cant</th>
-                      <th style="width:48px;text-align:center;">Días/Hrs</th>
-                      <th style="width:110px;">Multiplicador</th>
-                      <th style="width:84px;text-align:right;">Total (MXN)</th>
-                      <th style="width:86px;text-align:right;">Costo Prop.</th>
-                      <th style="width:88px;text-align:right;">Venta c/GP</th>
-                      <th style="width:24px;"></th>
-                    </tr>
-                  </thead>
-                  <tbody id="travel-rows-tbody"></tbody>
-                </table>
-              </div>
-
-              <div style="margin-top:9px;padding:9px 12px;background:#F8FAFC;border:1px solid var(--mt-border);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-                <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.8px;">
-                  <div>
-                    <span style="color:var(--mt-slate);">Total Viáticos/Extras (T14):</span>
-                    <strong id="lbl-total-viaticos" style="font-family:var(--font-heading);color:var(--mt-navy);margin-left:4px;">$0.00 MXN</strong>
-                  </div>
-                  <div>
-                    <span style="color:var(--mt-slate);">Costo Convertido:</span>
-                    <strong id="lbl-viaticos-prop-cost" style="font-family:var(--font-heading);color:var(--mt-corp-blue);margin-left:4px;">$0.00 USD</strong>
-                  </div>
-                  <div>
-                    <span style="color:var(--mt-slate);">Venta c/GP:</span>
-                    <strong id="lbl-viaticos-prop-sale" style="font-family:var(--font-heading);color:var(--mt-blue);margin-left:4px;">$0.00 USD</strong>
-                  </div>
-                </div>
-
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span style="font-size:11px;font-weight:700;color:var(--mt-navy);">Aplicar en Cotización:</span>
-                  <select id="sel-target-item-for-extras" class="form-control" style="width:165px;padding:3px 6px;font-size:11.5px;"></select>
-                  <button class="btn btn-secondary btn-xs" onclick="sumExtrasIntoSelectedItem()">
-                    ➕ Sumar a esa Partida
-                  </button>
-                  <button class="btn btn-primary btn-xs" onclick="pushTravelRowsToMainItems()">
-                    ⬆ Crear como Partida Nueva
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
         </div>
 
-        <!-- COLUMNA DERECHA: RESUMEN FINANCIERO (J1:K11), MÁRGENES GP, GENERAL COSTS Y DOF -->
-        <div class="right-col-stack">
-
-          <!-- 1. RESUMEN FINANCIERO (J1:K11) CON CAMPOS EDITABLES EN CADA CATEGORÍA -->
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-header">
-              <div class="card-title">📈 Resumen Financiero (J1:K11)</div>
-              <span class="badge-tag badge-excel" id="badge-curr-summary">USD</span>
-            </div>
-            <div class="card-body">
-              <p style="font-size:10.8px;color:var(--mt-slate);margin:0 4px 6px;">
-                Suma automáticamente las partidas por <code>Tipo Costo (J)</code> o captura un monto directo en cualquier rubro:
-              </p>
-              <div class="kpi-list">
-                <div class="kpi-row">
-                  <span>Material (K2 = T35)</span>
-                  <strong id="sum-mat">$0.00</strong>
-                </div>
-
-                <div class="kpi-row-edit">
-                  <div>
-                    <div>MT Service (K3)</div>
-                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-serv">Partidas: $0.00</div>
-                  </div>
-                  <input type="text" id="man-cat-serv" class="kpi-cat-input" value="$0.00"
-                    onfocus="unformatCatInput(this, 'MT Service')"
-                    onblur="commitCatInput(this, 'MT Service')"
-                    title="Capturar monto adicional directo de MT Service" />
-                </div>
-
-                <div class="kpi-row-edit">
-                  <div>
-                    <div>Inst. Specialized (K4)</div>
-                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-spec">Partidas: $0.00</div>
-                  </div>
-                  <input type="text" id="man-cat-spec" class="kpi-cat-input" value="$0.00"
-                    onfocus="unformatCatInput(this, 'Inst. Specialized')"
-                    onblur="commitCatInput(this, 'Inst. Specialized')"
-                    title="Capturar monto directo de Instalaciones Especiales" />
-                </div>
-
-                <div class="kpi-row-edit">
-                  <div>
-                    <div>Inst. Conduit (K5)</div>
-                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-cond">Partidas: $0.00</div>
-                  </div>
-                  <input type="text" id="man-cat-cond" class="kpi-cat-input" value="$0.00"
-                    onfocus="unformatCatInput(this, 'Inst. Conduit')"
-                    onblur="commitCatInput(this, 'Inst. Conduit')"
-                    title="Capturar monto directo de Instalación Tubería Conduit" />
-                </div>
-
-                <div class="kpi-row-edit">
-                  <div>
-                    <div>Inst. SCS (K6)</div>
-                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-scs">Partidas: $0.00</div>
-                  </div>
-                  <input type="text" id="man-cat-scs" class="kpi-cat-input" value="$0.00"
-                    onfocus="unformatCatInput(this, 'Inst. SCS')"
-                    onblur="commitCatInput(this, 'Inst. SCS')"
-                    title="Capturar monto directo de Instalación Cableado Estructurado SCS" />
-                </div>
-
-                <div class="kpi-row-edit">
-                  <div>
-                    <div>Travel Expenses (K7)</div>
-                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-trav">Partidas: $0.00</div>
-                  </div>
-                  <input type="text" id="man-cat-trav" class="kpi-cat-input" value="$0.00"
-                    onfocus="unformatCatInput(this, 'Travel Expenses')"
-                    onblur="commitCatInput(this, 'Travel Expenses')"
-                    title="Capturar monto directo de Viáticos / Travel Expenses" />
-                </div>
-
-                <div class="kpi-row-edit" style="background:#EFF6FF;border:1px dashed #93C5FD;">
-                  <div>
-                    <div style="font-weight:700;color:var(--mt-deep-blue);">+ Gastos Adicionales</div>
-                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-add">Fletes, fianzas, extras</div>
-                  </div>
-                  <input type="text" id="man-cat-add" class="kpi-cat-input" value="$0.00"
-                    onfocus="unformatCatInput(this, 'Additional Expenses')"
-                    onblur="commitCatInput(this, 'Additional Expenses')"
-                    title="Capturar monto directo de Gastos Adicionales" />
-                </div>
-
-                <div class="kpi-row" style="border-top:2px solid var(--mt-border);font-weight:700;">
-                  <span>Costo Total (K8 = ∑ Costos)</span>
-                  <strong id="sum-total-cost" style="color:var(--mt-corp-blue);">$0.00</strong>
-                </div>
-                <div class="kpi-row highlight-sale">
-                  <span>Subtotal Venta (K9 = I34)</span>
-                  <span id="sum-sale">$0.00</span>
-                </div>
-                <div class="kpi-row highlight-profit">
-                  <span>Utilidad Bruta (K10)</span>
-                  <span id="sum-profit">$0.00</span>
-                </div>
-                <div class="kpi-row" style="font-size:11.5px;color:var(--mt-slate);">
-                  <span>IVA (16% informativo)</span>
-                  <span id="sum-iva">$0.00</span>
-                </div>
-                <div class="kpi-row" style="font-size:12px;font-weight:700;">
-                  <span>Total con IVA (16%)</span>
-                  <span id="sum-total-iva">$0.00</span>
+        <!-- CUADRO 2: MÁRGENES GP POR PRODUCTO (J14:K21) COMPACTO -->
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div class="card-header" style="padding:6px 12px;">
+            <div class="card-title" style="font-size:12.5px;">⚙️ Márgenes GP por Producto (J14:K21)</div>
+          </div>
+          <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px;height:100%;justify-content:space-between;">
+            <div style="display:flex;flex-direction:column;gap:3px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Costo de Materiales" style="color:#334155;">Materials GP (K15)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-mat" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="20" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
                 </div>
               </div>
 
-              <div class="kpi-gp-banner">
-                <div>
-                  <div class="gp-title">GP Global (K11)</div>
-                  <div style="font-size:10.5px;opacity:0.85;">= Profit / Sale</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Horas de Ingeniería MTnet" style="color:#334155;">MT Serv. GP (K16)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-serv" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="40" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
                 </div>
-                <div class="gp-val" id="sum-gp-pct">0.0%</div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Instaladores especializados" style="color:#334155;">Specialized Inst. GP (K17)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-spec" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="25" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Instaladores de tubería" style="color:#334155;">Conduit Inst. GP (K18)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-cond" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="25" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Instaladores de cableado estructurado" style="color:#334155;">SCS Inst. GP (K19)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-scs" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="50" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Viáticos MTnet" style="color:#334155;">Travel Expenses GP (K20)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-trav" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="30" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span title="Margen gastos adicionales" style="color:#334155;">Gastos Adic. GP</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-add" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="20" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">%</span>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#FEF2F2;border-radius:5px;font-size:11.5px;">
+                <span style="color:var(--mt-danger);font-weight:700;">Desc. General (K21)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="gp-disc" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;color:var(--mt-danger);" value="0" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-danger);">%</span>
+                </div>
+              </div>
+            </div>
+
+            <div style="padding:6px 8px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:6px;font-size:10.5px;color:#166534;margin-top:6px;">
+              ✓ <strong>Fórmula MTnet:</strong> <code>Precio = Costo / (1 - GP)</code> aplicada automáticamente.
+            </div>
+          </div>
+        </div>
+
+        <!-- CUADRO 3: TARIFAS DE COSTOS GENERALES (S1:T3) & ACCIONES RÁPIDAS -->
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div class="card-header" style="padding:6px 12px;">
+            <div class="card-title" style="font-size:12.5px;">🛠️ Tarifas Ing. MTnet (S1:T3)</div>
+          </div>
+          <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;height:100%;">
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span style="color:#334155;">MT Service Cost (T2)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="rate-mt-serv" class="form-control" style="width:54px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="52" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">USD</span>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span style="color:#334155;">MT Service Cloud (T3)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" id="rate-mt-cloud" class="form-control" style="width:54px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="78" oninput="syncStateFromUI()" />
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">USD</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Acceso Rápido a Entregables Oficiales MTnet -->
+            <div style="background:#F0F6FF;border:1px solid #BFDBFE;border-radius:7px;padding:8px 10px;">
+              <div style="font-size:11px;font-weight:700;color:var(--mt-deep-blue);margin-bottom:5px;">🚀 Entregables Oficiales MTnet:</div>
+              <button class="btn btn-primary" onclick="exportSCSProposal('bundle')" style="width:100%;padding:6px;font-size:11px;font-weight:700;margin-bottom:5px;display:flex;align-items:center;justify-content:center;gap:5px;background:linear-gradient(135deg, #0057FE, #0284C7);">
+                <span>📦 Paquete Completo (ZIP)</span>
+              </button>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">
+                <button class="btn btn-outline" onclick="exportSCSProposal('excel')" style="padding:4px;font-size:10px;font-weight:700;color:#16A34A;border-color:#86EFAC;">📗 Excel</button>
+                <button class="btn btn-outline" onclick="exportSCSProposal('word')" style="padding:4px;font-size:10px;font-weight:700;color:#0057FE;border-color:#93C5FD;">📘 Word</button>
+                <button class="btn btn-outline" onclick="exportSCSProposal('pptx')" style="padding:4px;font-size:10px;font-weight:700;color:#E11D48;border-color:#FDA4AF;">📙 PPTX</button>
               </div>
             </div>
           </div>
+        </div>
 
-          <!-- 2. MÁRGENES GP POR PRODUCTO (J14:K21) -->
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-header">
-              <div class="card-title">⚙️ Márgenes GP por Producto (J14:K21)</div>
-            </div>
-            <div class="card-body">
-              <div class="gp-grid">
-                <label title="Costo de Materiales">Materials GP (K15)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-mat" class="form-control" value="20" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
+        <!-- CUADRO 4: PARÁMETROS TIPO DE CAMBIO DOF Y COBERTURA (M7:N12) -->
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div class="card-header blue-header" style="padding:6px 12px;">
+            <div class="card-title" style="font-size:12.5px;">💱 Tipo de Cambio DOF (M7:N12)</div>
+            <button class="btn btn-outline-light btn-xs" onclick="fetchLiveDof()" title="Actualizar DOF oficial en vivo de Banxico">
+              ↻ DOF Hoy
+            </button>
+          </div>
+          <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;height:100%;">
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span style="color:#334155;">T.Cambio DOF (N9)</span>
+                <input type="number" step="0.0001" id="ctrl-dof-rate" class="form-control" style="width:72px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="18.54" oninput="onCurrencyOrDofChange()" />
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span style="color:#334155;">Protección (Días)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="1" min="0" id="ctrl-prot-days" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="90" oninput="onProtectionDaysChange()" />
+                  <span style="font-size:10.5px;color:var(--mt-slate);">días</span>
                 </div>
-
-                <label title="Costo de horas de Ingeniería MTnet">MT Serv. GP (K16)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-serv" class="form-control" value="40" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
-                </div>
-
-                <label title="Instaladores especializados">Specialized Inst. GP (K17)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-spec" class="form-control" value="25" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
-                </div>
-
-                <label title="Instaladores de tubería">Conduit Inst. GP (K18)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-cond" class="form-control" value="25" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
-                </div>
-
-                <label title="Instaladores de cableado estructurado">SCS Inst. GP (K19)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-scs" class="form-control" value="50" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
-                </div>
-
-                <label title="Costo de viáticos MTnet">Travel Expenses GP (K20)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-trav" class="form-control" value="30" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
-                </div>
-
-                <label title="Margen para Gastos Adicionales">Gastos Adic. GP</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-add" class="form-control" value="20" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
-                </div>
-
-                <label style="color:var(--mt-danger);font-weight:700;">Desc. General (K21)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="gp-disc" class="form-control" value="0" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">%</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
+                <span style="color:#334155;">Proyectado a (N10)</span>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input type="number" step="0.25" min="0" id="ctrl-proj-months" class="form-control" style="width:52px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="3" oninput="onProjectedMonthsChange()" />
+                  <span style="font-size:10.5px;color:var(--mt-slate);">mes</span>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- 3. TARIFAS GENERAL COSTS (S1:T3) -->
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-header">
-              <div class="card-title">🛠️ General Costs · Tarifas Ing. (S1:T3)</div>
-            </div>
-            <div class="card-body">
-              <div class="gp-grid">
-                <label>MT Service Cost (T2)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="rate-mt-serv" class="form-control" value="52" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">USD</span>
-                </div>
-
-                <label>MT Service Cloud (T3)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" id="rate-mt-cloud" class="form-control" value="78" oninput="syncStateFromUI()" />
-                  <span class="gp-unit-lbl">USD</span>
-                </div>
+            <div style="background:#F8FAFC;border:1px solid var(--mt-border);border-radius:6px;padding:6px 8px;font-size:11.2px;display:flex;flex-direction:column;gap:3px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span>DLLS → MXN (N11) <small id="lbl-pct-dlls-mxn" style="color:var(--mt-slate);">(+3.38%)</small></span>
+                <strong id="lbl-tc-dlls-mxn" style="font-family:var(--font-heading);color:var(--mt-blue);">$19.1671</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span>MXN → DLLS (N12) <small id="lbl-pct-mxn-dlls" style="color:var(--mt-slate);">(+2.75%)</small></span>
+                <strong id="lbl-tc-mxn-dlls" style="font-family:var(--font-heading);color:var(--mt-success);">$18.0439</strong>
+              </div>
+              <div style="font-size:9.5px;color:var(--mt-slate);border-top:1px dashed #CBD5E1;padding-top:2px;margin-top:2px;" id="lbl-dof-source">
+                Actualizado: 18.5400 FIX · <span id="lbl-active-direction">Activa N12</span>
               </div>
             </div>
           </div>
+        </div>
 
-          <!-- 4. PARÁMETROS TIPO DE CAMBIO DOF Y COBERTURA (M7:N12) -->
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-header blue-header">
-              <div class="card-title">💱 Parámetros Tipo de Cambio DOF (M7:N12)</div>
-              <button class="btn btn-outline-light btn-xs" onclick="fetchLiveDof()" title="Actualizar DOF">
-                ↻ DOF Hoy
+      </div>
+
+      <!-- 3. TABLA 1: PARTIDAS DE LA COTIZACIÓN (ANCHO COMPLETO 100%) -->
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-header blue-header">
+          <div class="card-title">
+            🧮 Partidas de la Cotización (Con Sumatoria de Costos Adicionales como en P30:P32)
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <label style="font-size:11.5px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="chk-hide-zero" onchange="renderItemsTable()" />
+              Ocultar Cant = 0
+            </label>
+            <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;" onclick="toggleImporterPanel()">
+              📥 Agregar Cotizaciones de Proveedores (Syscom, Anixter, Luger...)
+            </button>
+            <button class="btn btn-outline-light btn-xs" onclick="addNewItem()">+ Agregar Partida</button>
+            <button class="btn btn-outline-light btn-xs" onclick="clearAllItems()">Limpiar</button>
+          </div>
+        </div>
+
+        <!-- PANEL DE SUBIDA DE COTIZACIONES DE MAYORISTAS -->
+        <div id="importer-panel" style="display:none;background:#F0F6FF;padding:12px 15px;border-bottom:2px solid #93C5FD;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <div>
+              <strong style="font-size:12.5px;color:var(--mt-deep-blue);">
+                🤖 Analizador de Cotizaciones de Distribuidores (Syscom, Anixter, Luger, Mayoristas en PDF, Excel o CSV)
+              </strong>
+              <div style="font-size:11px;color:var(--mt-slate);">
+                Sube cotizaciones para cruzar SKUs y sustituir automáticamente costos base en el BOM oficial.
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button class="btn btn-secondary btn-xs" onclick="toggleImporterPanel()">Cerrar ✕</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <input type="file" id="supplier-file-input" multiple class="form-control" style="max-width:440px;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
+            <button class="btn btn-primary btn-xs" style="padding:6px 12px;" onclick="importSupplierFile(false)">
+              🤖 Analizar Cotizaciones y Actualizar Precios en BOM
+            </button>
+          </div>
+          <div id="quotes-badge-list" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="mt-table">
+            <thead>
+              <tr>
+                <th id="th-col-idx" style="width:32px;text-align:center;">#</th>
+                <th id="th-col-vendor" style="width:65px;">Marca</th>
+                <th id="th-col-desc" style="width:200px;">Descripción / Especificaciones</th>
+                <th id="th-col-sku" style="width:80px;">Núm. Parte</th>
+                <th id="th-col-qty" style="width:42px;text-align:center;">Cant.</th>
+                <th id="th-col-unit" style="width:40px;text-align:center;">Unid.</th>
+                <th id="th-col-price" style="width:86px;text-align:right;">P. Unit. (USD)</th>
+                <th id="th-col-amount" style="width:94px;text-align:right;">Monto (USD)</th>
+                <th id="th-col-ctype" class="cost-col-hdr" style="width:92px;">Tipo Costo (J)</th>
+                <th id="th-col-cusd" class="cost-col-hdr" style="width:98px;text-align:right;">Costo USD + ∑</th>
+                <th id="th-col-cmxn" class="cost-col-hdr" style="width:98px;text-align:right;">Costo MXN + ∑</th>
+                <th id="th-col-tot-usd" class="cost-col-hdr" style="width:82px;text-align:right;">Costo Total USD</th>
+                <th id="th-col-tot-mxn" class="cost-col-hdr" style="width:86px;text-align:right;">Costo Total MN</th>
+                <th id="th-col-gp" class="cost-col-hdr" style="width:58px;text-align:right;">GP (K)</th>
+                <th class="cost-col-hdr" style="width:22px;"></th>
+              </tr>
+            </thead>
+            <tbody id="items-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="subtotal-bar">
+          <div>
+            <span id="lbl-subtotal-bar-title">Subtotal (USD)</span>
+            <span style="font-size:11.5px;font-weight:400;opacity:0.88;margin-left:8px;">(Precios antes de 16% de IVA)</span>
+          </div>
+          <div id="lbl-subtotal-bar-amount">$0.00</div>
+        </div>
+      </div>
+
+      <!-- 4. TABLA 2: CONSTRUCTOR DESPLEGABLE DE VIÁTICOS Y HORAS DE INGENIERÍA (ANCHO COMPLETO 100%) -->
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-header deep-blue-header">
+          <div class="card-title">
+            ✈️ Constructor Desplegable de Viáticos, Horas de Ingeniería y Gastos Adicionales (S1:T14 → Summary K2:K8)
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="font-size:11.5px;background:rgba(255,255,255,0.16);padding:3px 9px;border-radius:6px;display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
+              <input type="checkbox" id="chk-reflect-travel-top" onchange="toggleReflectTravelInTop()" />
+              Reflejar directo en Resumen Financiero (K2:K8)
+            </label>
+            <button class="btn btn-outline-light btn-xs" onclick="addTravelRow()">+ Agregar Renglón Desplegable</button>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--mt-surface-alt);padding:7px 11px;border-radius:8px;margin-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:5px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">👥 Personas que viajan (T8):</label>
+                <input type="number" min="0" step="1" id="trv-global-personas" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">📅 Días de comisión (T13):</label>
+                <input type="number" min="0" step="1" id="trv-global-dias" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">⏱️ Entrega (semanas):</label>
+                <input type="text" id="trv-delivery-weeks" class="form-control" style="width:115px;padding:3px 6px;font-weight:700;font-size:11.5px;text-align:center;" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+              </div>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($52 USD)</button>
+              <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($78 USD)</button>
+              <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('Gasto Adicional')">+ Gasto Adicional / Flete</button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="mt-table">
+              <thead>
+                <tr>
+                  <th style="width:134px;">Concepto (Desplegable)</th>
+                  <th style="width:148px;">Detalle / Notas del Gasto</th>
+                  <th style="width:100px;">Categoría (J2:J7)</th>
+                  <th style="width:82px;text-align:right;">Costo Unit.</th>
+                  <th style="width:50px;text-align:center;">Mon.</th>
+                  <th style="width:48px;text-align:center;">Pers/Cant</th>
+                  <th style="width:48px;text-align:center;">Días/Hrs</th>
+                  <th style="width:110px;">Multiplicador</th>
+                  <th style="width:84px;text-align:right;">Total (MXN)</th>
+                  <th style="width:86px;text-align:right;">Costo Prop.</th>
+                  <th style="width:88px;text-align:right;">Venta c/GP</th>
+                  <th style="width:24px;"></th>
+                </tr>
+              </thead>
+              <tbody id="travel-rows-tbody"></tbody>
+            </table>
+          </div>
+
+          <div style="margin-top:9px;padding:9px 12px;background:#F8FAFC;border:1px solid var(--mt-border);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.8px;">
+              <div>
+                <span style="color:var(--mt-slate);">Total Viáticos/Extras (T14):</span>
+                <strong id="lbl-total-viaticos" style="font-family:var(--font-heading);color:var(--mt-navy);margin-left:4px;">$0.00 MXN</strong>
+              </div>
+              <div>
+                <span style="color:var(--mt-slate);">Costo Convertido:</span>
+                <strong id="lbl-viaticos-prop-cost" style="font-family:var(--font-heading);color:var(--mt-corp-blue);margin-left:4px;">$0.00 USD</strong>
+              </div>
+              <div>
+                <span style="color:var(--mt-slate);">Venta c/GP:</span>
+                <strong id="lbl-viaticos-prop-sale" style="font-family:var(--font-heading);color:var(--mt-blue);margin-left:4px;">$0.00 USD</strong>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:11px;font-weight:700;color:var(--mt-navy);">Aplicar en Cotización:</span>
+              <select id="sel-target-item-for-extras" class="form-control" style="width:165px;padding:3px 6px;font-size:11.5px;"></select>
+              <button class="btn btn-secondary btn-xs" onclick="sumExtrasIntoSelectedItem()">
+                ➕ Sumar a esa Partida
+              </button>
+              <button class="btn btn-primary btn-xs" onclick="pushTravelRowsToMainItems()">
+                ⬆ Crear como Partida Nueva
               </button>
             </div>
-            <div class="card-body">
-              <div class="gp-grid">
-                <label>T.Cambio DOF (N9)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="0.0001" id="ctrl-dof-rate" class="form-control" style="width:92px;" value="18.54" oninput="onCurrencyOrDofChange()" />
-                </div>
-
-                <label>Protección (Días)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="1" min="0" id="ctrl-prot-days" class="form-control" value="90" oninput="onProtectionDaysChange()" />
-                  <span class="gp-unit-lbl">días</span>
-                </div>
-
-                <label>Proyectado a (N10)</label>
-                <div class="gp-input-wrap">
-                  <input type="number" step="0.25" min="0" id="ctrl-proj-months" class="form-control" value="3" oninput="onProjectedMonthsChange()" />
-                  <span class="gp-unit-lbl">mes</span>
-                </div>
-              </div>
-
-              <div class="kpi-list" style="margin-top:8px;border-top:1px solid var(--mt-border);padding-top:8px;">
-                <div class="kpi-row">
-                  <span>DLLS → MXN (N11) <small id="lbl-pct-dlls-mxn" style="color:var(--mt-slate);">(+3.38%)</small></span>
-                  <strong id="lbl-tc-dlls-mxn" style="font-family:var(--font-heading);color:var(--mt-blue);">$19.1671</strong>
-                </div>
-                <div class="kpi-row">
-                  <span>MXN → DLLS (N12) <small id="lbl-pct-mxn-dlls" style="color:var(--mt-slate);">(+2.75%)</small></span>
-                  <strong id="lbl-tc-mxn-dlls" style="font-family:var(--font-heading);color:var(--mt-success);">$18.0439</strong>
-                </div>
-                <div style="font-size:10.5px;color:var(--mt-slate);text-align:right;padding:2px 4px;" id="lbl-dof-source">
-                  Actualizado: 18.5400 FIX · <span id="lbl-active-direction">Activa N12</span>
-                </div>
-              </div>
-            </div>
           </div>
-
-          <!-- 5. GENERACIÓN OFICIAL 1-CLICK DE ENTREGABLES MTNET -->
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-header deep-blue-header">
-              <div class="card-title">🚀 Generar Entregables Oficiales MTnet</div>
-            </div>
-            <div class="card-body">
-              <div style="display:flex;flex-direction:column;gap:8px;">
-                <button class="btn btn-primary" onclick="exportSCSProposal('bundle')" style="padding:12px;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg, #0057FE, #0284C7);">
-                  <span>📦 Descargar Paquete Completo (ZIP)</span>
-                </button>
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
-                  <button class="btn btn-outline" onclick="exportSCSProposal('excel')" style="padding:6px;font-size:11px;font-weight:700;color:#16A34A;border-color:#86EFAC;">📗 Excel</button>
-                  <button class="btn btn-outline" onclick="exportSCSProposal('word')" style="padding:6px;font-size:11px;font-weight:700;color:#0057FE;border-color:#93C5FD;">📘 Word</button>
-                  <button class="btn btn-outline" onclick="exportSCSProposal('pptx')" style="padding:6px;font-size:11px;font-weight:700;color:#E11D48;border-color:#FDA4AF;">📙 PPTX</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
         </div>
-
       </div>
 
       <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
@@ -908,6 +916,6 @@
 
   </main>
 
-  <script src="/assets/cabling.js?v=20261118_v11"></script>
+  <script src="/assets/cabling.js?v=20261118_v12"></script>
 </body>
 </html>
