@@ -1006,118 +1006,314 @@
 
   </main>
 
-  <!-- MODAL DE AYUDA Y README OFICIAL MTNET -->
-  <div id="modal-readme" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.7);backdrop-filter:blur(4px);z-index:10000;align-items:center;justify-content:center;">
-    <div style="background:#FFFFFF;border-radius:12px;width:92%;max-width:880px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 24px 48px rgba(0,0,0,0.3);overflow:hidden;">
-      <div style="padding:16px 24px;background:var(--mt-deep-blue);color:#FFFFFF;display:flex;justify-content:space-between;align-items:center;">
+  <!-- MODAL DE AYUDA Y README OFICIAL MTNET (MANUAL INTEGRAL DE TODA LA APLICACIÓN) -->
+  <div id="modal-readme" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.75);backdrop-filter:blur(5px);z-index:10000;align-items:center;justify-content:center;">
+    <div style="background:#FFFFFF;border-radius:14px;width:94%;max-width:980px;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 28px 56px rgba(0,0,0,0.35);overflow:hidden;border:1px solid #CBD5E1;">
+      
+      <!-- ENCABEZADO MODAL -->
+      <div style="padding:16px 24px;background:var(--mt-deep-blue);color:#FFFFFF;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);">
         <div>
-          <div style="font-family:var(--font-heading);font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
-            📖 Manual de Operación y Reglas de Negocio — MTnet Proposal Studio
+          <div style="font-family:var(--font-heading);font-size:18px;font-weight:700;display:flex;align-items:center;gap:10px;">
+            <span style="font-size:22px;">📖</span> Manual Integral de Operación y Reglas de Negocio — MTnet Proposal Studio
           </div>
-          <div style="font-size:11.5px;color:#94A3B8;margin-top:2px;">
-            Guía de acciones de proyecto, nomenclatura oficial de folios y flujo de trabajo agéntico
+          <div style="font-size:12px;color:#94A3B8;margin-top:2px;">
+            Instructivo oficial de toda la aplicación: Cotizador Financiero, Viáticos, Anexos con IA, Renders 3D y Entregables
           </div>
         </div>
-        <button onclick="closeReadmeModal()" style="background:none;border:none;color:#FFFFFF;font-size:22px;cursor:pointer;line-height:1;">✕</button>
+        <button onclick="closeReadmeModal()" style="background:none;border:none;color:#FFFFFF;font-size:24px;cursor:pointer;line-height:1;padding:4px 8px;" title="Cerrar Manual">✕</button>
       </div>
 
-      <div style="padding:20px 24px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:18px;font-size:12.5px;color:#334155;line-height:1.55;">
+      <!-- BARRA DE NAVEGACIÓN RÁPIDA (QUICK JUMP PILLS) -->
+      <div style="padding:10px 24px;background:#F1F5F9;border-bottom:1px solid #E2E8F0;display:flex;gap:8px;overflow-x:auto;white-space:nowrap;font-size:11.5px;">
+        <a href="#readme-sec-1" style="text-decoration:none;background:#FFFFFF;color:var(--mt-deep-blue);padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">⚡ Barra & Folios</a>
+        <a href="#readme-sec-2" style="text-decoration:none;background:#FFFFFF;color:var(--mt-blue);padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">💰 Pestaña 1: Cotizador & Viáticos</a>
+        <a href="#readme-sec-3" style="text-decoration:none;background:#FFFFFF;color:#059669;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">📝 Pestaña 2: Anexos & Voz IA</a>
+        <a href="#readme-sec-4" style="text-decoration:none;background:#FFFFFF;color:#D97706;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">🖼️ Pestaña 3: Diagramas 3D</a>
+        <a href="#readme-sec-5" style="text-decoration:none;background:#FFFFFF;color:#7C3AED;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">📦 Pestaña 4: Exportación</a>
+        <a href="#readme-sec-6" style="text-decoration:none;background:#FFFFFF;color:#0284C7;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">🚀 Flujo Preventa</a>
+        <a href="#readme-sec-7" style="text-decoration:none;background:#FFFFFF;color:#475569;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;display:inline-flex;align-items:center;gap:4px;">🤖 Agentes IA</a>
+      </div>
 
-        <!-- SECCIÓN 1: ACCIONES DE PROYECTO -->
-        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:16px;">
-          <div style="font-family:var(--font-heading);font-weight:700;font-size:14px;color:var(--mt-deep-blue);margin-bottom:10px;display:flex;align-items:center;gap:6px;">
-            <span>⚡</span> 1. Acciones de Proyecto (Barra Superior)
+      <!-- CONTENIDO SCROLLEABLE DEL MANUAL -->
+      <div style="padding:22px 26px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:22px;font-size:12.5px;color:#334155;line-height:1.6;">
+
+        <!-- SECCIÓN 1: BARRA SUPERIOR Y FOLIOS -->
+        <div id="readme-sec-1" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>⚡</span> 1. Barra Superior, Acciones Globales y Control de Folios
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:12px;">
-            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:6px;padding:12px;">
-              <div style="font-weight:700;color:var(--mt-blue);margin-bottom:4px;">✨ Nuevo Proyecto / Limpiar Todo</div>
+          
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:12px;margin-bottom:14px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-blue);margin-bottom:4px;display:flex;align-items:center;gap:6px;">✨ Nuevo Proyecto / Limpiar Todo</div>
               <p style="margin:0;font-size:11.5px;color:#475569;">
                 Limpia partidas (0), viáticos (0), gastos adicionales y notas previas para iniciar una propuesta desde cero. <strong>Conserva intactos</strong> el Tipo de Cambio DOF ($18.54), meses proyectados (3) y márgenes GP oficiales.
               </p>
             </div>
-            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:6px;padding:12px;">
-              <div style="font-weight:700;color:#059669;margin-bottom:4px;">💾 Guardar Proyecto</div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#059669;margin-bottom:4px;display:flex;align-items:center;gap:6px;">💾 Guardar Proyecto</div>
               <p style="margin:0;font-size:11.5px;color:#475569;">
-                Almacena en la base de datos persistente la cotización completa: metadatos, partidas, viáticos, notas de anexos y el render del diagrama de arquitectura. Si ya existe, actualiza su versión.
+                Almacena en la base de datos persistente la cotización completa: metadatos, partidas, viáticos, notas de anexos, render del diagrama y resumen de venta/GP. Si ya existe, actualiza su versión sin duplicar.
               </p>
             </div>
-            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:6px;padding:12px;">
-              <div style="font-weight:700;color:#7C3AED;margin-bottom:4px;">📂 Abrir Proyecto Guardado</div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#7C3AED;margin-bottom:4px;display:flex;align-items:center;gap:6px;">📂 Abrir Proyecto Guardado</div>
               <p style="margin:0;font-size:11.5px;color:#475569;">
                 Abre el catálogo histórico con buscador en tiempo real. Muestra folio, cliente, monto de venta y fecha, permitiendo recuperar cualquier propuesta en 1 clic para continuar editándola.
               </p>
             </div>
           </div>
+
+          <!-- REGLA DE FOLIO -->
+          <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:14px;">
+            <div style="font-weight:700;color:#1E40AF;margin-bottom:6px;font-size:13px;">🏷️ Nomenclatura Oficial del Folio de Cotización:</div>
+            <p style="margin:0 0 10px;font-size:11.5px;color:#1E3A8A;">
+              El folio se calcula automáticamente combinando: <strong>[2 letras Cliente] + [1 letra Mes] + [2 dígitos Día] + [2 dígitos Año] - [1 letra Versión] + [2 dígitos Revisión]</strong>.
+            </p>
+            <div style="background:#FFFFFF;border:1px solid #93C5FD;border-radius:6px;padding:10px;text-align:center;font-family:var(--font-heading);font-size:17px;font-weight:700;color:#1E40AF;letter-spacing:1px;margin-bottom:10px;">
+              [CLI][MES][DÍA][AÑO] - [VER][REV] &nbsp; ➔ &nbsp; <span style="color:#059669;">GEK1826-A01</span>
+            </div>
+            <table style="width:100%;border-collapse:collapse;font-size:11px;background:#FFFFFF;border-radius:6px;overflow:hidden;border:1px solid #CBD5E1;">
+              <tr style="background:#DBEAFE;color:#1E40AF;font-weight:700;">
+                <th style="padding:6px 10px;text-align:left;">Segmento</th>
+                <th style="padding:6px 10px;text-align:center;">Ejemplo</th>
+                <th style="padding:6px 10px;text-align:left;">Regla y Significado</th>
+              </tr>
+              <tr style="border-bottom:1px solid #E2E8F0;">
+                <td style="padding:6px 10px;font-weight:700;">Cliente (2 letras)</td>
+                <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">GE / PJ / NI</td>
+                <td style="padding:6px 10px;">Derivadas del nombre comercial (ej. <em>Gobierno del Estado</em> ➔ <strong>GE</strong>; <em>Poder Judicial</em> ➔ <strong>PJ</strong>; <em>Nidec</em> ➔ <strong>NI</strong>).</td>
+              </tr>
+              <tr style="border-bottom:1px solid #E2E8F0;">
+                <td style="padding:6px 10px;font-weight:700;">Mes (1 letra)</td>
+                <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">A hasta L</td>
+                <td style="padding:6px 10px;">Código alfabético mensual: Ene=<strong>A</strong>, Feb=<strong>B</strong>, Mar=<strong>C</strong>, Abr=<strong>D</strong>, May=<strong>E</strong>, Jun=<strong>F</strong>, Jul=<strong>G</strong>, Ago=<strong>H</strong>, Sep=<strong>I</strong>, Oct=<strong>J</strong>, Nov=<strong>K</strong>, Dic=<strong>L</strong>.</td>
+              </tr>
+              <tr style="border-bottom:1px solid #E2E8F0;">
+                <td style="padding:6px 10px;font-weight:700;">Día y Año (4 números)</td>
+                <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">1826</td>
+                <td style="padding:6px 10px;">Día corriente a 2 dígitos (<strong>18</strong>) + Año corriente a 2 dígitos (<strong>26</strong> para 2026).</td>
+              </tr>
+              <tr>
+                <td style="padding:6px 10px;font-weight:700;">Versión y Revisión</td>
+                <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#059669;">-A01 / -A02 / -B01</td>
+                <td style="padding:6px 10px;">
+                  <strong>-A01:</strong> Propuesta inicial entregada.<br>
+                  <strong>Botón +Rev (Revisión Menor):</strong> Incrementa número (A01 ➔ <strong>A02</strong>, <strong>A03</strong>) para adiciones de partidas o ajustes menores.<br>
+                  <strong>Botón +Ver (Cambio Mayor):</strong> Incrementa letra (A01 ➔ <strong>B01</strong>, <strong>C01</strong>) para cambios sustanciales de arquitectura o marca.
+                </td>
+              </tr>
+            </table>
+          </div>
         </div>
 
-        <!-- SECCIÓN 2: NOMENCLATURA DEL FOLIO -->
-        <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:16px;">
-          <div style="font-family:var(--font-heading);font-weight:700;font-size:14px;color:#1D4ED8;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
-            <span>🏷️</span> 2. Regla Oficial de Cálculo de Folio de Cotización
+        <!-- SECCIÓN 2: PESTAÑA 1 - COTIZADOR Y VIÁTICOS -->
+        <div id="readme-sec-2" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-blue);margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>💰</span> 2. Pestaña 1: Cotizador y Motor Financiero Oficial (SCJ2926-A01)
           </div>
-          <p style="margin:0 0 10px;font-size:12px;color:#1E3A8A;">
-            El folio se genera automáticamente combinando el Cliente, Mes, Día, Año y Versión siguiendo la estructura: <strong>3 letras + 4 números + guión + 1 letra + 2 números</strong>.
-          </p>
-          <div style="background:#FFFFFF;border:1px solid #93C5FD;border-radius:6px;padding:12px;text-align:center;font-family:var(--font-heading);font-size:18px;font-weight:700;color:#1E40AF;letter-spacing:1px;margin-bottom:10px;">
-            [CLI][MES][DÍA][AÑO] - [VER][REV] &nbsp; ➔ &nbsp; <span style="color:#059669;">GEK1826-A01</span>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:12px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">⏱️ Tiempo de Entrega en Semanas:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Campo clave sincronizado en la cabecera y en el cotizador de viáticos. Define el plazo de suministro (ej. <em>6-8 semanas</em>, <em>10 semanas</em>) y se estampa automáticamente en la tabla de metadatos de Word, en las condiciones comerciales y en la presentación ejecutiva.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">💵 Moneda, DOF y Cobertura Cambiaria:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Permite cotizar en <strong>USD</strong> o <strong>MXN</strong> con Tipo de Cambio oficial del DOF ($18.54). Aplica fórmula corporativa de cobertura: <code>DOF * (1 + 0.015 * Meses)</code>. Las partidas ingresadas en dólares se convierten a pesos y viceversa en tiempo real.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">📥 Analizador IA de Cotizaciones de Proveedores:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Importa cotizaciones en <strong>PDF, Excel, CSV o Word</strong> de Dell, HPE, Cisco o mayoristas. Detecta moneda origen, agrupa descripciones de componentes (CPUs, RAM, GPUs, discos) y sintetiza partidas con sus SKUs correctos sin duplicar ruido.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">✈️ Constructor Desplegable de Viáticos y Horas:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Calcula viáticos (personas x días), horas de <strong>Ingeniería MT ($52 USD/h)</strong> e <strong>Ingeniería Cloud ($78 USD/h)</strong>, vuelos, hospedaje y fletes. Permite aplicarlos directo en el Resumen Financiero (K2:K8) o agregarlos como partida nueva.
+              </p>
+            </div>
           </div>
-          <table style="width:100%;border-collapse:collapse;font-size:11.5px;background:#FFFFFF;border-radius:6px;overflow:hidden;border:1px solid #CBD5E1;">
-            <tr style="background:#DBEAFE;color:#1E40AF;font-weight:700;">
-              <th style="padding:6px 10px;text-align:left;">Segmento</th>
-              <th style="padding:6px 10px;text-align:center;">Ejemplo</th>
-              <th style="padding:6px 10px;text-align:left;">Regla de Cálculo</th>
-            </tr>
-            <tr style="border-bottom:1px solid #E2E8F0;">
-              <td style="padding:6px 10px;font-weight:700;">Primeras 2 letras (Cliente)</td>
-              <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">GE</td>
-              <td style="padding:6px 10px;">Derivadas del nombre (ej. <em>Gobierno del Estado</em> ➔ <strong>GE</strong>; <em>Poder Judicial</em> ➔ <strong>PJ</strong>; <em>Nidec</em> ➔ <strong>NI</strong>).</td>
-            </tr>
-            <tr style="border-bottom:1px solid #E2E8F0;">
-              <td style="padding:6px 10px;font-weight:700;">Tercera letra (Mes)</td>
-              <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">K</td>
-              <td style="padding:6px 10px;">Código alfabético de mes: Ene=<strong>A</strong>, Feb=<strong>B</strong>, Mar=<strong>C</strong>, Abr=<strong>D</strong>, May=<strong>E</strong>, Jun=<strong>F</strong>, Jul=<strong>G</strong>, Ago=<strong>H</strong>, Sep=<strong>I</strong>, Oct=<strong>J</strong>, Nov=<strong>K</strong>, Dic=<strong>L</strong>.</td>
-            </tr>
-            <tr style="border-bottom:1px solid #E2E8F0;">
-              <td style="padding:6px 10px;font-weight:700;">4 números (Día + Año)</td>
-              <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">1826</td>
-              <td style="padding:6px 10px;">Día corriente a 2 dígitos (<strong>18</strong>) + Año corriente a 2 dígitos (<strong>26</strong> para 2026).</td>
-            </tr>
-            <tr style="border-bottom:1px solid #E2E8F0;">
-              <td style="padding:6px 10px;font-weight:700;">Guión obligatorio</td>
-              <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#0057FE;">-</td>
-              <td style="padding:6px 10px;">Separador estándar para delimitar versión y revisión.</td>
-            </tr>
-            <tr>
-              <td style="padding:6px 10px;font-weight:700;">Versión y Revisión</td>
-              <td style="padding:6px 10px;text-align:center;font-family:monospace;font-weight:700;color:#059669;">A01 / A02 / B01</td>
-              <td style="padding:6px 10px;">
-                <strong>A01:</strong> Primera versión entregada.<br>
-                <strong>+Rev (Revisión Menor):</strong> Ajuste de cantidades o adiciones menores ➔ <strong>A02</strong>, <strong>A03</strong>.<br>
-                <strong>+Ver (Cambio Mayor):</strong> Modificación de arquitectura, marcas o alcance sustancial ➔ <strong>B01</strong>, <strong>C01</strong>.
-              </td>
-            </tr>
-          </table>
+
+          <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:12px;">
+            <div style="font-weight:700;color:#166534;margin-bottom:4px;font-size:12px;">📈 Reglas de Margen Gross Profit (GP Oficial MTnet):</div>
+            <p style="margin:0;font-size:11.5px;color:#14532D;">
+              Fórmula de Venta: <code>Venta = Costo / (1 - Margen GP)</code>. Cada categoría tiene su margen asignado por política corporativa:
+              <strong>Material/Hardware: 20%</strong> · <strong>MT Service: 40%</strong> · <strong>Inst. Especializada: 25%</strong> · <strong>Inst. SCS (Cableado): 50%</strong> · <strong>Viáticos: 30%</strong> · <strong>Gastos Adicionales: 20%</strong>. El cuadro verde de GP Global se calcula como <code>(Venta Total - Costo Total) / Venta Total</code>.
+            </p>
+          </div>
         </div>
 
-        <!-- SECCIÓN 3: FLUJO AGÉNTICO Y ENTREGABLES -->
-        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:16px;">
-          <div style="font-family:var(--font-heading);font-weight:700;font-size:14px;color:var(--mt-deep-blue);margin-bottom:8px;display:flex;align-items:center;gap:6px;">
-            <span>🤖</span> 3. Agentes Especializados de Inteligencia Artificial
+        <!-- SECCIÓN 3: PESTAÑA 2 - ANEXOS Y VOZ -->
+        <div id="readme-sec-3" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:#059669;margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>📝</span> 3. Pestaña 2: Anexos Técnicos, Asistente de Voz y Deducción Agéntica
           </div>
-          <ul style="margin:0;padding-left:20px;font-size:12px;color:#475569;">
-            <li><strong>Agente de Cotizaciones:</strong> Importa y procesa listas de precios en PDF, Excel o CSV separando SKUs, descripciones y detectando la moneda (USD/MXN).</li>
-            <li><strong>Subagente de Topología:</strong> Investiga puertos de hardware reales en internet y deduce enlaces redundantes LACP, clústeres, direct-attach o SAN.</li>
-            <li><strong>Subagente de Arte (Nano Banana Pro):</strong> Renderiza el diagrama de arquitectura fotorrealista 16:9 con biseles auténticos y leyenda de conexiones.</li>
-            <li><strong>Subagente Auditor (Vision):</strong> Valida que los cables y equipos dibujados correspondan a la cotización.</li>
-            <li><strong>Subagente Documental:</strong> Genera las notas de Excel (.xlsm), la justificación ejecutiva en Word (.docx) y las diapositivas de PPTX (.pptx).</li>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:12px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#059669;margin-bottom:4px;">🎙️ Dictado a Viva Voz y Chat Preventa:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Permite hablar directamente al micrófono para explicar requerimientos del cliente, acuerdos de entrega o justificación técnica. La IA procesa la voz y redacta textos ejecutivos sin muletillas habladas.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#059669;margin-bottom:4px;">🧠 Deductor Omnicanal de Anexos:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                La IA analiza de forma conjunta: <strong>1)</strong> el dictado por voz, <strong>2)</strong> los cuadros de texto que ya hayas llenado, <strong>3)</strong> el anexo técnico en PDF/Word subido y <strong>4)</strong> las partidas cotizadas, generando automáticamente los textos de Excel, Word y PPTX.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#059669;margin-bottom:4px;">⚖️ Regla de Oro del Tono Institucional MTnet:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Transforma cualquier redacción de pliego licitatorio (<em>"El licitante deberá..."</em>, <em>"El proveedor debe de..."</em>, <em>"Se deberá contar con..."</em>) al tono afirmativo y formal de propuesta de MTnet (<em>"Esta propuesta incluye..."</em>, <em>"MTnet suministra y garantiza..."</em>, <em>"Nuestra solución contempla..."</em>).
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#059669;margin-bottom:4px;">📄 Reconstrucción de Párrafos Fluidos:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Aplica <em>paragraph unwrapping</em> inteligente para soldar oraciones fragmentadas por OCR/PDF. Elimina saltos de línea artificiales a mitad de frase para que en Word el texto se justifique al 100% de margen a margen sin entrecortarse.
+              </p>
+            </div>
+          </div>
+
+          <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:10px;font-size:11.5px;color:#14532D;">
+            <strong>Módulos Redactados:</strong> <strong>Notas de Excel</strong> (Tiempo de entrega, supuestos y 3 hitos de pago: 40% anticipo, 40% contra entrega, 20% finiquito) · <strong>Detalle para Word</strong> (Antecedentes, Alcance técnico y Justificación en callout box) · <strong>Presentación PPTX</strong> (Situación actual, solución propuesta y pilares de arquitectura).
+          </div>
+        </div>
+
+        <!-- SECCIÓN 4: PESTAÑA 3 - DIAGRAMAS 3D -->
+        <div id="readme-sec-4" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:#D97706;margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>🖼️</span> 4. Pestaña 3: Diagramas de Arquitectura y Renders Hiperrealistas 3D
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;margin-bottom:12px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#D97706;margin-bottom:4px;">📊 Conceptual Ejecutivo:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Diagrama de cajas limpias y bloques funcionales de alto nivel orientado a Directores Generales y tomadores de decisión C-Level.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#D97706;margin-bottom:4px;">🖼️ Hiperrealista Fotorrealista:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Render fotorrealista 16:9 con modelos reales de hardware oficial: servidores Dell PowerEdge con biseles cromados en panal de abeja (3D Honeycomb Bezel), arreglos PowerStore All-Flash, switches ToR 100GbE y leyenda de cableado.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:#D97706;margin-bottom:4px;">📐 Técnico de Ingeniería:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Blueprint esquemático con puertos de red (SFP28, QSFP28), interfaces iDRAC, buses PCIe, enlaces LACP agregados y topología detallada.
+              </p>
+            </div>
+          </div>
+
+          <div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;padding:12px;">
+            <div style="font-weight:700;color:#92400E;margin-bottom:4px;font-size:12px;">⚠️ Regla Crítica Opt-In (Generación Bajo Demanda):</div>
+            <p style="margin:0;font-size:11.5px;color:#78350F;">
+              El diagrama <strong>SÓLO</strong> se genera y se incluye en las propuestas de Word y PowerPoint si el usuario presiona expresamente <strong>"Generar Render / Diagrama"</strong> o sube una imagen manual. Si no se presiona (por ejemplo, en cotizaciones de computadoras, consumibles o pólizas), los documentos se descargan completamente limpios sin imágenes ficticias ni diapositivas vacías de arquitectura.
+            </p>
+          </div>
+        </div>
+
+        <!-- SECCIÓN 5: PESTAÑA 4 - EXPORTACIÓN DE ENTREGABLES -->
+        <div id="readme-sec-5" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:#7C3AED;margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>📦</span> 5. Pestaña 4: Generación y Descarga de Entregables Corporativos
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:12px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:14px;">
+              <div style="font-weight:700;color:#16A34A;margin-bottom:6px;display:flex;align-items:center;gap:6px;font-size:13px;">
+                <span>📗</span> 1. Plantilla Oficial Excel (.xlsm)
+              </div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Basada en la plantilla oficial <strong>SCJ2926-A01.xlsm</strong>. Mantiene <strong>fórmulas 100% vivas</strong> en las celdas (SUMA, tipo de cambio DOF con cobertura por meses, márgenes GP y sumatorias de costos K2:K8). Archivo macro-habilitado con formato de moneda estándar <code>$#,##0.00</code>.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:14px;">
+              <div style="font-weight:700;color:#0057FE;margin-bottom:6px;display:flex;align-items:center;gap:6px;font-size:13px;">
+                <span>📘</span> 2. Propuesta Membretada Word (.docx)
+              </div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Hoja membretada oficial con fuentes Space Grotesk e Inter Tight Light. Incluye tabla de metadatos con el <strong>Tiempo de Entrega en Semanas</strong>, callout box ejecutivo sombreado (#F0F6FF) de justificación tecnológica, alcance técnico con párrafos justificados de margen a margen, render central (si fue generado) y desglose económico.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:14px;">
+              <div style="font-weight:700;color:#E11D48;margin-bottom:6px;display:flex;align-items:center;gap:6px;font-size:13px;">
+                <span>📙</span> 3. Presentación PowerPoint (.pptx)
+              </div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Formato panorámico 16:9 con paleta institucional Navy (#0A1128) y Azul MTnet (#0057FE). Estructura completa: Portada, Diagnóstico de Situación Actual, Solución Propuesta con Pilares de Arquitectura, Entregables con Tiempo de Entrega en Semanas, Diagrama de Topología (si fue generado) y Resumen Financiero.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECCIÓN 6: FLUJO PREVENTA PASO A PASO -->
+        <div id="readme-sec-6" style="background:#F0F9FF;border:1px solid #BAE6FD;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:#0284C7;margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>🚀</span> 6. Flujo Preventa Recomendado Paso a Paso
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:#0369A1;">
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">1</span>
+              <span><strong>Iniciar Propuesta:</strong> Presiona <em>"✨ Nuevo Proyecto"</em> si deseas iniciar desde cero o revisa el Folio calculado automáticamente (ej. <code>GEK1826-A01</code>).</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">2</span>
+              <span><strong>Configurar Metadatos:</strong> Ingresa Cliente, Proyecto, Alcance y el <strong>Tiempo de Entrega en Semanas</strong>.</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">3</span>
+              <span><strong>Cargar Cotización de Proveedor:</strong> Sube el PDF/Excel del fabricante en el <em>Analizador IA</em> para extraer automáticamente partidas y SKUs.</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">4</span>
+              <span><strong>Ajustar Viáticos y Verificar GP:</strong> Despliega el constructor de viáticos, asigna personas/días, horas de ingeniería y revisa el GP Global en tiempo real.</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">5</span>
+              <span><strong>Redactar Anexos Técnicos:</strong> Dicta por voz o pega el anexo. La IA deducirá notas, antecedentes y justificación en tono formal afirmativo MTnet.</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">6</span>
+              <span><strong>Generar Render 3D (Opcional):</strong> Si el proyecto requiere diagrama, presiona <em>"Generar Render / Diagrama"</em> en el modo deseado.</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">7</span>
+              <span><strong>Guardar y Descargar:</strong> Guarda en base de datos con <em>"💾 Guardar Proyecto"</em> y descarga tus tres entregables listos para el cliente.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECCIÓN 7: AGENTES DE INTELIGENCIA ARTIFICIAL -->
+        <div id="readme-sec-7" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+            <span>🤖</span> 7. Agentes Especializados de Inteligencia Artificial
+          </div>
+          <ul style="margin:0;padding-left:20px;font-size:11.5px;color:#475569;display:flex;flex-direction:column;gap:6px;">
+            <li><strong>Agente de Cotizaciones:</strong> Importa y procesa listas de precios complejas en PDF, Excel o CSV separando SKUs y descripciones, y detectando la moneda (USD/MXN).</li>
+            <li><strong>Subagente de Topología e Interconexiones:</strong> Investiga puertos de hardware reales en internet y deduce enlaces redundantes LACP, clústeres, direct-attach o SAN.</li>
+            <li><strong>Subagente de Renderizado y Arte:</strong> Construye el diagrama de arquitectura fotorrealista 16:9 con biseles auténticos de hardware y leyenda de conexiones.</li>
+            <li><strong>Subagente Auditor (Vision):</strong> Valida visualmente que los cables y equipos dibujados correspondan con exactitud a la cotización comercial.</li>
+            <li><strong>Subagente Documental:</strong> Genera las notas de Excel (.xlsm), la justificación ejecutiva en Word (.docx) y las diapositivas de PPTX (.pptx) con tono preventa MTnet.</li>
           </ul>
         </div>
 
       </div>
 
+      <!-- PIE DEL MODAL -->
       <div style="padding:14px 24px;border-top:1px solid #E2E8F0;background:#F8FAFC;display:flex;justify-content:space-between;align-items:center;">
-        <span style="font-size:11.5px;color:#64748B;">MTnet Services ≈ Todos los derechos reservados · Uso Interno y Preventa</span>
-        <button class="btn btn-primary btn-xs" onclick="closeReadmeModal()" style="padding:6px 16px;">Entendido</button>
+        <span style="font-size:11.5px;color:#64748B;">MTnet Services ≈ Todos los derechos reservados · Plataforma Oficial de Preventa e Ingeniería</span>
+        <button class="btn btn-primary btn-xs" onclick="closeReadmeModal()" style="padding:6px 20px;font-weight:700;">Entendido y Cerrar</button>
       </div>
     </div>
   </div>
@@ -1145,6 +1341,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261118_v7" onerror="this.src='app.js?v=20261118_v7'"></script>
+  <script src="/assets/app.js?v=20261118_v8" onerror="this.src='app.js?v=20261118_v8'"></script>
 </body>
 </html>

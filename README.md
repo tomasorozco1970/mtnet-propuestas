@@ -1,13 +1,13 @@
-# MTnet Proposal Studio — Manual de Operación y Guía Oficial
+# MTnet Proposal Studio — Manual de Operación Integral y Reglas de Negocio
 
-**MTnet Proposal Studio** es el motor agéntico oficial de cotización, ingeniería preventa y generación documental de MTnet. Permite estructurar propuestas técnicas y comerciales completas generando simultáneamente tres entregables empresariales en un solo clic:
-1. **Plantilla de Cotización Excel (.xlsm)** con fórmulas vivas, matrices cambiarias y desglose de Gross Profit (GP).
-2. **Propuesta Formal en Hoja Membretada Word (.docx)** con justificación ejecutiva, alcance técnico y diagrama de arquitectura.
-3. **Presentación Ejecutiva PowerPoint (.pptx)** con diapositivas de resumen, pilares de solución e inversión consolidada.
+**MTnet Proposal Studio** es la plataforma corporativa oficial de cotización, ingeniería preventa y generación documental de MTnet. Permite estructurar propuestas técnicas y comerciales de alta fidelidad, generando simultáneamente tres entregables empresariales listos para entrega al cliente en un solo clic:
+1. **Plantilla de Cotización Excel (.xlsm)** con fórmulas vivas, matrices cambiarias y desglose de Gross Profit (GP) conforme al estándar `SCJ2926-A01`.
+2. **Propuesta Formal en Hoja Membretada Word (.docx)** con justificación ejecutiva, alcance técnico, párrafos fluidos y diagrama de arquitectura.
+3. **Presentación Ejecutiva PowerPoint (.pptx)** en formato 16:9 con diagnóstico de situación actual, pilares de solución e inversión consolidada.
 
 ---
 
-## 1. Operación de Proyectos (Barra Superior)
+## 1. Operación de Proyectos y Barra Superior
 
 ### ✨ Nuevo Proyecto / Limpiar Todo
 * **Propósito:** Iniciar una propuesta desde cero con un lienzo 100% limpio.
@@ -24,19 +24,20 @@
   * Matriz oficial de márgenes Gross Profit (GP): Material (**20%**), MT Service (**40%**), Inst. Specialized (**25%**), Inst. Conduit (**25%**), Inst. SCS (**50%**), Travel (**30%**), Additional Expenses (**20%**).
 
 ### 💾 Guardar Proyecto
-* **Propósito:** Persistir en base de datos el estado completo de la propuesta actual.
+* **Propósito:** Persistir en base de datos (Cloud Run o local) el estado completo de la propuesta actual.
 * **Lo que guarda:**
-  * Metadatos: Cliente, Proyecto, Folio, Alcance, Moneda, Plazo de crédito y Validez.
+  * Metadatos: Cliente, Proyecto, Folio, Alcance, Moneda, Plazo de crédito, Validez y Tiempo de Entrega en Semanas.
   * Tabla completa de partidas con descripciones, marcas, números de parte y costos unitarios.
   * Desglose de viáticos, multiplicadores y gastos adicionales directos.
   * Notas redactadas de Excel, Word y PowerPoint.
-  * Render del diagrama de arquitectura hiperrealista generado por la IA.
+  * Render del diagrama de arquitectura hiperrealista (si fue generado).
+  * Resumen financiero de costos, venta y porcentaje de utilidad bruta global.
 * **Actualizaciones:** Si el proyecto ya fue guardado previamente, el botón actualiza el registro existente sin duplicarlo.
 
 ### 📂 Abrir Proyecto Guardado
 * **Propósito:** Consultar, explorar y recuperar cualquier propuesta guardada con anterioridad.
 * **Funcionalidades del panel:**
-  * **Buscador interactivo en tiempo real:** Filtra por cliente, folio, título de proyecto o autor.
+  * **Buscador interactivo en tiempo real:** Filtra instantáneamente por cliente, folio, título de proyecto o fecha.
   * **Fichas informativas:** Muestra fecha de modificación, subtotal de venta, margen GP global, número de partidas activas y un distintivo `🖼️ Con Diagrama` si ya cuenta con render.
   * **Botón Cargar:** Reconstruye instantáneamente todo el entorno de trabajo (partidas, viáticos, notas, fórmulas y diagrama).
   * **Botón Eliminar (🗑️):** Permite depurar cotizaciones de prueba u obsoletas con confirmación de seguridad.
@@ -81,32 +82,152 @@ $$\text{[2 letras Cliente]} + \text{[1 letra Mes]} + \text{[2 dígitos Día]} + 
 
 ---
 
-## 3. Arquitectura Agéntica de Inteligencia Artificial
+## 3. Pestaña 1 — Cotizador y Motor Financiero Oficial (SCJ2926-A01)
 
-La aplicación divide el trabajo cognitivo entre agentes especializados coordinados:
+### Metadatos Comerciales y Operativos
+* **Cliente, Proyecto y Alcance:** Datos institucionales de la cuenta.
+* **⏱️ Tiempo de Entrega (Semanas):** Define el plazo estimado de entrega de equipos y despliegue (ej. `6 a 8 semanas`, `10 semanas`). Este campo se sincroniza automáticamente con la propuesta de Word (Tabla de Metadatos y sección Entregables) y con la presentación ejecutiva.
+* **Validez y Plazo de Crédito:** Días de validez de la oferta (default `10 días`) y condiciones de crédito (default `30 días`).
 
-1. **🤖 Agente de Cotizaciones:**
-   * Analiza archivos de proveedores en PDF, Excel (.xlsx, .xlsm), CSV o texto plano.
-   * Detecta la moneda de origen (USD / MXN), separa números de parte de descripciones y filtra ruido de correos.
-2. **🔬 Subagente de Topología e Interconexiones:**
-   * Conectado a Gemini con investigación web activa.
-   * Investiga las especificaciones reales de los equipos cotizados (puertos SFP+, QSFP, bahías, factor de forma 1U/2U/4U).
-   * Deduce la conectividad física de ingeniería: clústeres de cómputo, direct-attach, enlaces ToR LACP, fabrics de GPUs o redes SAN.
-3. **🎨 Subagente de Arte (Nano Banana Pro):**
-   * Construye el render fotorrealista 16:9 con bandas horizontales en tonos pastel (*Red, Cómputo, Almacenamiento*), biseles auténticos de hardware y recuadro superior derecho de **Leyenda de Conexiones**.
-4. **🔍 Subagente Auditor (Gemini Vision):**
-   * Examina la imagen renderizada contra las partidas del proyecto para verificar que los componentes y el número de cables coincidan antes de dar el visto bueno.
-5. **📄 Subagente Documental:**
-   * Redacta con tono ejecutivo formal los antecedentes, la justificación tecnológica, el alcance técnico y las notas comerciales para cada formato de entrega.
+### Moneda Base y Cobertura Cambiaria
+* **Moneda de Cotización:** Permite cotizar en **USD** (Dólares Americanos) o **MXN** (Moneda Nacional).
+* **Tipo de Cambio DOF Oficial:** Tipo de cambio oficial publicado por el Diario Oficial de la Federación (default `$18.54 MXN`).
+* **Cobertura Cambiaria:** Protección financiera por volatilidad calculada mediante la fórmula corporativa:
+  $$\text{T.C. con Cobertura} = \text{DOF} \times (1 + 0.015 \times \text{Meses Proyectados})$$
+* **Conversión Automática Bidireccional:** Si una partida se ingresa en USD y la cotización es en MXN, el sistema la convierte con la cobertura proyectada; igualmente convierte de MXN a USD si la cotización es en dólares.
+
+### Carga y Análisis de Partidas
+* **Captura Manual:** Permite agregar renglones uno a uno especificando Marca, Descripción, Número de Parte, Cantidad, Unidad, Tipo de Costo y Costo Base.
+* **Analizador Inteligente de Archivos de Proveedor:**
+  * Soporta archivos en formato **PDF**, **Excel (.xlsx, .xlsm)**, **CSV**, **Word (.docx)** o texto pegado.
+  * Especializado en cotizaciones oficiales de **Dell Technologies** (ej. presupuestos `3000208240853.1`), **HPE**, **Cisco**, **Lenovo** y mayoristas (Ingram, CompuSoluciones, Tech Data).
+  * Agrupa automáticamente componentes técnicos complejos (procesadores, memoria RAM, discos NVMe, controladoras, fuentes redundantes) y sintetiza el equipamiento en partidas limpias y profesionales con sus SKUs correctos.
+
+### Constructor Desplegable de Viáticos y Horas de Ingeniería (S1:T14)
+* **Parámetros de Comisión:** Permite configurar personas que viajan, días de estancia en sitio y tarifas por hora de ingeniería:
+  * **Ingeniería MT en Sitio:** Tarifa base `$52.00 USD/hora`.
+  * **Ingeniería Cloud / Especializada:** Tarifa base `$78.00 USD/hora`.
+* **Conceptos Desglosados:** Hospedaje, vuelos, casetas, alimentos, fletes foráneos y fianzas con categoría de costo asignada.
+* **Aplicación:** Botones para reflejar los costos calculados directamente en el **Resumen Financiero (`K2:K8`)** o sumarlos como una **Partida Nueva** en la cotización.
+
+### Resumen Financiero y Reglas de Gross Profit (GP)
+* **Márgenes Oficiales por Categoría:**
+  * Material / Hardware: **20%**
+  * MT Service (Servicios MTnet): **40%**
+  * Instalación Especializada: **25%**
+  * Instalación Conduit: **25%**
+  * Instalación SCS (Cableado Estructurado): **50%**
+  * Gastos de Viaje (Travel): **30%**
+  * Gastos Adicionales / Fletes: **20%**
+* **Cálculo de Utilidad y Venta:**
+  $$\text{Precio de Venta} = \frac{\text{Costo Total}}{1 - \text{Margen GP}}$$
+  $$\text{GP Global} = \frac{\text{Precio de Venta Total} - \text{Costo Total}}{\text{Precio de Venta Total}}$$
+* **Indicador en Tiempo Real:** El cuadro de GP Global en la esquina superior derecha y en el resumen financiero se actualiza instantáneamente con cada cambio.
 
 ---
 
-## 4. Despliegue en la Nube y Variables de Entorno
+## 4. Pestaña 2 — Anexos Técnicos, Asistente de Voz y Deducción Inteligente
 
-La solución está empaquetada en un contenedor Docker optimizado para **Google Cloud Run**:
-* **URL de Producción:** `https://mtnet-propuestas-rlmcotnh7q-uc.a.run.app`
-* **Variables requeridas en `.env`:**
-  * `GEMINI_API_KEY`: Clave de Google AI Studio con facturación activa.
-  * `GEMINI_TEXT_MODEL`: `gemini-3.8-flash` (deducción y búsqueda web).
-  * `GEMINI_IMAGE_MODEL`: `nano-banana-pro-preview,gemini-nano-banana-2.1,gemini-3-pro-image-preview`.
-  * `GEMINI_VERIFY`: `1` (auditoría visual automática).
+### Asistente de Voz y Chat Preventa
+* **Dictado a Viva Voz:** Presiona el botón del micrófono para dictar en lenguaje natural el alcance acordado con el cliente, requerimientos especiales y observaciones preventa.
+* **Agente Deductor Omnicanal:** Sintetiza conjuntamente todas las fuentes de información:
+  1. Tu dictado de voz o instrucciones en el chat.
+  2. Los cuadros de texto ya llenados en el formulario.
+  3. El anexo técnico o pliego de licitación subido.
+  4. La lista de partidas cotizadas del proveedor.
+
+### Regla de Oro del Tono Institucional MTnet
+* **Transformación de Lenguaje de Licitación:** Cuando se sube un pliego de licitación pública o RFP, el texto original suele estar redactado en tono imperativo hacia terceros (*"El licitante deberá..."*, *"El proveedor debe de..."*, *"Se deberá contar con..."*).
+* **Voz de la Propuesta:** El motor transforma automáticamente estos requerimientos a un tono afirmativo, formal y en primera persona institucional de MTnet (*"Esta propuesta incluye..."*, *"MTnet suministra y garantiza..."*, *"Nuestra solución cuenta con..."*, *"Se realiza la puesta en marcha..."*).
+
+### Importador de Anexos y Reconstrucción de Párrafos (*Paragraph Unwrapping*)
+* **Eliminación de Cortes Falsos de Línea:** Las extracciones de texto desde archivos PDF o herramientas OCR suelen cortar las oraciones cada 60-80 caracteres con saltos de línea duros (`\n`), generando párrafos fragmentados ("efecto chorizo").
+* **Reconstrucción Fluida:** El sistema une las líneas en oraciones y párrafos continuos, conservando intactos encabezados, subsecciones y viñetas, permitiendo que en Word el texto se justifique al 100% de margen a margen.
+
+### Redacción para los Tres Entregables:
+* **Notas de Excel:** Tiempo de entrega, supuestos técnicos y 3 hitos de facturación (40% anticipo, 40% contra entrega de material, 20% finiquito a satisfacción).
+* **Detalle para Word:** Título de sección, subtítulo ejecutivo, Antecedentes, Alcance técnico llave en mano y Justificación tecnológica con retorno operativo.
+* **Diapositivas PowerPoint:** Portada ejecutiva, retos de la Situación Actual y Solución Propuesta con pilares tecnológicos.
+
+---
+
+## 5. Pestaña 3 — Diagramas de Arquitectura y Renders Hiperrealistas 3D
+
+### Modos de Visualización
+1. **📊 Conceptual Ejecutivo:** Diagrama de bloques limpios y cajas de alto nivel orientado a Directores Generales, Finanzas y C-Level.
+2. **🖼️ Hiperrealista Fotorrealista:** Renders 3D fotorrealistas con modelos de hardware real de fábrica: chasis Dell PowerEdge con biseles cromados en panal de abeja (3D Honeycomb Bezel), arreglos de almacenamiento PowerStore All-Flash, switches de red Core 100GbE y leyenda de conexiones.
+3. **📐 Técnico de Ingeniería:** Blueprint esquemático con puertos (SFP28, QSFP28), enlaces LACP, buses PCIe, interfaces de administración iDRAC y cableado detallado de interconexión.
+
+### Regla Opt-In (Generación Bajo Demanda)
+* **Comportamiento Estricto:** El diagrama de arquitectura **SÓLO** se genera e inserta en las propuestas de Word y PowerPoint si el usuario presiona expresamente el botón **"Generar Render / Diagrama"** o sube una imagen manual.
+* **Exportaciones Limpias:** Si el usuario no genera el diagrama (por ejemplo, en cotizaciones simples de laptops, computadoras de escritorio o consumibles), los documentos de Word y PowerPoint se descargan limpios, sin imágenes ficticias ni diapositivas vacías de arquitectura.
+
+### Motor Dual y Fallback Garantizado
+* **Modo Online con IA:** Consulta Gemini e investiga especificaciones de puertos y topologías en internet.
+* **Fallback Dinámico MTnet:** Si la API externa no está disponible, no tiene cuota o presenta restricciones de directiva, el sistema activa automáticamente el motor gráfico interno de MTnet (`diagrams.py`), entregando el render fotorrealista en alta resolución sin arrojar errores.
+
+---
+
+## 6. Pestaña 4 — Exportación de Entregables Oficiales
+
+### 1. Plantilla Oficial Excel (.xlsm)
+* Construida a partir de la plantilla corporativa oficial **`SCJ2926-A01.xlsm`**.
+* **Fórmulas 100% Vivas:** No estampa valores fijos; todas las operaciones matemáticas (`SUMA`, multiplicaciones de cantidad por costo, fórmulas del tipo de cambio DOF con meses de cobertura y porcentajes de margen GP) quedan activas en las celdas de Excel.
+* Archivo macro-habilitado con formato de moneda `$#,##0.00` y estilos de color institucionales.
+
+### 2. Propuesta Formal en Hoja Membretada Word (.docx)
+* Hoja membretada oficial con logotipos de MTnet y tipografías corporativas (*Space Grotesk*, *Inter Tight Light*, *Aptos*).
+* **Tabla de Resumen de Metadatos:** Encabezado con Cliente, Folio, Proyecto, Fecha de Vigencia, Alcance, Moneda, Plazo de Crédito, **Tiempo de Entrega en Semanas** y Ejecutivo responsable.
+* **Justificación Tecnológica en Callout Box:** Recuadro azul ejecutivo sombreado `#F0F6FF` con borde lateral azul MTnet y viñetas estructuradas.
+* **Alcance Técnico Llave en Mano:** Párrafos de prosa 100% justificados de margen a margen y especificaciones técnicas organizadas.
+* **Resumen Económico y Condiciones Comerciales:** Tabla de partidas, sumatorias, términos de pago e impuestos.
+* Diagrama de arquitectura integrado al centro en alta resolución (si fue generado).
+
+### 3. Presentación Ejecutiva PowerPoint (.pptx)
+* Diapositivas en formato panorámico 16:9 con paleta de color Navy `#0A1128` y Electric Blue `#0057FE`.
+* **Estructura de la Presentación:**
+  * Diapositiva 1: Portada institucional con Cliente, Proyecto, Folio y Fecha.
+  * Diapositiva 2: Diagnóstico de la Situación Actual y Retos Operativos.
+  * Diapositiva 3: Solución Integral Propuesta y Pilares Tecnológicos.
+  * Diapositiva 4: Entregables, Póliza de Garantía y Condiciones de Entrega.
+  * Diapositiva 5: Diagrama de Arquitectura y Topología (únicamente si fue generado).
+  * Diapositiva 6: Resumen Financiero y Cronograma de Inversión.
+
+---
+
+## 7. Flujo Preventa Recomendado (Paso a Paso)
+
+```text
+[ 1. Iniciar Proyecto ]
+      │  Presiona "✨ Nuevo Proyecto" y verifica el Folio automático (ej. GEK1826-A01).
+      ▼
+[ 2. Configurar Metadatos ]
+      │  Escribe el Cliente, Proyecto, Alcance y el Tiempo de Entrega en Semanas.
+      ▼
+[ 3. Cargar Cotización ]
+      │  Sube el PDF/Excel del proveedor (Dell, HPE, Cisco) en el Analizador IA.
+      ▼
+[ 4. Configurar Viáticos ]
+      │  Despliega el cotizador de viáticos, ingresa personas/días y suma al proyecto.
+      ▼
+[ 5. Deducir Anexos con IA ]
+      │  Dicta por voz o pega el anexo técnico. La IA redactará en tono MTnet.
+      ▼
+[ 6. Diagrama de Arquitectura (Opcional) ]
+      │  Si la solución lo requiere, presiona "Generar Render / Diagrama".
+      ▼
+[ 7. Guardar y Exportar ]
+      │  Guarda en Base de Datos y descarga Excel (.xlsm), Word (.docx) o PPTX (.pptx).
+      ▼
+[ Propuesta Lista para Entrega ]
+```
+
+---
+
+## 8. Agentes de Inteligencia Artificial del Sistema
+
+* **🤖 Agente de Cotizaciones:** Extrae partidas de cotizaciones complejas, desglosa componentes y detecta la moneda de origen (USD / MXN).
+* **🔬 Subagente de Topología:** Investiga especificaciones técnicas en internet y deduce enlaces de red (LACP, direct-attach, clústeres, SAN).
+* **🎨 Subagente de Renderizado:** Genera los renders tridimensionales y esquemas de ingeniería con acabados oficiales de hardware.
+* **🔍 Subagente Auditor:** Valida visualmente que el hardware renderizado corresponda exactamente a las partidas cotizadas.
+* **📄 Subagente Documental:** Redacta textos formales, justificando el valor operativo de la tecnología y manteniendo el tono institucional de MTnet.
