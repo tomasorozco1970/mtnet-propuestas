@@ -431,8 +431,10 @@ def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str
 
     if is_cabling:
         total_qty = sum(float(it.get("qty", 1)) for it in items)
-        brands = sorted(list(set(str(it.get("vendor", "")).strip() for it in items if it.get("vendor") and it.get("vendor") != "Proveedor")))
-        b_str = ", ".join(brands) if brands else "Panduit / CommScope / Charofil"
+        pref_v = meta.get("preferred_brand") or meta.get("brand") or "Panduit"
+        tray_v = meta.get("tray_brand") or "Charofil"
+        brands = sorted(list(set(str(it.get("vendor", "")).strip() for it in items if it.get("vendor") and it.get("vendor") not in ["Proveedor", "Dell", "Dell Technologies"])))
+        b_str = ", ".join(brands) if brands else f"{pref_v} / {tray_v} / Fluke Networks"
         if is_en:
             return (
                 f"Turnkey Structured Cabling & Pathway Infrastructure Solution for {company}: Professional deployment of {int(total_qty)} "

@@ -1359,6 +1359,49 @@ def _extract_entities_from_voice_prompt(prompt: str, current_meta: Dict[str, Any
     return company, project, scope
 
 
+def _sanitize_cabling_annexes(annexes: Dict[str, Any], pref_brand: str = "Panduit", tray_brand: str = "Charofil") -> Dict[str, Any]:
+    """
+    Elimina cualquier remanente o alucinación de Dell, Dell Technologies, PowerEdge, servidores o GPUs
+    en los textos de cableado estructurado, reemplazándolos con las marcas oficiales de cableado.
+    """
+    brands_combo = f"{pref_brand} y {tray_brand}"
+    replacements = [
+        ("Dell Technologies", brands_combo),
+        ("Dell", pref_brand),
+        ("DELL", pref_brand),
+        ("PowerEdge", "Enlaces y Conectividad"),
+        ("poweredge", "cableado estructurado"),
+        ("Servidor de Inteligencia Artificial", "Infraestructura de Cableado Estructurado"),
+        ("servidores locales", "nodos certificados de red"),
+        ("servidores dedicados", "enlaces dedicados"),
+        ("servidor empresarial", "infraestructura certificada"),
+        ("servidores empresariales", "enlaces certificados empresariales"),
+        ("servidores", "enlaces de cableado"),
+        ("Servidores", "Enlaces Certificados"),
+        ("servidor", "enlace certificado"),
+        ("Servidor", "Enlace Certificado"),
+        ("Blackwell", "PoE++ (802.3bt)"),
+        ("GPU", "enlace UTP"),
+        ("gpus", "enlaces UTP"),
+    ]
+
+    def _clean_val(val):
+        if isinstance(val, str):
+            res = val
+            for src, dst in replacements:
+                res = res.replace(src, dst)
+            return res
+        elif isinstance(val, list):
+            return [_clean_val(v) for v in val]
+        elif isinstance(val, tuple):
+            return tuple(_clean_val(v) for v in val)
+        elif isinstance(val, dict):
+            return {k: _clean_val(v) for k, v in val.items()}
+        return val
+
+    return _clean_val(annexes)
+
+
 def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "") -> Dict[str, Any]:
     """
     Transforma el dictado por voz / instrucciones de chat y las partidas cotizadas
@@ -1456,6 +1499,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "items": valid_items[:10],
         }, ensure_ascii=False),
     )
+    pref_brand = meta.get("preferred_brand") or meta.get("brand") or "Panduit"
+    tray_brand = meta.get("tray_brand") or "Charofil"
+
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
         new_meta = {**meta, **(ai_res.get("metadata") or {})}
         default_pay = (
@@ -1474,28 +1520,41 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             }
         )
         xl_n = {**default_pay, **(ai_res.get("excel_notes") or {})}
+        annexes_res = {
+            "excel_notes": xl_n,
+            "word_details": ai_res["word_details"],
+            "pptx_details": ai_res["pptx_details"],
+        }
+        if is_cabling:
+            annexes_res = _sanitize_cabling_annexes(annexes_res, pref_brand, tray_brand)
         return {
             "metadata": new_meta,
-            "annexes": {
-                "excel_notes": xl_n,
-                "word_details": ai_res["word_details"],
-                "pptx_details": ai_res["pptx_details"],
-            },
+            "annexes": annexes_res,
             "assistant_reply": ai_res.get("assistant_reply", "Outputs generated with AI."),
         }
 
     deliv_match = re.search(r"(\d+\s*(?:a|-|to)\s*\d+\s*(?:semanas|días|dias|weeks|days)|\d+\s*(?:semanas|días|dias|weeks|days))", prompt_raw, re.IGNORECASE)
     delivery_time = deliv_match.group(1) if deliv_match else ("6-8 weeks" if is_en else "6-8 semanas")
 
-    vendors = sorted(list({str(it.get("vendor", "Dell")).strip() for it in valid_items if it.get("vendor") and it.get("vendor") != "Proveedor"}))
-    vendors_str = ", ".join(vendors) if vendors else "Dell Technologies"
+    if is_cabling:
+        cabling_vendors = sorted(list({
+            str(it.get("vendor", "")).strip() 
+            for it in valid_items 
+            if it.get("vendor") and it.get("vendor") not in ["Proveedor", "Dell", "Dell Technologies"]
+        }))
+        vendors_str = ", ".join(cabling_vendors) if cabling_vendors else f"{pref_brand} y {tray_brand}"
+    else:
+        vendors = sorted(list({str(it.get("vendor", "Dell")).strip() for it in valid_items if it.get("vendor") and it.get("vendor") != "Proveedor"}))
+        vendors_str = ", ".join(vendors) if vendors else "Dell Technologies"
 
     item_summaries = []
     equip_bullets = []
     for it in valid_items[:6]:
         qty = int(float(it.get("qty", 1) or 1))
         unit = it.get("unit", "ea" if is_en else "pza")
-        vendor = it.get("vendor", "Dell")
+        vendor = it.get("vendor") or (pref_brand if is_cabling else "Dell")
+        if is_cabling and vendor in ["Dell", "Dell Technologies", "Proveedor"]:
+            vendor = pref_brand
         sku = it.get("part_number", "")
         desc_lines = [ln.strip(" -•") for ln in str(it.get("description", "")).splitlines() if ln.strip()]
         headline = desc_lines[0].replace("Modelo:", "").strip() if desc_lines else f"{vendor} {sku}"
@@ -1889,6 +1948,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         f"• Se redactaron formalmente las Notas del Excel (B38 y B41), el documento Word Membretado "
         f"y las diapositivas de la Presentación Ejecutiva PPTX."
     )
+
+    if is_cabling:
+        annexes_out = _sanitize_cabling_annexes(annexes_out, pref_brand, tray_brand)
 
     return {
         "metadata": meta,
