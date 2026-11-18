@@ -396,6 +396,19 @@ def _set_cell_margins(cell, top=100, bottom=100, left=140, right=140):
     tcPr.append(tcMar)
 
 
+def _set_cell_left_border(cell, hex_color: str = "0057FE", sz: str = "36"):
+    tcPr = cell._tc.get_or_add_tcPr()
+    borders = parse_xml(
+        f'<w:tcBorders {nsdecls("w")}>'
+        f'  <w:left w:val="single" w:sz="{sz}" w:space="0" w:color="{hex_color}"/>'
+        f'  <w:top w:val="none"/>'
+        f'  <w:right w:val="none"/>'
+        f'  <w:bottom w:val="none"/>'
+        f'</w:tcBorders>'
+    )
+    tcPr.append(borders)
+
+
 def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str:
     """
     Construye una narrativa ejecutiva 'contadita' y consolidada de la solución llave en mano
@@ -494,12 +507,12 @@ def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str
 
 def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor, SLATE_GRAY: RGBColor):
     """
-    Formatea el Anexo Técnico con jerarquía visual profesional:
-    - Encabezados de sección mayor con banner sombreado #EEF2F6 y tipografía Space Grotesk.
-    - Subsecciones destacadas en #0057FE.
+    Formatea el Anexo Técnico con jerarquía visual ejecutiva y profesional:
+    - Encabezados de sección mayor con banner sombreado #F0F4FA, borde lateral azul MTnet y tipografía Space Grotesk.
+    - Subsecciones destacadas en Space Grotesk #0057FE.
     - Requerimientos numerados (1.1, 2.1.1, etc.) con sangría francesa (hanging indent) y texto justificado.
-    - Tablas de componentes de hardware/software formateadas como tablas Word estilizadas.
-    - Párrafos de cuerpo 100% justificados.
+    - Especificaciones técnicas desglosadas en viñetas estructuradas con etiquetas en negrita.
+    - Párrafos de cuerpo 100% justificados con interlineado profesional (1.15).
     """
     # 1. Limpieza de ruido de encabezados y pies de página de OCR/PDF
     cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\|\s*Dirección de Informática\s*Página\s*\d+", "", raw_text, flags=re.I)
@@ -520,13 +533,14 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
         major_sec_match = re.match(r"^(\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,65})$", line)
         if major_sec_match and not re.match(r"^\d+\.\d+", line):
             sec_title = major_sec_match.group(1).strip()
-            # Banner sombreado institucional
+            # Banner ejecutivo institucional con acento lateral azul MTnet
             b_tbl = doc.add_table(rows=1, cols=1)
             b_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
             b_cell = b_tbl.cell(0, 0)
             b_cell.width = Inches(7.5)
-            _set_cell_background(b_cell, "EEF2F6")
-            _set_cell_margins(b_cell, top=60, bottom=60, left=100, right=100)
+            _set_cell_background(b_cell, "F0F4FA")
+            _set_cell_left_border(b_cell, "0057FE", "36")
+            _set_cell_margins(b_cell, top=70, bottom=70, left=140, right=140)
             bp = b_cell.paragraphs[0]
             bp.paragraph_format.space_before = Pt(2)
             bp.paragraph_format.space_after = Pt(2)
@@ -534,7 +548,7 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
             brun.font.name = "Space Grotesk"
             brun.font.size = Pt(10.5)
             brun.font.bold = True
-            brun.font.color.rgb = DARK_NAVY
+            brun.font.color.rgb = MTNET_BLUE
             idx += 1
             continue
 
@@ -542,8 +556,8 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
         sub_sec_match = re.match(r"^(\d+\.\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,80})$", line)
         if sub_sec_match and not re.match(r"^\d+\.\d+\.\d+", line):
             p = doc.add_paragraph()
-            p.paragraph_format.space_before = Pt(8)
-            p.paragraph_format.space_after = Pt(3)
+            p.paragraph_format.space_before = Pt(10)
+            p.paragraph_format.space_after = Pt(4)
             r = p.add_run(line)
             r.font.name = "Space Grotesk"
             r.font.size = Pt(10.0)
@@ -563,6 +577,7 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
             p.paragraph_format.first_line_indent = Inches(-0.25)
             p.paragraph_format.space_before = Pt(2)
             p.paragraph_format.space_after = Pt(3)
+            p.paragraph_format.line_spacing = 1.15
 
             r_num = p.add_run(num_prefix + " ")
             r_num.font.name = "Inter Tight Light"
@@ -597,43 +612,74 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
             clean_b = re.sub(r"^[▪•\*\✓\-]\s*", "", line)
             p = doc.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            p.paragraph_format.left_indent = Inches(0.50)
+            p.paragraph_format.left_indent = Inches(0.40)
             p.paragraph_format.first_line_indent = Inches(-0.18)
-            p.paragraph_format.space_before = Pt(1)
-            p.paragraph_format.space_after = Pt(2)
+            p.paragraph_format.space_before = Pt(2)
+            p.paragraph_format.space_after = Pt(3)
+            p.paragraph_format.line_spacing = 1.15
 
             r_bullet = p.add_run("• ")
             r_bullet.font.bold = True
             r_bullet.font.color.rgb = MTNET_BLUE
 
-            if ":" in clean_b[:40]:
+            if ":" in clean_b[:45]:
                 bp_t, bp_d = clean_b.split(":", 1)
                 r_bt = p.add_run(bp_t.strip() + ": ")
                 r_bt.font.name = "Inter Tight Light"
-                r_bt.font.size = Pt(9.0)
+                r_bt.font.size = Pt(9.5)
                 r_bt.font.bold = True
                 r_bt.font.color.rgb = DARK_NAVY
 
                 r_bd = p.add_run(bp_d.strip())
                 r_bd.font.name = "Inter Tight Light"
-                r_bd.font.size = Pt(9.0)
+                r_bd.font.size = Pt(9.5)
                 r_bd.font.color.rgb = DARK_NAVY
             else:
                 r_bd = p.add_run(clean_b)
                 r_bd.font.name = "Inter Tight Light"
-                r_bd.font.size = Pt(9.0)
+                r_bd.font.size = Pt(9.5)
                 r_bd.font.color.rgb = DARK_NAVY
 
             idx += 1
             continue
 
-        # E. Párrafo regular de texto continuo (100% justificado)
+        # E. Párrafos regulares: Si contienen especificaciones técnicas o múltiples sentencias, desglosarlas ordenadamente
+        # Detectar si la línea describe hardware/servicios en formato clave-valor (ej. "Servidor: ...", "Almacenamiento: ...")
+        if ":" in line[:45] and len(line) < 300:
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.paragraph_format.left_indent = Inches(0.35)
+            p.paragraph_format.first_line_indent = Inches(-0.18)
+            p.paragraph_format.space_before = Pt(2)
+            p.paragraph_format.space_after = Pt(3)
+            p.paragraph_format.line_spacing = 1.15
+
+            r_bullet = p.add_run("• ")
+            r_bullet.font.bold = True
+            r_bullet.font.color.rgb = MTNET_BLUE
+
+            lbl_part, desc_part = line.split(":", 1)
+            r_lbl = p.add_run(lbl_part.strip() + ": ")
+            r_lbl.font.name = "Inter Tight Light"
+            r_lbl.font.size = Pt(9.5)
+            r_lbl.font.bold = True
+            r_lbl.font.color.rgb = DARK_NAVY
+
+            r_desc = p.add_run(desc_part.strip())
+            r_desc.font.name = "Inter Tight Light"
+            r_desc.font.size = Pt(9.5)
+            r_desc.font.color.rgb = DARK_NAVY
+            idx += 1
+            continue
+
+        # Párrafo regular de prosa: 100% justificado y con interlineado profesional
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         p.paragraph_format.left_indent = Inches(0.0)
         p.paragraph_format.first_line_indent = Inches(0.0)
-        p.paragraph_format.space_before = Pt(1)
-        p.paragraph_format.space_after = Pt(4)
+        p.paragraph_format.space_before = Pt(2)
+        p.paragraph_format.space_after = Pt(5)
+        p.paragraph_format.line_spacing = 1.15
         r = p.add_run(line)
         r.font.name = "Inter Tight Light"
         r.font.size = Pt(9.5)
@@ -644,71 +690,39 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
 def _add_indented_line(doc, line: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor):
     """
     Agrega una línea con formato profesional de sangría francesa (hanging indent)
-    para viñetas principales y secundarias en Word.
+    para viñetas principales y secundarias en Word, 100% justificado.
     """
     p = doc.add_paragraph()
     s = line.strip()
-    p.paragraph_format.space_before = Pt(1)
-    p.paragraph_format.space_after = Pt(2)
+    p.paragraph_format.space_before = Pt(2)
+    p.paragraph_format.space_after = Pt(3)
+    p.paragraph_format.line_spacing = 1.15
     p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p.paragraph_format.left_indent = Inches(0.35)
+    p.paragraph_format.first_line_indent = Inches(-0.18)
 
-    if s.startswith("•") or s.startswith("*") or (s.startswith("-") and not s.startswith("--")):
-        p.paragraph_format.left_indent = Inches(0.25)
-        p.paragraph_format.first_line_indent = Inches(-0.15)
-        clean = re.sub(r"^[•\*\-]\s*", "", s)
-        if ":" in clean:
-            prefix, rest = clean.split(":", 1)
-            r_bullet = p.add_run("• ")
-            r_bullet.font.bold = True
-            r_bullet.font.color.rgb = MTNET_BLUE
-            r_prefix = p.add_run(prefix.strip() + ": ")
-            r_prefix.font.bold = True
-            r_prefix.font.name = "Inter Tight Light"
-            r_prefix.font.size = Pt(9.5)
-            r_prefix.font.color.rgb = DARK_NAVY
-            r_rest = p.add_run(rest.strip())
-            r_rest.font.name = "Inter Tight Light"
-            r_rest.font.size = Pt(9.5)
-            r_rest.font.color.rgb = DARK_NAVY
-        else:
-            r_bullet = p.add_run("• ")
-            r_bullet.font.bold = True
-            r_bullet.font.color.rgb = MTNET_BLUE
-            r = p.add_run(clean)
-            r.font.name = "Inter Tight Light"
-            r.font.size = Pt(9.5)
-            r.font.color.rgb = DARK_NAVY
-    elif line.startswith("  ") or line.startswith("\t") or s.startswith("▪") or s.startswith("◦"):
-        p.paragraph_format.left_indent = Inches(0.48)
-        p.paragraph_format.first_line_indent = Inches(-0.15)
-        clean = re.sub(r"^[•\*\-\▪\◦]\s*", "", s)
-        if ":" in clean:
-            prefix, rest = clean.split(":", 1)
-            r_bullet = p.add_run("– ")
-            r_bullet.font.color.rgb = MTNET_BLUE
-            r_prefix = p.add_run(prefix.strip() + ": ")
-            r_prefix.font.bold = True
-            r_prefix.font.name = "Inter Tight Light"
-            r_prefix.font.size = Pt(9.0)
-            r_prefix.font.color.rgb = DARK_NAVY
-            r_rest = p.add_run(rest.strip())
-            r_rest.font.name = "Inter Tight Light"
-            r_rest.font.size = Pt(9.0)
-            r_rest.font.color.rgb = DARK_NAVY
-        else:
-            r_bullet = p.add_run("– ")
-            r_bullet.font.color.rgb = MTNET_BLUE
-            r = p.add_run(clean)
-            r.font.name = "Inter Tight Light"
-            r.font.size = Pt(9.0)
-            r.font.color.rgb = DARK_NAVY
+    clean = re.sub(r"^[•\*\-\▪\✓]\s*", "", s)
+    r_bullet = p.add_run("• ")
+    r_bullet.font.bold = True
+    r_bullet.font.color.rgb = MTNET_BLUE
+
+    if ":" in clean[:50]:
+        prefix, rest = clean.split(":", 1)
+        r_prefix = p.add_run(prefix.strip() + ": ")
+        r_prefix.font.bold = True
+        r_prefix.font.name = "Inter Tight Light"
+        r_prefix.font.size = Pt(9.5)
+        r_prefix.font.color.rgb = DARK_NAVY
+
+        r_rest = p.add_run(rest.strip())
+        r_rest.font.name = "Inter Tight Light"
+        r_rest.font.size = Pt(9.5)
+        r_rest.font.color.rgb = DARK_NAVY
     else:
-        p.paragraph_format.left_indent = Inches(0.0)
-        p.paragraph_format.first_line_indent = Inches(0.0)
-        r = p.add_run(s)
-        r.font.name = "Inter Tight Light"
-        r.font.size = Pt(9.5)
-        r.font.color.rgb = DARK_NAVY
+        r_rest = p.add_run(clean)
+        r_rest.font.name = "Inter Tight Light"
+        r_rest.font.size = Pt(9.5)
+        r_rest.font.color.rgb = DARK_NAVY
 
 
 def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> bytes:
@@ -769,19 +783,28 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         size=15, bold=True, color=DARK_NAVY, font_name="Space Grotesk", space_before=0, space_after=8
     )
 
-    meta_table = doc.add_table(rows=3, cols=4)
+    delivery_weeks = (
+        meta.get("delivery_weeks")
+        or meta.get("delivery_time")
+        or annex_xl.get("delivery_time")
+        or ("3-4 weeks" if is_en else "3 a 4 semanas")
+    )
+
+    meta_table = doc.add_table(rows=4, cols=4)
     meta_table.alignment = WD_TABLE_ALIGNMENT.CENTER
     if is_en:
         meta_pairs = [
             [("CLIENT:", meta.get("company", "")), ("QUOTE ID:", meta.get("quote_id", ""))],
             [("PROJECT:", meta.get("project", "")), ("DATE / VALIDITY:", f"{meta.get('created_date', '')} (Valid {meta.get('validity_days', 10)} days)")],
             [("SCOPE:", _translate_es_to_en_fallback(meta.get("scope", ""))), ("CURRENCY / TERMS:", f"{meta.get('currency', 'USD')} · Net {meta.get('credit_days', 30)} days")],
+            [("LEAD TIME:", f"{delivery_weeks}"), ("ACCOUNT EXEC:", f"{meta.get('author', 'Tomas Orozco')} · {meta.get('email', 'torozco@mtnet.com.mx')}")],
         ]
     else:
         meta_pairs = [
             [("CLIENTE:", meta.get("company", "")), ("FOLIO:", meta.get("quote_id", ""))],
             [("PROYECTO:", meta.get("project", "")), ("FECHA / VIGENCIA:", f"{meta.get('created_date', '')} (Válida {meta.get('validity_days', 10)} días)")],
             [("ALCANCE:", meta.get("scope", "")), ("MONEDA / CRÉDITO:", f"{meta.get('currency', 'USD')} · Crédito {meta.get('credit_days', 30)} días")],
+            [("TIEMPO DE ENTREGA:", f"{delivery_weeks}"), ("EJECUTIVO MTNET:", f"{meta.get('author', 'Tomas Orozco')} · {meta.get('email', 'torozco@mtnet.com.mx')}")],
         ]
     for r_idx, row_pairs in enumerate(meta_pairs):
         for p_idx, (lbl, val) in enumerate(row_pairs):
@@ -921,8 +944,14 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             "03. " + ("KEY DELIVERABLES & COMMITMENTS" if is_en else "ENTREGABLES Y COMPROMISOS DE IMPLEMENTACIÓN"),
             size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
         )
+        deliv_banner = (
+            f"• Lead Time & Delivery: {delivery_weeks} upon official purchase order placement."
+            if is_en
+            else f"• Tiempo de Entrega Comprometido: {delivery_weeks} a partir de la recepción de la orden de compra."
+        )
+        _add_indented_line(doc, deliv_banner, is_en, DARK_NAVY, MTNET_BLUE)
         for line in str(annex_w.get("entregables", "")).splitlines():
-            if line.strip():
+            if line.strip() and "entrega" not in line.lower() and "lead time" not in line.lower():
                 _add_indented_line(doc, line, is_en, DARK_NAVY, MTNET_BLUE)
 
     # Salto de página para que la propuesta económica inicie en hoja limpia y ordenada
@@ -1183,6 +1212,12 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     project = meta.get("project", "Infrastructure Evolution" if is_en else "Evolución de Infraestructura")
     scope = _translate_es_to_en_fallback(meta.get("scope", "")) if is_en else meta.get("scope", "Propuesta Técnica y Comercial")
     currency = meta.get("currency", "USD")
+    delivery_weeks = (
+        meta.get("delivery_weeks")
+        or meta.get("delivery_time")
+        or annex_xl.get("delivery_time")
+        or ("3-4 weeks" if is_en else "3 a 4 semanas")
+    )
 
     # 1. SLIDE 1: Portada Principal
     s1 = slides[0]
@@ -1207,7 +1242,7 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     _replace_shape_text(_find_shape_by_name(s2, "Text 13"), annex_p.get("pillar_2_title") or ("02  Warranty, Support & Continuity" if is_en else "02  Garantía, Soporte y Continuidad"))
     _replace_shape_text(
         _find_shape_by_name(s2, "Text 14"),
-        annex_p.get("pillar_2_desc") or (f"Scope: {scope}. Estimated delivery: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}." if is_en else f"Modalidad: {scope}. Tiempo estimado de entrega: {annex_xl.get('delivery_time', '6-8 semanas')}."),
+        annex_p.get("pillar_2_desc") or (f"Scope: {scope}. Estimated delivery: {delivery_weeks}." if is_en else f"Modalidad: {scope}. Tiempo estimado de entrega: {delivery_weeks}."),
     )
     _replace_shape_text(
         _find_shape_by_name(s2, "Text 15"),
@@ -1259,7 +1294,7 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
             _replace_shape_text(_find_shape_by_name(s5, desc_sh), first_line[:95])
         else:
             _replace_shape_text(_find_shape_by_name(s5, title_sh), "Support & Warranty" if is_en else "Soporte y Garantía")
-            _replace_shape_text(_find_shape_by_name(s5, desc_sh), f"Lead time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}" if is_en else f"Entrega estimada: {annex_xl.get('delivery_time', '6-8 semanas')}")
+            _replace_shape_text(_find_shape_by_name(s5, desc_sh), f"Lead time: {delivery_weeks}" if is_en else f"Entrega estimada: {delivery_weeks}")
     _replace_shape_text(
         _find_shape_by_name(s5, "Text 20"),
         f"Validated configurations for {company}. Reference Quote ID: {meta.get('quote_id', 'SCJ2926-A01')}."
@@ -1401,13 +1436,13 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         _find_shape_by_name(s12, "Text 26"),
         (
             f"Prices in {currency} before 16% VAT. Validity: {meta.get('validity_days', 10)} days ({meta.get('expires_date', '')}). "
-            f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}. "
+            f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {delivery_weeks}. "
             f"Includes certified engineering deployment and ProSupport Plus SLA coverage."
         )
         if is_en
         else (
             f"Precios en {currency} antes de IVA (16%). Vigencia: {meta.get('validity_days', 10)} días ({meta.get('expires_date', '')}). "
-            f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {annex_xl.get('delivery_time', '6-8 semanas')}. "
+            f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {delivery_weeks}. "
             f"Incluye ingeniería de instalación, configuración y cobertura ProSupport Plus en sitio."
         ),
     )
@@ -1465,10 +1500,6 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
                 rId = sldIdLst[rem_idx].rId
                 prs.part.drop_rel(rId)
                 del sldIdLst[rem_idx]
-
-    out = io.BytesIO()
-    prs.save(out)
-    return out.getvalue()
 
     out = io.BytesIO()
     prs.save(out)

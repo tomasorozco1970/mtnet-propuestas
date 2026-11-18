@@ -44,6 +44,7 @@ const PRESETS = {
       currency: "USD",
       validity_days: 10,
       credit_days: 30,
+      delivery_weeks: "3 a 4 semanas",
     },
     currency_control: {
       dof_rate: 18.54,
@@ -746,6 +747,11 @@ function populateUIFromState() {
   document.getElementById("meta-Validity") ? null : null;
   document.getElementById("meta-validity").value = m.validity_days ?? 10;
   document.getElementById("meta-credit").value = m.credit_days ?? 30;
+  const delivVal = m.delivery_weeks || (appState.annexes && appState.annexes.excel_notes && appState.annexes.excel_notes.delivery_time) || "3 a 4 semanas";
+  const delivInput = document.getElementById("meta-delivery-weeks");
+  if (delivInput) delivInput.value = delivVal;
+  const trvDelivInput = document.getElementById("trv-delivery-weeks");
+  if (trvDelivInput) trvDelivInput.value = delivVal;
   document.getElementById("meta-lang").value = m.language || "Español";
   document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
   if (document.getElementById("meta-email")) {
@@ -811,6 +817,14 @@ function syncStateFromUI() {
   appState.metadata.scope = document.getElementById("meta-scope").value;
   appState.metadata.validity_days = parseInt(document.getElementById("meta-validity").value || 10, 10);
   appState.metadata.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
+  const delivInput = document.getElementById("meta-delivery-weeks");
+  if (delivInput) {
+    const dVal = delivInput.value.trim() || "3 a 4 semanas";
+    appState.metadata.delivery_weeks = dVal;
+    if (!appState.annexes) appState.annexes = {};
+    if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
+    appState.annexes.excel_notes.delivery_time = dVal;
+  }
   const prevLang = appState.metadata.language || "Español";
   const newLang = document.getElementById("meta-lang").value;
   appState.metadata.language = newLang;
@@ -2420,17 +2434,7 @@ async function exportDocument(format) {
   syncStateFromUI();
   syncAnnexFromUI();
 
-  // Si es Word, PPTX o ZIP y aún no hay diagrama, se genera con IA (con progreso visible) antes de exportar
-  if (format !== "excel" && (!appState.annexes || !appState.annexes.architecture_image)) {
-    showToast("🎨 Generando el diagrama con IA antes de exportar (~1 minuto)…");
-    try {
-      const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
-      await runDiagramJob(modeEl ? modeEl.value : "conceptual");
-    } catch (e) {
-      showToast(`⚠️ Se exportará SIN diagrama: ${e.message}`);
-    }
-  }
-
+  // El diagrama solo se incluye si fue generado o subido explícitamente por el usuario
   const labels = {
     excel: "Excel (.xlsm)",
     word: "Word Hoja Membretada (.docx)",
@@ -2568,6 +2572,18 @@ function handleCompanyChange() {
   if (!curr || curr.startsWith("SCJ") || curr.match(/^[A-Z]{3}\d{4}-[A-Z]\d{2}$/)) {
     autoCalculateQuoteId(false);
   }
+}
+
+function handleDeliveryWeeksChange(val) {
+  const v = String(val || "").trim();
+  const mEl = document.getElementById("meta-delivery-weeks");
+  const tEl = document.getElementById("trv-delivery-weeks");
+  if (mEl && mEl.value !== v) mEl.value = v;
+  if (tEl && tEl.value !== v) tEl.value = v;
+  appState.metadata.delivery_weeks = v;
+  if (!appState.annexes) appState.annexes = {};
+  if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
+  appState.annexes.excel_notes.delivery_time = v;
 }
 
 function handleManualQuoteIdChange() {

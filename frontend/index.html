@@ -143,6 +143,10 @@
                   <input type="text" id="meta-scope" class="form-control" value="Solo suministro" oninput="syncStateFromUI()" />
                 </div>
                 <div class="form-group">
+                  <label>⏱️ Tiempo de Entrega (Semanas)</label>
+                  <input type="text" id="meta-delivery-weeks" class="form-control" value="3 a 4 semanas" placeholder="Ej. 3 a 4 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+                </div>
+                <div class="form-group">
                   <label>Validez Oferta (Días - N4)</label>
                   <input type="number" id="meta-validity" class="form-control" value="10" oninput="syncStateFromUI()" />
                 </div>
@@ -267,6 +271,10 @@
                   <div style="display:flex;align-items:center;gap:5px;">
                     <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">📅 Días de comisión (T13):</label>
                     <input type="number" min="0" step="1" id="trv-global-dias" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
+                  </div>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">⏱️ Entrega (semanas):</label>
+                    <input type="text" id="trv-delivery-weeks" class="form-control" style="width:115px;padding:3px 6px;font-weight:700;font-size:11.5px;text-align:center;" value="3 a 4 semanas" placeholder="3 a 4 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
                   </div>
                 </div>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
@@ -1137,6 +1145,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261118_v6" onerror="this.src='app.js?v=20261118_v6'"></script>
+  <script src="/assets/app.js?v=20261118_v7" onerror="this.src='app.js?v=20261118_v7'"></script>
 </body>
 </html>
