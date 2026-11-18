@@ -104,17 +104,6 @@ def generate_architecture_diagram(payload: Dict[str, Any], mode: str = "conceptu
     clean_mode = str(mode or "conceptual").lower().strip()
 
     if clean_mode == "hyperrealistic":
-        assets_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-        hd_path = os.path.join(assets_dir, "dell_hyperrealistic_hd.png")
-        if os.path.exists(hd_path):
-            with open(hd_path, "rb") as f:
-                return f.read()
-        api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if api_key:
-            prompt = generate_hyperrealistic_prompt(payload)
-            img_bytes = _call_imagen_api(prompt, api_key)
-            if img_bytes:
-                return img_bytes
         return _render_hyperrealistic_fotorrealista_diagram(payload)
     elif clean_mode in ("technical", "block"):
         return _render_technical_block_diagram(payload)
@@ -265,15 +254,133 @@ def _draw_photorealistic_monitor(w: int = 110, h: int = 95, screen_color: tuple 
 # =============================================================================
 # ESTILO 1: DIAGRAMA CONCEPTUAL EJECUTIVO (CUADRITOS LIMPIOS PARA DIRECTORES)
 # =============================================================================
+
+def analyze_project_infrastructure(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Analiza dinámicamente la cotización, partidas, número de parte y anexo técnico/alcance
+    para deducir con exactitud qué servidores, switches, GPUs, almacenamiento y capas de software componen la solución.
+    """
+    meta = payload.get("metadata", {})
+    company = meta.get("company", "").strip() or "CLIENTE INSTITUCIONAL"
+    project = meta.get("project", "").strip() or "Infraestructura Tecnológica Empresarial"
+    quote_id = meta.get("quote_id", "SCJ2926-A01")
+
+    annex = payload.get("annexes", {})
+    w_details = annex.get("word_details", {})
+    e_notes = annex.get("excel_notes", {})
+
+    all_text = ' '.join([
+        company, project,
+        w_details.get("alcance_tecnico", ""),
+        w_details.get("antecedentes", ""),
+        w_details.get("entregables", ""),
+        e_notes.get("technical_assumptions", "")
+    ])
+    items = payload.get("items", [])
+    for it in items:
+        all_text += ' ' + str(it.get("description", "")) + ' ' + str(it.get("part_number", "")) + ' ' + str(it.get("vendor", ""))
+
+    text_upper = all_text.upper()
+    is_ai = any(k in text_upper for k in ["INTELIGENCIA ARTIFICIAL", " IA ", "GPU", "NVIDIA", "RTX", "H100", "L40S", "MILVUS", "LLM", "RAG", "VECTORIAL", "XE7745"])
+
+    if "XE7745" in text_upper:
+        srv_model = "Dell PowerEdge XE7745 (4U)"
+        srv_qty = 1
+    elif "R470" in text_upper:
+        srv_model = "Dell PowerEdge R470"
+        srv_qty = 1
+    elif "R670" in text_upper or "R760" in text_upper:
+        srv_model = "Dell PowerEdge R670"
+        srv_qty = 3 if any(k in text_upper for k in ["3 NODOS", "TRES", "3 SERVIDORES"]) else 2
+    else:
+        srv_items = [it for it in items if any(k in str(it.get("description", "")).upper() for k in ["SERVIDOR", "POWEREDGE", "SERVER"])]
+        if srv_items:
+            srv_qty = sum(it.get("qty", 1) for it in srv_items)
+            srv_model = srv_items[0].get("part_number", "") or srv_items[0].get("description", "")[:30]
+        else:
+            srv_model = "Dell PowerEdge R670"
+            srv_qty = 1 if is_ai else 3
+
+    if "EPYC" in text_upper or "AMD" in text_upper:
+        cpu_spec = "2 x AMD EPYC 9655 (192 Cores / 384 Hilos)"
+    elif "6527P" in text_upper or "6730P" in text_upper:
+        cpu_spec = "2 x Intel Xeon 6527P (24C / 48T)"
+    else:
+        cpu_spec = "2 x Procesadores Intel Xeon / AMD EPYC"
+
+    if "768" in text_upper:
+        ram_spec = "768 GB RAM DDR5-6400 ECC (12 x 64 GB)"
+    elif any(k in text_upper for k in ["1024", "1 TB", "1TB"]):
+        ram_spec = "1 TB RAM DDR5 ECC (16 x 64 GB)"
+    elif "512" in text_upper:
+        ram_spec = "512 GB RAM DDR5 ECC"
+    else:
+        ram_spec = "768 GB RAM DDR5 Alta Velocidad"
+
+    if "RTX PRO 6000" in text_upper or "RTX 6000" in text_upper:
+        gpu_spec = "4 x NVIDIA RTX PRO 6000 (384 GB VRAM)"
+    elif "H100" in text_upper:
+        gpu_spec = "4 x NVIDIA H100 Tensor Core (320 GB HBM3)"
+    elif "L40S" in text_upper:
+        gpu_spec = "4 x NVIDIA L40S (192 GB VRAM)"
+    elif is_ai:
+        gpu_spec = "Aceleradores GPU NVIDIA Enterprise"
+    else:
+        gpu_spec = None
+
+    if "POWERSTORE" in text_upper:
+        storage_title = "Dell PowerStore 1200T All-Flash"
+        storage_type = "array"
+    elif "DIRECT-ATTACH" in text_upper or "NVME E3.S" in text_upper or is_ai:
+        storage_title = "Matriz Direct-Attach NVMe E3.s Gen 5 (92.16 TB)"
+        storage_type = "nvme_direct"
+    else:
+        storage_title = "Dell PowerStore 1200T All-Flash NVMe"
+        storage_type = "array"
+
+    if is_ai:
+        layer5_mode = "ai_software"
+        l5_m1_title = "Milvus Enterprise Vector DB"
+        l5_m1_sub = "Indexación GPU CAGRA / HNSW (<10 ms)"
+        l5_m2_title = "NVIDIA AI Enterprise (NIM)"
+        l5_m2_sub = "Inferencia LLM 70B+ / Pipeline RAG"
+    else:
+        layer5_mode = "backup"
+        l5_m1_title = "PowerProtect DM5510"
+        l5_m1_sub = "Gestión y Políticas de Respaldo"
+        l5_m2_title = "PowerProtect DD6410"
+        l5_m2_sub = "Almacenamiento Deduplicado 32 TBu"
+
+    return {
+        "company": company,
+        "project": project,
+        "quote_id": quote_id,
+        "is_ai": is_ai,
+        "srv_model": srv_model,
+        "srv_qty": srv_qty,
+        "cpu_spec": cpu_spec,
+        "ram_spec": ram_spec,
+        "gpu_spec": gpu_spec,
+        "storage_title": storage_title,
+        "storage_type": storage_type,
+        "layer5_mode": layer5_mode,
+        "l5_m1_title": l5_m1_title,
+        "l5_m1_sub": l5_m1_sub,
+        "l5_m2_title": l5_m2_title,
+        "l5_m2_sub": l5_m2_sub
+    }
+
+
 def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     """
     Genera un diagrama conceptual ultra-limpio con cuadritos redondeados estilizados,
     sin tecnicismos complejos, enfocado en que un Director General o tomador de decisiones
     entienda la solución en 5 segundos.
+    Adapta dinámicamente el cliente, proyecto, servidores, almacenamiento y software de la propuesta.
     """
-    meta = payload.get("metadata", {})
-    company = meta.get("company", "Poder Judicial del Estado de Nuevo León")
-    project = meta.get("project", "Solución de Inteligencia Artificial On-Premise")
+    info = analyze_project_infrastructure(payload)
+    company = info["company"]
+    project = info["project"]
 
     W, H = 1800, 1050
     img = Image.new("RGB", (W, H), color="#F8FAFC")
@@ -335,18 +442,28 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.line([(arr1_x, arr2_y1), (arr1_x, arr2_y2)], fill="#10B981", width=4)
     draw.polygon([(arr1_x - 6, arr2_y2 - 2), (arr1_x + 6, arr2_y2 - 2), (arr1_x, arr2_y2 + 8)], fill="#10B981")
 
-    # BLOQUE 3: SERVIDOR IA
+    # BLOQUE 3: CÓMPUTO / SERVIDORES (DINÁMICO)
     b3_w, b3_h = 920, 160
     b3_x = center_x - b3_w // 2
     b3_y = arr2_y2 + 10
     draw.rounded_rectangle([(b3_x + 4, b3_y + 4), (b3_x + b3_w + 4, b3_y + b3_h + 4)], radius=14, fill="#CBD5E1")
     draw.rounded_rectangle([(b3_x, b3_y), (b3_x + b3_w, b3_y + b3_h)], radius=14, fill="#FFFFFF", outline="#0057FE", width=3)
-    draw.rounded_rectangle([(b3_x + 40, b3_y - 14), (b3_x + 440, b3_y + 16)], radius=12, fill="#0057FE")
-    draw.text((b3_x + 55, b3_y - 7), "SERVIDOR PRINCIPAL DE INTELIGENCIA ARTIFICIAL", font=_get_font(12, bold=True), fill="#FFFFFF")
-    draw.text((b3_x + 40, b3_y + 26), "Cerebro del Sistema · Servidor de Alto Desempeño Dell con 4 Aceleradores de IA", font=f_h1, fill="#002781")
-    draw.text((b3_x + 40, b3_y + 60), "• 4 Tarjetas Aceleradoras de IA (GPUs NVIDIA) para leer, entender y razonar sentencias jurídicas al instante.", font=f_bold, fill="#0F172A")
-    draw.text((b3_x + 40, b3_y + 86), "• 768 GB de memoria de trabajo para atender decenas de consultas de usuarios al mismo tiempo sin trabarse.", font=f_body, fill="#334155")
-    draw.text((b3_x + 40, b3_y + 112), "• Instalado en sitio (On-Premise): los datos NUNCA salen a internet ni a servidores públicos de terceros.", font=f_bold, fill="#059669")
+    draw.rounded_rectangle([(b3_x + 40, b3_y - 14), (b3_x + 460, b3_y + 16)], radius=12, fill="#0057FE")
+    
+    b3_pill_title = "SERVIDOR PRINCIPAL DE INTELIGENCIA ARTIFICIAL" if info["is_ai"] else "INFRAESTRUCTURA DE CÓMPUTO Y VIRTUALIZACIÓN"
+    draw.text((b3_x + 55, b3_y - 7), b3_pill_title, font=_get_font(11, bold=True), fill="#FFFFFF")
+    
+    b3_title = f"Cerebro del Sistema · {info['srv_model']}" if info["is_ai"] else f"Cómputo Empresarial · {info['srv_qty']} Nodos {info['srv_model']}"
+    draw.text((b3_x + 40, b3_y + 26), b3_title[:80], font=f_h1, fill="#002781")
+    
+    if info["is_ai"]:
+        draw.text((b3_x + 40, b3_y + 60), f"• {info['gpu_spec'] or 'Aceleradores GPU'} para procesamiento y razonamiento en sitio.", font=f_bold, fill="#0F172A")
+        draw.text((b3_x + 40, b3_y + 86), f"• {info['ram_spec']} para atender alta concurrencia de consultas institucionales.", font=f_body, fill="#334155")
+        draw.text((b3_x + 40, b3_y + 112), "• Despliegue en sitio (Air-Gapped On-Premise): Máxima privacidad y soberanía de datos.", font=f_bold, fill="#059669")
+    else:
+        draw.text((b3_x + 40, b3_y + 60), f"• {info['cpu_spec']} de última generación para máxima densidad de virtualización.", font=f_bold, fill="#0F172A")
+        draw.text((b3_x + 40, b3_y + 86), f"• {info['ram_spec']} con enlaces de red redundantes en alta disponibilidad.", font=f_body, fill="#334155")
+        draw.text((b3_x + 40, b3_y + 112), "• Garantía de continuidad operativa en sitio con soporte ProSupport 7×24.", font=f_bold, fill="#059669")
 
     arr3_y1 = b3_y + b3_h
     arr3_y2 = arr3_y1 + 45
@@ -355,38 +472,40 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.line([(center_x - 280, fork_y), (center_x + 280, fork_y)], fill="#0057FE", width=3)
     draw.line([(center_x, arr3_y2), (center_x, fork_y)], fill="#0057FE", width=3)
 
-    # BLOQUE 4: ALMACENAMIENTO
+    # BLOQUE 4: ALMACENAMIENTO (DINÁMICO)
     b4_w, b4_h = 560, 185
     b4_x = center_x - b4_w - 30
     b4_y = fork_y + 20
     draw.rounded_rectangle([(b4_x + 3, b4_y + 3), (b4_x + b4_w + 3, b4_y + b4_h + 3)], radius=12, fill="#E2E8F0")
     draw.rounded_rectangle([(b4_x, b4_y), (b4_x + b4_w, b4_y + b4_h)], radius=12, fill="#FFFFFF", outline="#D97706", width=2)
-    draw.rounded_rectangle([(b4_x + 25, b4_y - 12), (b4_x + 320, b4_y + 14)], radius=10, fill="#D97706")
-    draw.text((b4_x + 40, b4_y - 6), "ALMACENAMIENTO ULTRARRÁPIDO", font=f_pill, fill="#FFFFFF")
-    draw.text((b4_x + 25, b4_y + 22), "Bóveda Local de Expedientes y Sentencias", font=f_h2, fill="#92400E")
-    draw.text((b4_x + 25, b4_y + 50), "• 92 Terabytes de almacenamiento en discos de estado sólido.", font=f_bold, fill="#0F172A")
-    draw.text((b4_x + 25, b4_y + 74), "• Velocidad instantánea para buscar entre millones de páginas.", font=f_body, fill="#475569")
-    draw.text((b4_x + 25, b4_y + 98), "• Copia de seguridad y protección contra pérdida de información.", font=f_body, fill="#475569")
-    draw.text((b4_x + 25, b4_y + 122), "• Capacidad para almacenar todo el historial judicial del estado.", font=f_body, fill="#475569")
+    draw.rounded_rectangle([(b4_x + 25, b4_y - 12), (b4_x + 360, b4_y + 14)], radius=10, fill="#D97706")
+    draw.text((b4_x + 35, b4_y - 6), "ALMACENAMIENTO EMPRESARIAL", font=f_pill, fill="#FFFFFF")
+    draw.text((b4_x + 25, b4_y + 22), info["storage_title"][:48], font=f_h2, fill="#92400E")
+    draw.text((b4_x + 25, b4_y + 50), "• Discos de estado sólido de alta velocidad para acceso instantáneo.", font=f_bold, fill="#0F172A")
+    draw.text((b4_x + 25, b4_y + 74), "• Controladores redundantes para operación continua sin caídas.", font=f_body, fill="#475569")
+    draw.text((b4_x + 25, b4_y + 98), "• Protección integral de datos con tecnología RAID empresarial.", font=f_body, fill="#475569")
+    draw.text((b4_x + 25, b4_y + 122), "• Capacidad optimizada para crecimiento modular futuro.", font=f_body, fill="#475569")
     draw.text((b4_x + 25, b4_y + 148), "✓ Resguardo 100% privado y confidencial", font=f_pill, fill="#059669")
 
     draw.line([(center_x - 280, fork_y), (center_x - 280, b4_y)], fill="#0057FE", width=3)
     draw.polygon([(center_x - 284, b4_y - 2), (center_x - 276, b4_y - 2), (center_x - 280, b4_y + 6)], fill="#0057FE")
 
-    # BLOQUE 5: SOFTWARE IA
+    # BLOQUE 5: SOFTWARE / CONTINUIDAD (DINÁMICO)
     b5_w, b5_h = 560, 185
     b5_x = center_x + 30
     b5_y = fork_y + 20
     draw.rounded_rectangle([(b5_x + 3, b5_y + 3), (b5_x + b5_w + 3, b5_y + b5_h + 3)], radius=12, fill="#E2E8F0")
     draw.rounded_rectangle([(b5_x, b5_y), (b5_x + b5_w, b5_y + b5_h)], radius=12, fill="#FFFFFF", outline="#7C3AED", width=2)
-    draw.rounded_rectangle([(b5_x + 25, b5_y - 12), (b5_x + 330, b5_y + 14)], radius=10, fill="#7C3AED")
-    draw.text((b5_x + 40, b5_y - 6), "SOFTWARE DE INTELIGENCIA ARTIFICIAL", font=f_pill, fill="#FFFFFF")
-    draw.text((b5_x + 25, b5_y + 22), "Asistente Judicial Privado en Sitio", font=f_h2, fill="#6B21A8")
-    draw.text((b5_x + 25, b5_y + 50), "• Búsqueda por significado (encuentra casos similares de inmediato).", font=f_bold, fill="#0F172A")
-    draw.text((b5_x + 25, b5_y + 74), "• Lee expedientes completos en segundos y resume lo más relevante.", font=f_body, fill="#475569")
-    draw.text((b5_x + 25, b5_y + 98), "• Apoyo para redactar acuerdos y proyectos de sentencia.", font=f_body, fill="#475569")
-    draw.text((b5_x + 25, b5_y + 122), "• Modelo de IA privado: cero suscripciones a nubes externas.", font=f_body, fill="#475569")
-    draw.text((b5_x + 25, b5_y + 148), "✓ Soporte técnico y actualizaciones por 4 años", font=f_pill, fill="#7C3AED")
+    draw.rounded_rectangle([(b5_x + 25, b5_y - 12), (b5_x + 360, b5_y + 14)], radius=10, fill="#7C3AED")
+    
+    b5_pill_title = "PLATAFORMA DE IA Y SOFTWARE" if info["is_ai"] else "RESPALDO Y CONTINUIDAD DE NEGOCIO"
+    draw.text((b5_x + 35, b5_y - 6), b5_pill_title, font=f_pill, fill="#FFFFFF")
+    draw.text((b5_x + 25, b5_y + 22), (info["l5_m1_title"] + " & " + info["l5_m2_title"])[:48], font=f_h2, fill="#6B21A8")
+    draw.text((b5_x + 25, b5_y + 50), f"• {info['l5_m1_title']}: {info['l5_m1_sub']}", font=f_bold, fill="#0F172A")
+    draw.text((b5_x + 25, b5_y + 74), f"• {info['l5_m2_title']}: {info['l5_m2_sub']}", font=f_body, fill="#475569")
+    draw.text((b5_x + 25, b5_y + 98), "• Integración y configuración validada por especialistas certificados MTnet.", font=f_body, fill="#475569")
+    draw.text((b5_x + 25, b5_y + 122), "• Soporte técnico de misión crítica con cobertura integral.", font=f_body, fill="#475569")
+    draw.text((b5_x + 25, b5_y + 148), "✓ Garantía empresarial y soporte en sitio", font=f_pill, fill="#7C3AED")
 
     draw.line([(center_x + 280, fork_y), (center_x + 280, b5_y)], fill="#0057FE", width=3)
     draw.polygon([(center_x + 276, b5_y - 2), (center_x + 284, b5_y - 2), (center_x + 280, b5_y + 6)], fill="#0057FE")
@@ -404,45 +523,50 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
 # =============================================================================
 def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> bytes:
     """
-    Renderiza el diagrama hiperrealista utilizando recortes y stencils fotográficos reales de hardware oficial Dell
+    Renderiza dinámicamente el diagrama hiperrealista utilizando recortes fotográficos oficiales de hardware Dell
     (switches S5244F, servidores PowerEdge con bisel cromado 3D de panal y logo Dell en relieve, PowerStore 2U,
     appliances PowerProtect DM5510/DD6410, monitores e iconos de red corporativa).
-    Idéntico a la referencia técnica oficial aprobada.
+    Adapta automáticamente los servidores, procesadores, memoria, GPUs, almacenamiento y capas de software/respaldo
+    según lo especificado en la cotización y en el anexo técnico del proyecto.
     """
-    meta = payload.get("metadata", {})
-    company = meta.get("company", "Gobierno del Estado")
-    project = meta.get("project", "Infraestructura Empresarial y Cómputo")
+    info = analyze_project_infrastructure(payload)
 
-    W, H = 1800, 1150
+    W, H = 1800, 1200
     img = Image.new("RGB", (W, H), color="#FFFFFF")
     draw = ImageDraw.Draw(img)
 
-    f_band_title = _get_font(18, bold=True)
-    f_card_title = _get_font(14, bold=True)
+    f_title = _get_font(18, bold=True)
+    f_band_title = _get_font(16, bold=True)
+    f_card_title = _get_font(13, bold=True)
     f_body = _get_font(11, bold=False)
     f_bold = _get_font(11, bold=True)
-    f_micro = _get_font(10, bold=False)
+    f_micro = _get_font(9.5, bold=False)
 
-    # 5 Franjas pastel horizontales
+    # Top Brand / Project Banner
+    draw.rectangle([(0, 0), (W, 45)], fill="#0B2555")
+    draw.text((25, 12), "MTnet", font=_get_font(18, bold=True), fill="#00D1FF")
+    banner_text = f"ARQUITECTURA DE INFRAESTRUCTURA — {info['company'].upper()} | {info['project'].upper()} (FOLIO: {info['quote_id']})"
+    draw.text((105, 14), banner_text[:120], font=_get_font(12, bold=True), fill="#FFFFFF")
+
+    y_off = 45
     bands = [
-        (0, 140, "#F5F9FD", "#E2ECF7", "Usuarios y\nAdministración", "#0F2952"),
-        (140, 310, "#EAF7F1", "#D1F0E1", "Capa de Red\n(25/100 GbE)", "#064E3B"),
-        (310, 680, "#EAF4FE", "#CFE4FA", "Capa de Cómputo\n(Servidores Dell PowerEdge)", "#0B3B70"),
-        (680, 890, "#FEF8EA", "#FCEEC7", "Capa de\nAlmacenamiento\nPrimario", "#8A3B00"),
-        (890, H, "#F6F2FE", "#E7DCFB", "Capa de Respaldo\nPowerProtect / IA", "#4A1D80"),
+        (y_off, y_off + 130, "#F5F9FD", "#E2ECF7", "Usuarios y\nAdministración", "#0F2952"),
+        (y_off + 130, y_off + 295, "#EAF7F1", "#D1F0E1", "Capa de Red\n(25/100 GbE)", "#064E3B"),
+        (y_off + 295, y_off + 675, "#EAF4FE", "#CFE4FA", f"Capa de Cómputo\n({info['srv_model']})", "#0B3B70"),
+        (y_off + 675, y_off + 885, "#FEF8EA", "#FCEEC7", "Capa de\nAlmacenamiento\nPrimario", "#8A3B00"),
+        (y_off + 885, H, "#F6F2FE", "#E7DCFB", "Capa de " + ("Software / IA" if info["is_ai"] else "Respaldo"), "#4A1D80"),
     ]
 
     for y1, y2, bg, border, title, col in bands:
         draw.rectangle([(0, y1), (W, y2)], fill=bg, outline=border, width=1)
         draw.line([(0, y2), (W, y2)], fill="#FFFFFF", width=2)
-        draw.text((28, y1 + (y2 - y1)//2 - 18), title, font=f_band_title, fill=col, spacing=6)
+        draw.text((25, y1 + (y2 - y1)//2 - 16), title, font=f_band_title, fill=col, spacing=5)
 
     stencils_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "stencils")
 
     def load_scaled_stencil(filename: str, scale_factor: float) -> Image.Image:
         p = os.path.join(stencils_dir, filename)
         if not os.path.exists(p):
-            # Fallback a recorte local o canvas si faltara
             return Image.new("RGBA", (int(200*scale_factor), int(50*scale_factor)), (50, 50, 50, 255))
         st = Image.open(p).convert("RGBA")
         nw = int(st.width * scale_factor)
@@ -457,166 +581,179 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     mon_s = load_scaled_stencil("pc_monitor.png", 1.70)
     cloud_s = load_scaled_stencil("lan_cloud.png", 1.80)
 
-    # ==========================================
-    # CAPA 1: USUARIOS Y ADMINISTRACIÓN
-    # ==========================================
-    m1_x, m1_y = 360, 20
+    # Layer 1
+    m1_x, m1_y = 360, y_off + 15
     img.paste(mon_s, (m1_x, m1_y), mon_s)
-    draw.text((m1_x - 10, m1_y + mon_s.height + 4), "Administración (Hyper-V / iDRAC)", font=f_micro, fill="#1E293B")
+    draw.text((m1_x - 15, m1_y + mon_s.height + 4), "Administración TI (iDRAC / OOB)", font=f_micro, fill="#1E293B")
 
-    cl_x, cl_y = 700, 26
+    cl_x, cl_y = 700, y_off + 20
     img.paste(cloud_s, (cl_x, cl_y), cloud_s)
-    draw.text((cl_x - 10, cl_y + cloud_s.height + 4), "Red Corporativa LAN", font=f_bold, fill="#0F2952")
+    draw.text((cl_x - 10, cl_y + cloud_s.height + 4), "Red Corporativa LAN / Campus", font=f_bold, fill="#0F2952")
 
-    m2_x, m2_y = 1040, 20
+    m2_x, m2_y = 1040, y_off + 15
     img.paste(mon_s, (m2_x, m2_y), mon_s)
-    draw.text((m2_x, m2_y + mon_s.height + 4), "Usuarios / Aplicaciones", font=f_micro, fill="#1E293B")
+    draw.text((m2_x, m2_y + mon_s.height + 4), "Usuarios / Aplicaciones (APIs)", font=f_micro, fill="#1E293B")
 
-    # ==========================================
-    # CAPA 2: CAPA DE RED (25/100 GbE)
-    # ==========================================
+    # Layer 2
     sw1_x, sw2_x = 310, 830
-    sw_y = 175
-
+    sw_y = y_off + 165
     img.paste(sw_s, (sw1_x, sw_y), sw_s)
-    draw.text((sw1_x + 80, sw_y + sw_s.height + 6), "Dell S5244F-ON (Switch 1)", font=f_bold, fill="#0F172A")
+    draw.text((sw1_x + 80, sw_y + sw_s.height + 6), "Dell S5248F-ON (Switch Core 1)", font=f_bold, fill="#0F172A")
 
     img.paste(sw_s, (sw2_x, sw_y), sw_s)
-    draw.text((sw2_x + 80, sw_y + sw_s.height + 6), "Dell S5244F-ON (Switch 2)", font=f_bold, fill="#0F172A")
+    draw.text((sw2_x + 80, sw_y + sw_s.height + 6), "Dell S5248F-ON (Switch Core 2)", font=f_bold, fill="#0F172A")
 
-    # Trunk 100 GbE ISL
     trunk_x1, trunk_x2 = sw1_x + sw_s.width - 20, sw2_x + 20
     trunk_cy = sw_y + sw_s.height // 2
     draw.rectangle([(trunk_x1 + 30, trunk_cy - 16), (trunk_x2 - 30, trunk_cy + 16)], fill="#EDE9FE", outline="#8B5CF6", width=2)
     draw.text(((trunk_x1 + trunk_x2)//2 - 40, trunk_cy - 12), "2 x 100 GbE", font=f_bold, fill="#6D28D9")
-    draw.text(((trunk_x1 + trunk_x2)//2 - 60, trunk_cy + 4), "(ISL - Alta Disponibilidad)", font=_get_font(9), fill="#4C1D95")
+    draw.text(((trunk_x1 + trunk_x2)//2 - 60, trunk_cy + 4), "(ISL / VLT - Alta Disponibilidad)", font=_get_font(9), fill="#4C1D95")
     draw.line([(trunk_x1, trunk_cy), (trunk_x1 + 30, trunk_cy)], fill="#8B5CF6", width=3)
     draw.line([(trunk_x2 - 30, trunk_cy), (trunk_x2, trunk_cy)], fill="#8B5CF6", width=3)
 
-    # ==========================================
-    # CAPA 3: CÓMPUTO (3 NODOS SERVIDORES DELL)
-    # ==========================================
-    node_w = srv_s.width + 10
-    node_xs = [285, 680, 1075]
-    card_h = 320
-    c3_y = 335
+    # Layer 3
+    c3_y = y_off + 320
+    if info["is_ai"]:
+        card_w = 900
+        card_x = (W - card_w) // 2 - 40
+        card_h = 320
+        draw.rounded_rectangle([(card_x + 4, c3_y + 4), (card_x + card_w + 4, c3_y + card_h + 4)], radius=12, fill="#DCE7F5")
+        draw.rounded_rectangle([(card_x, c3_y), (card_x + card_w, c3_y + card_h)], radius=12, fill="#FFFFFF", outline="#BFDBFE", width=2)
 
-    # Deducir modelo o usar estándar Dell PowerEdge
-    items = payload.get("items", [])
-    srv_desc = "Dell PowerEdge R670"
-    for it in items:
-        desc = it.get("description", "")
-        if "PowerEdge" in desc or "XE7745" in desc or "R470" in desc or "R670" in desc:
-            srv_desc = it.get("part_number", "") or "Dell PowerEdge Enterprise"
-            break
+        draw.rounded_rectangle([(card_x, c3_y), (card_x + card_w, c3_y + 54)], radius=12, fill="#1D4ED8")
+        draw.text((card_x + card_w//2 - 140, c3_y + 8), "Nodo Principal de Cómputo e Inferencia de IA", font=f_bold, fill="#FFFFFF")
+        draw.text((card_x + card_w//2 - 90, c3_y + 30), info["srv_model"], font=f_body, fill="#DBEAFE")
 
-    specs_list = [
-        ["Nodo 1", srv_desc, [
-            "• 2 x Intel Xeon / AMD EPYC",
-            "• 1 TB RAM (16 x 64 GB ECC)",
-            "• Windows Server / Linux Ent.",
-            "• 2 x 25 GbE SFP28",
-            "• BOSS-N1 (RAID 1)",
-            "• iDRAC 10 Enterprise"
-        ]],
-        ["Nodo 2", srv_desc, [
-            "• 2 x Intel Xeon / AMD EPYC",
-            "• 1 TB RAM (16 x 64 GB ECC)",
-            "• Windows Server / Linux Ent.",
-            "• 2 x 25 GbE SFP28",
-            "• BOSS-N1 (RAID 1)",
-            "• iDRAC 10 Enterprise"
-        ]],
-        ["Nodo 3", srv_desc, [
-            "• 2 x Intel Xeon / AMD EPYC",
-            "• 1 TB RAM (16 x 64 GB ECC)",
-            "• Windows Server / Linux Ent.",
-            "• 2 x 25 GbE SFP28",
-            "• BOSS-N1 (RAID 1)",
-            "• iDRAC 10 Enterprise"
-        ]]
-    ]
+        bezel_x = card_x + (card_w - srv_s.width) // 2
+        bezel_y = c3_y + 64
+        img.paste(srv_s, (bezel_x, bezel_y), srv_s)
 
-    for idx, nx in enumerate(node_xs):
-        n_id, n_model, n_bullets = specs_list[idx]
-        draw.rounded_rectangle([(nx + 4, c3_y + 4), (nx + node_w + 4, c3_y + card_h + 4)], radius=10, fill="#DCE7F5")
-        draw.rounded_rectangle([(nx, c3_y), (nx + node_w, c3_y + card_h)], radius=10, fill="#FFFFFF", outline="#BFDBFE", width=2)
+        bullets_left = [
+            '• Procesamiento: ' + info["cpu_spec"],
+            '• Memoria: ' + info["ram_spec"],
+            '• Aceleración IA: ' + (info["gpu_spec"] or 'N/A'),
+            '• Red: 4 x 25 GbE SFP28 LACP Bonding Redundante'
+        ]
+        bullets_right = [
+            '• Almacenamiento OS: BOSS-N1 RAID 1 (2x M.2 NVMe)',
+            '• Bus: PCIe Gen 5.0 x16 Direct-to-GPU',
+            '• Gestión: iDRAC 10 Enterprise + Telemetría',
+            '• Sistema Operativo: Ubuntu Server / Enterprise Linux'
+        ]
+        by = bezel_y + srv_s.height + 15
+        for b in bullets_left:
+            draw.text((card_x + 35, by), b, font=f_body, fill="#1E293B")
+            by += 24
+        by = bezel_y + srv_s.height + 15
+        for b in bullets_right:
+            draw.text((card_x + 480, by), b, font=f_body, fill="#1E293B")
+            by += 24
+    else:
+        node_w = srv_s.width + 10
+        node_xs = [285, 680, 1075]
+        card_h = 320
+        for idx, nx in enumerate(node_xs):
+            draw.rounded_rectangle([(nx + 4, c3_y + 4), (nx + node_w + 4, c3_y + card_h + 4)], radius=10, fill="#DCE7F5")
+            draw.rounded_rectangle([(nx, c3_y), (nx + node_w, c3_y + card_h)], radius=10, fill="#FFFFFF", outline="#BFDBFE", width=2)
+            draw.rounded_rectangle([(nx, c3_y), (nx + node_w, c3_y + 54)], radius=10, fill="#1D4ED8")
+            draw.text((nx + node_w//2 - 30, c3_y + 8), f"Nodo {idx+1}", font=f_bold, fill="#FFFFFF")
+            draw.text((nx + node_w//2 - 60, c3_y + 28), info["srv_model"], font=f_body, fill="#DBEAFE")
 
-        draw.rounded_rectangle([(nx, c3_y), (nx + node_w, c3_y + 54)], radius=10, fill="#1D4ED8")
-        draw.text((nx + node_w//2 - 30, c3_y + 8), n_id, font=f_bold, fill="#FFFFFF")
-        draw.text((nx + node_w//2 - 60, c3_y + 28), n_model[:22], font=f_body, fill="#DBEAFE")
+            bezel_y = c3_y + 60
+            img.paste(srv_s, (nx + 5, bezel_y), srv_s)
 
-        bezel_y = c3_y + 60
-        img.paste(srv_s, (nx + 5, bezel_y), srv_s)
+            specs = [
+                '• ' + info["cpu_spec"],
+                '• ' + info["ram_spec"],
+                '• Windows Server / Enterprise OS',
+                '• 2 x 25 GbE SFP28 Redundantes',
+                '• BOSS-N1 (RAID 1)',
+                '• iDRAC 10 Enterprise'
+            ]
+            by = bezel_y + srv_s.height + 12
+            for b in specs:
+                draw.text((nx + 18, by), b, font=f_body, fill="#334155")
+                by += 22
 
-        by = bezel_y + srv_s.height + 12
-        for b in n_bullets:
-            draw.text((nx + 18, by), b, font=f_body, fill="#334155")
-            by += 22
-
-    # ==========================================
-    # CAPA 4: ALMACENAMIENTO (DELL POWERSTORE)
-    # ==========================================
-    c4_y = 715
+    # Layer 4 (Storage)
+    c4_y = y_off + 705
     store_x = (W - store_s.width) // 2 - 40
-
-    pill_w = 340
+    pill_w = 440
     pill_x = store_x + (store_s.width - pill_w) // 2
     draw.rounded_rectangle([(pill_x, c4_y - 28), (pill_x + pill_w, c4_y + 4)], radius=16, fill="#F59E0B")
-    draw.text((pill_x + 75, c4_y - 20), "Dell PowerStore 1200T", font=f_card_title, fill="#FFFFFF")
-
+    draw.text((pill_x + 25, c4_y - 20), info["storage_title"], font=f_card_title, fill="#FFFFFF")
     img.paste(store_s, (store_x, c4_y + 10), store_s)
 
-    # ==========================================
-    # CAPA 5: RESPALDO (POWERPROTECT)
-    # ==========================================
-    c5_y = 935
+    # Layer 5 (Software / Backup)
+    c5_y = y_off + 925
     pp_w = pp1_s.width
     pp1_x = 340
     pp2_x = 880
 
     draw.rounded_rectangle([(pp1_x, c5_y - 26), (pp1_x + pp_w, c5_y + 4)], radius=14, fill="#7C3AED")
-    draw.text((pp1_x + pp_w//2 - 75, c5_y - 20), "PowerProtect DM5510", font=f_bold, fill="#FFFFFF")
-    img.paste(pp1_s, (pp1_x, c5_y + 10), pp1_s)
+    draw.text((pp1_x + 25, c5_y - 20), info["l5_m1_title"], font=f_bold, fill="#FFFFFF")
 
     draw.rounded_rectangle([(pp2_x, c5_y - 26), (pp2_x + pp_w, c5_y + 4)], radius=14, fill="#7C3AED")
-    draw.text((pp2_x + pp_w//2 - 75, c5_y - 20), "PowerProtect DD6410", font=f_bold, fill="#FFFFFF")
-    img.paste(pp2_s, (pp2_x, c5_y + 10), pp2_s)
+    draw.text((pp2_x + 25, c5_y - 20), info["l5_m2_title"], font=f_bold, fill="#FFFFFF")
 
-    dm_bullets = [
-        "• Administración de respaldos",
-        "• Políticas y programación",
-        "• Gestión de Hyper-V / VMs",
-        "• Recuperación y restauración"
-    ]
-    dd_bullets = [
-        "• Almacenamiento deduplicado",
-        "• Capacidad extendida de protección",
-        "• 2 x módulos 4 x 25 GbE",
-        "• Integración nativa con DM5510"
-    ]
-    by1 = c5_y + pp1_s.height + 16
-    for b in dm_bullets:
-        draw.text((pp1_x + 20, by1), b, font=f_body, fill="#334155")
-        by1 += 18
+    if info["is_ai"]:
+        draw.rounded_rectangle([(pp1_x, c5_y + 8), (pp1_x + pp_w, c5_y + 160)], radius=8, fill="#FFFFFF", outline="#DDD6FE", width=2)
+        draw.rounded_rectangle([(pp2_x, c5_y + 8), (pp2_x + pp_w, c5_y + 160)], radius=8, fill="#FFFFFF", outline="#DDD6FE", width=2)
 
-    by2 = c5_y + pp2_s.height + 16
-    for b in dd_bullets:
-        draw.text((pp2_x + 20, by2), b, font=f_body, fill="#334155")
-        by2 += 18
+        m1_bullets = [
+            '• ' + info["l5_m1_sub"],
+            '• Licencia Enterprise On-Premise con soporte 24x7',
+            '• Capacidad para millones de vectores jurídicos',
+            '• Integración con LangChain, LlamaIndex y NVIDIA NeMo'
+        ]
+        m2_bullets = [
+            '• ' + info["l5_m2_sub"],
+            '• Inferencia privada multi-GPU Llama 3.1 70B+ / DeepSeek',
+            '• Microservicios PaddleOCR NIM y Page Elements NIM',
+            '• 100% On-Premise Air-Gapped (Cero Fuga a Nube)'
+        ]
+        by1 = c5_y + 20
+        for b in m1_bullets:
+            draw.text((pp1_x + 16, by1), b, font=f_micro, fill="#334155")
+            by1 += 22
+        by2 = c5_y + 20
+        for b in m2_bullets:
+            draw.text((pp2_x + 16, by2), b, font=f_micro, fill="#334155")
+            by2 += 22
+        arr_y = c5_y + 80
+        for dx in range(pp1_x + pp_w + 10, pp2_x - 10, 10):
+            draw.line([(dx, arr_y), (dx + 5, arr_y)], fill="#7C3AED", width=3)
+        draw.text(((pp1_x + pp_w + pp2_x)//2 - 40, arr_y - 18), "Pipeline RAG", font=f_micro, fill="#7C3AED")
+    else:
+        img.paste(pp1_s, (pp1_x, c5_y + 10), pp1_s)
+        img.paste(pp2_s, (pp2_x, c5_y + 10), pp2_s)
+        dm_bullets = [
+            '• ' + info["l5_m1_sub"],
+            '• Políticas de protección y retención',
+            '• Recuperación y restauración ante desastres'
+        ]
+        dd_bullets = [
+            '• ' + info["l5_m2_sub"],
+            '• Reducción de datos e inmutabilidad Cyber Recovery',
+            '• Replicación remota cifrada MFR'
+        ]
+        by1 = c5_y + pp1_s.height + 16
+        for b in dm_bullets:
+            draw.text((pp1_x + 16, by1), b, font=f_body, fill="#334155")
+            by1 += 18
+        by2 = c5_y + pp2_s.height + 16
+        for b in dd_bullets:
+            draw.text((pp2_x + 16, by2), b, font=f_body, fill="#334155")
+            by2 += 18
+        arr_y = c5_y + pp1_s.height // 2 + 10
+        for dx in range(pp1_x + pp_w + 10, pp2_x - 10, 10):
+            draw.line([(dx, arr_y), (dx + 5, arr_y)], fill="#64748B", width=3)
+        draw.text(((pp1_x + pp_w + pp2_x)//2 - 50, arr_y - 18), "Flujo de respaldos", font=f_micro, fill="#475569")
 
-    arr_y = c5_y + pp1_s.height // 2 + 10
-    for dx in range(pp1_x + pp_w + 10, pp2_x - 10, 10):
-        draw.line([(dx, arr_y), (dx + 5, arr_y)], fill="#64748B", width=3)
-    draw.text(((pp1_x + pp_w + pp2_x)//2 - 50, arr_y - 18), "Flujo de respaldos", font=f_micro, fill="#475569")
-
-    # ==========================================
-    # LEYENDA DE CONEXIONES Y ESTADÍSTICAS (COLUMNA DERECHA)
-    # ==========================================
+    # Right Column: Legend & Stats
     leg_x = 1500
     leg_w = 275
-
-    leg_y = 15
+    leg_y = y_off + 15
     draw.rounded_rectangle([(leg_x + 3, leg_y + 3), (leg_x + leg_w + 3, leg_y + 163)], radius=8, fill="#CBD5E1")
     draw.rounded_rectangle([(leg_x, leg_y), (leg_x + leg_w, leg_y + 160)], radius=8, fill="#0B2555", outline="#1E3A8A", width=2)
     draw.text((leg_x + 16, leg_y + 12), "Leyenda de Conexiones", font=f_card_title, fill="#FFFFFF")
@@ -625,8 +762,8 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
         ("#1D4ED8", False, "25 GbE (Datos y Cómputo)"),
         ("#8B5CF6", False, "100 GbE (Interconexión / ISL)"),
         ("#059669", False, "Gestión (1 GbE iDRAC OOB)"),
-        ("#DC2626", False, "Almacenamiento (25 GbE / NVMe)"),
-        ("#64748B", True, "Flujo de respaldos / Réplica"),
+        ("#DC2626", False, "Almacenamiento (NVMe / SAN)"),
+        ("#64748B", True, "Flujo de Inferencia / Respaldo"),
     ]
     ly = leg_y + 42
     for col, is_d, label in legend_items:
@@ -638,46 +775,47 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
         draw.text((leg_x + 72, ly - 2), label, font=f_body, fill="#F1F5F9")
         ly += 22
 
-    c1_y = 440
+    # Card 1: Bandwidth / Uplinks
+    c1_y = y_off + 430
     draw.rounded_rectangle([(leg_x + 10, c1_y), (leg_x + leg_w - 10, c1_y + 70)], radius=12, fill="#DBEAFE", outline="#93C5FD", width=2)
-    draw.text((leg_x + 30, c1_y + 14), "4 x 25 GbE por servidor", font=f_bold, fill="#1E3A8A")
-    draw.text((leg_x + 65, c1_y + 38), "(2 por switch)", font=f_body, fill="#2563EB")
+    draw.text((leg_x + 25, c1_y + 14), "4 x 25 GbE hacia Servidor", font=f_bold, fill="#1E3A8A")
+    draw.text((leg_x + 40, c1_y + 38), "2 enlaces por switch (LACP)", font=f_body, fill="#2563EB")
 
-    c2_y = 710
+    # Card 2: Storage Summary
+    c2_y = y_off + 700
     draw.rounded_rectangle([(leg_x, c2_y), (leg_x + leg_w, c2_y + 180)], radius=10, fill="#FEF3C7", outline="#FDE68A", width=2)
     draw.rounded_rectangle([(leg_x + 12, c2_y + 10), (leg_x + leg_w - 12, c2_y + 42)], radius=8, fill="#FDE68A")
-    draw.text((leg_x + 30, c2_y + 16), "8 x 25 GbE total (4 por switch)", font=_get_font(11, bold=True), fill="#92400E")
+    draw.text((leg_x + 25, c2_y + 16), "Configuración Almacenamiento", font=_get_font(11, bold=True), fill="#92400E")
 
-    draw.text((leg_x + 16, c2_y + 52), "Configuración", font=f_bold, fill="#78350F")
+    draw.text((leg_x + 16, c2_y + 52), "Especificación Primaria", font=f_bold, fill="#78350F")
     store_bullets = [
-        "• 12 x SSD NVMe 1.92 TB",
-        "• Controladores duales activos",
-        "• 2 x módulos 4 x 25 GbE",
-        "• Almacenamiento para VMs",
-        "• Alta disponibilidad activa"
+        '• 12 x SSD NVMe Hot-Swap',
+        '• Controladores de Alta Disp.',
+        '• Interfaz Direct-Attach / 25G',
+        '• Latencia ultra-baja (<15 µs)',
+        '• Ingesta masiva optimizada'
     ]
     sy = c2_y + 74
     for b in store_bullets:
         draw.text((leg_x + 16, sy), b, font=f_micro, fill="#78350F")
         sy += 19
 
-    # ==========================================
-    # CABLES Y CONEXIONES ORTOGONALES
-    # ==========================================
-    for nx in node_xs:
-        cx = nx + node_w // 2
-        draw.line([(sw1_x + sw_s.width//2, sw_y + sw_s.height), (cx - 20, c3_y)], fill="#1D4ED8", width=3)
-        draw.line([(sw2_x + sw_s.width//2, sw_y + sw_s.height), (cx + 20, c3_y)], fill="#1D4ED8", width=3)
-
-    for nx in node_xs:
-        cx = nx + node_w // 2
-        draw.line([(cx, c3_y + card_h), (store_x + store_s.width//2, c4_y + 10)], fill="#DC2626", width=3)
+    if info["is_ai"]:
+        card_w = 900
+        card_x = (W - card_w) // 2 - 40
+        draw.line([(sw1_x + sw_s.width//2, sw_y + sw_s.height), (card_x + 250, c3_y)], fill="#1D4ED8", width=3)
+        draw.line([(sw2_x + sw_s.width//2, sw_y + sw_s.height), (card_x + card_w - 250, c3_y)], fill="#1D4ED8", width=3)
+        draw.line([(card_x + card_w//2, c3_y + 320), (store_x + store_s.width//2, c4_y + 10)], fill="#DC2626", width=3)
+    else:
+        node_w = srv_s.width + 10
+        node_xs = [285, 680, 1075]
+        for nx in node_xs:
+            cx = nx + node_w // 2
+            draw.line([(sw1_x + sw_s.width//2, sw_y + sw_s.height), (cx - 20, c3_y)], fill="#1D4ED8", width=3)
+            draw.line([(sw2_x + sw_s.width//2, sw_y + sw_s.height), (cx + 20, c3_y)], fill="#1D4ED8", width=3)
+            draw.line([(cx, c3_y + 320), (store_x + store_s.width//2, c4_y + 10)], fill="#DC2626", width=3)
 
     draw.line([(m1_x + mon_s.width//2, m1_y + mon_s.height), (sw1_x + 40, sw_y)], fill="#059669", width=2)
-    draw.line([(m1_x + 20, m1_y + mon_s.height), (240, m1_y + mon_s.height)], fill="#059669", width=2)
-    draw.line([(240, m1_y + mon_s.height), (240, c4_y + 30)], fill="#059669", width=2)
-    draw.line([(240, c4_y + 30), (store_x, c4_y + 30)], fill="#059669", width=2)
-
     draw.line([(cl_x + 30, cl_y + cloud_s.height), (sw1_x + sw_s.width - 40, sw_y)], fill="#1D4ED8", width=2)
     draw.line([(cl_x + cloud_s.width - 30, cl_y + cloud_s.height), (sw2_x + 40, sw_y)], fill="#1D4ED8", width=2)
 
@@ -687,14 +825,15 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
 
 
 
-# =============================================================================
-# ESTILO 3: DIAGRAMA TÉCNICO DE INGENIERÍA (BLUEPRINT MODULAR L2/L3)
-# =============================================================================
 def _render_technical_block_diagram(payload: Dict[str, Any]) -> bytes:
-    meta = payload.get("metadata", {})
-    company = meta.get("company", "Poder Judicial del Estado de Nuevo León")
-    project = meta.get("project", "Infraestructura IA On-Premise")
-    quote_id = meta.get("quote_id", "SCJ2926-A01")
+    """
+    Diagrama técnico de ingeniería modular L2/L3 y buses de cómputo (Blueprint).
+    Adapta dinámicamente el cliente, proyecto, servidores, procesadores y almacenamiento.
+    """
+    info = analyze_project_infrastructure(payload)
+    company = info["company"]
+    project = info["project"]
+    quote_id = info["quote_id"]
 
     W, H = 1800, 1050
     img = Image.new("RGB", (W, H), color="#071326")
