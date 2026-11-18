@@ -2470,6 +2470,123 @@ async function exportDocument(format) {
   }
 }
 
+/**
+ * ---------------------------------------------------------------------------
+ * CÁLCULO OFICIAL DE FOLIO DE COTIZACIÓN MTNET
+ * Formato: 3 letras + 4 números + guión + 1 letra + 2 números
+ * Ej. GEK1826-A01 (Gobierno del Estado, Noviembre [K], 18 día, 26 año, Ver A, Rev 01)
+ * ---------------------------------------------------------------------------
+ */
+const MONTH_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+
+function extractClientPrefix(company) {
+  const raw = String(company || "").trim().toUpperCase();
+  if (!raw || raw === "CLIENTE" || raw === "SIN CLIENTE") return "MT";
+  
+  const words = raw
+    .replace(/[.,\-_/]/g, " ")
+    .split(/\s+/)
+    .filter(w => !["DE", "DEL", "LA", "EL", "LOS", "LAS", "Y", "E", "EN", "PARA", "POR", "SA", "CV", "SAPI", "S", "A", "C", "V"].includes(w));
+  
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0]).toUpperCase();
+  } else if (words.length === 1 && words[0].length >= 2) {
+    return words[0].slice(0, 2).toUpperCase();
+  } else if (words.length === 1 && words[0].length === 1) {
+    return (words[0] + "T").toUpperCase();
+  }
+  return "MT";
+}
+
+function calculateQuoteFolio(company, major = "A", minor = 1, date = new Date()) {
+  const cli = extractClientPrefix(company);
+  const mLetter = MONTH_LETTERS[date.getMonth()] || "A";
+  const dayStr = String(date.getDate()).padStart(2, "0");
+  const yrStr = String(date.getFullYear()).slice(-2);
+  const majLetter = String(major || "A").toUpperCase()[0];
+  const minStr = String(minor || 1).padStart(2, "0");
+  
+  return `${cli}${mLetter}${dayStr}${yrStr}-${majLetter}${minStr}`;
+}
+
+function autoCalculateQuoteId(force = false) {
+  const companyInput = document.getElementById("meta-company");
+  const quoteInput = document.getElementById("meta-quote-id");
+  const comp = companyInput ? companyInput.value.trim() : (appState.metadata.company || "");
+  
+  let major = "A";
+  let minor = 1;
+  const curr = quoteInput ? quoteInput.value.trim() : (appState.metadata.quote_id || "");
+  const m = curr.match(/-([A-Za-z])(\d{2})$/);
+  if (m) {
+    major = m[1].toUpperCase();
+    minor = parseInt(m[2], 10) || 1;
+  }
+  
+  const newFolio = calculateQuoteFolio(comp, major, minor);
+  if (quoteInput) quoteInput.value = newFolio;
+  appState.metadata.quote_id = newFolio;
+  syncStateFromUI();
+  if (force) {
+    showToast(`⚡ Folio calculado: ${newFolio}`);
+  }
+}
+
+function bumpQuoteRevision(type = "minor") {
+  const quoteInput = document.getElementById("meta-quote-id");
+  const comp = (document.getElementById("meta-company")?.value || appState.metadata.company || "").trim();
+  const curr = quoteInput ? quoteInput.value.trim() : (appState.metadata.quote_id || "");
+  
+  let major = "A";
+  let minor = 1;
+  const m = curr.match(/-([A-Za-z])(\d{2})$/);
+  if (m) {
+    major = m[1].toUpperCase();
+    minor = parseInt(m[2], 10) || 1;
+  }
+  
+  if (type === "minor") {
+    minor += 1;
+    showToast(`Revisión menor incrementada a ${major}${String(minor).padStart(2, "0")}`);
+  } else if (type === "major") {
+    const nextCharCode = major.charCodeAt(0) + 1;
+    major = nextCharCode <= 90 ? String.fromCharCode(nextCharCode) : "Z";
+    minor = 1;
+    showToast(`Versión mayor incrementada a ${major}01`);
+  }
+  
+  const newFolio = calculateQuoteFolio(comp, major, minor);
+  if (quoteInput) quoteInput.value = newFolio;
+  appState.metadata.quote_id = newFolio;
+  syncStateFromUI();
+}
+
+function handleCompanyChange() {
+  syncStateFromUI();
+  const quoteInput = document.getElementById("meta-quote-id");
+  const curr = quoteInput ? quoteInput.value.trim() : "";
+  if (!curr || curr.startsWith("SCJ") || curr.match(/^[A-Z]{3}\d{4}-[A-Z]\d{2}$/)) {
+    autoCalculateQuoteId(false);
+  }
+}
+
+function handleManualQuoteIdChange() {
+  syncStateFromUI();
+}
+
+/**
+ * MODAL DE AYUDA / README IN-APP
+ */
+function openReadmeModal() {
+  const modal = document.getElementById("modal-readme");
+  if (modal) modal.style.display = "flex";
+}
+
+function closeReadmeModal() {
+  const modal = document.getElementById("modal-readme");
+  if (modal) modal.style.display = "none";
+}
+
 function confirmNewProject() {
   if (appState.items.length > 0 || (appState.metadata.company && appState.metadata.company !== "Cliente")) {
     if (!confirm("¿Deseas iniciar un proyecto nuevo y limpiar todos los datos actuales? Te sugerimos guardar tu proyecto actual primero.")) {
