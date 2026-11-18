@@ -57,9 +57,130 @@ def _clean_number(val: Any) -> float:
         return 0.0
 
 
+def _adapt_case(matched_text: str, replacement: str) -> str:
+    if matched_text.isupper():
+        return replacement.upper()
+    elif matched_text[0].isupper():
+        return replacement[0].upper() + replacement[1:]
+    else:
+        return replacement.lower()
+
+
+def _convert_licitacion_to_mtnet_proposal(text: str) -> str:
+    """
+    Convierte el lenguaje de licitación/RFP ('el licitante deberá', 'el proveedor debe de', 'se deberá contar con')
+    al tono afirmativo y formal de propuesta técnica de MTnet ('MTnet suministra y garantiza', 'Esta propuesta incluye...').
+    """
+    if not text:
+        return ""
+    rules = [
+        # Combinaciones específicas verbo + acción
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+suministrar\b", "MTnet suministra"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+entregar\b", "MTnet entrega"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+garantizar\b", "MTnet garantiza"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+incluir\b", "Esta propuesta incluye"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+contar\s+con\b", "Nuestra solución cuenta con"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+realizar\b", "MTnet realiza"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+proporcionar\b", "MTnet proporciona"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+presentar\b", "MTnet presenta"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\s+cumplir(?:\s+con)?\b", "MTnet cumple cabalmente con"),
+        (r"\b(?:el\s+licitante|el\s+proveedor|el\s+prestador(?:\s+de\s+servicios?)?)\s+deber[aá](?:\s+de)?\b", "MTnet se compromete a"),
+        (r"\b(?:el\s+licitante|el\s+proveedor)\s+debe(?:\s+de)?\b", "MTnet"),
+        (r"\b(?:el\s+adjudicado|la\s+empresa\s+adjudicada)\s+deber[aá](?:\s+de)?\b", "MTnet"),
+        (r"\b(?:los\s+licitantes|los\s+proveedores)\s+deber[aá]n(?:\s+de)?\b", "Esta propuesta contempla"),
+        # Formas pasivas e impersonales
+        (r"\bse\s+deber[aá](?:\s+de)?\s+contar\s+con\b", "La solución cuenta con"),
+        (r"\bse\s+deber[aá](?:\s+de)?\s+suministrar\b", "Se suministra"),
+        (r"\bse\s+deber[aá](?:\s+de)?\s+incluir\b", "Se incluye"),
+        (r"\bse\s+deber[aá](?:\s+de)?\s+realizar\b", "Se realiza"),
+        (r"\bse\s+deber[aá](?:\s+de)?\s+entregar\b", "Se entrega"),
+        (r"\bse\s+deber[aá](?:\s+de)?\s+garantizar\b", "Se garantiza"),
+        (r"\bse\s+debe(?:\s+de)?\s+contar\s+con\b", "La solución cuenta con"),
+        (r"\bdeber[aá](?:\s+de)?\s+cumplir\s+con\b", "cumple satisfactoriamente con"),
+        (r"\bdeber[aá](?:\s+de)?\s+incluir\b", "incluye"),
+        (r"\bdeber[aá](?:\s+de)?\s+ser\b", "es"),
+        (r"\bdeber[aá](?:\s+de)?\s+tener\b", "cuenta con"),
+        (r"\bdeber[aá](?:\s+de)?\s+estar\b", "se encuentra"),
+        (r"\bdeber[aá]n\s+ser\b", "son"),
+        (r"\bdeber[aá]n\s+cumplir\b", "cumplen"),
+    ]
+    res = text
+    for pattern, repl in rules:
+        def repl_func(match, r=repl):
+            return _adapt_case(match.group(0), r)
+        res = re.sub(pattern, repl_func, res, flags=re.IGNORECASE)
+    return res
+
+
+def _reconstruct_flowing_paragraphs(text: str) -> List[str]:
+    """
+    Reconstruye párrafos fluidos y continuos eliminando saltos de línea artificiales (hard wraps de PDF/OCR).
+    Mantiene intactos encabezados, subencabezados, requerimientos numerados (1.1, 2.1.1) y viñetas.
+    """
+    if not text:
+        return []
+
+    def is_header_line(s: str) -> bool:
+        if re.match(r"^(\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,65})$", s) and not re.match(r"^\d+\.\d+", s):
+            return True
+        if re.match(r"^(\d+\.\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,80})$", s) and not re.match(r"^\d+\.\d+\.\d+", s):
+            return True
+        return False
+
+    def is_block_lead(s: str) -> bool:
+        if not s:
+            return False
+        if is_header_line(s):
+            return True
+        if re.match(r"^(\d+\.\d+(?:\.\d+)?\.?)\s+", s):
+            return True
+        if s.startswith(("▪", "•", "*", "✓")) or (s.startswith("-") and not s.startswith("--")):
+            return True
+        return False
+
+    raw_lines = [ln.strip() for ln in text.splitlines()]
+    paragraphs: List[str] = []
+    curr: List[str] = []
+
+    for ln in raw_lines:
+        if not ln:
+            if curr:
+                paragraphs.append(" ".join(curr))
+                curr = []
+            continue
+
+        if is_header_line(ln):
+            if curr:
+                paragraphs.append(" ".join(curr))
+                curr = []
+            paragraphs.append(ln)
+            continue
+
+        if is_block_lead(ln):
+            if curr:
+                paragraphs.append(" ".join(curr))
+                curr = []
+            curr.append(ln)
+        else:
+            if not curr:
+                curr.append(ln)
+            else:
+                last = curr[-1]
+                if last.endswith((".", ":", ";")) and len(last) > 35:
+                    paragraphs.append(" ".join(curr))
+                    curr = [ln]
+                else:
+                    curr.append(ln)
+
+    if curr:
+        paragraphs.append(" ".join(curr))
+
+    return paragraphs
+
+
 def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Dict[str, Any]]:
     """
-    Invoca al modelo de lenguaje (Gemini 3.8 Flash) para extracción y redacción estructurada en JSON.
+    Invoca al modelo de lenguaje (Gemini 2.5 Flash) para extracción y redacción estructurada en JSON.
     """
     try:
         from ai_diagrams import get_api_key, text_model
@@ -67,7 +188,7 @@ def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Di
         model_name = text_model()
     except Exception:
         api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        model_name = "gemini-3.8-flash"
+        model_name = "gemini-2.5-flash"
 
     if not api_key or requests is None:
         return None
@@ -1045,32 +1166,37 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
     if fname.endswith(".pdf"):
         raw = _extract_pdf_text(content)
         raw = _clean_annex_noise_lines(raw)
-        paragraphs = [p.strip() for p in raw.splitlines() if p.strip() and not _is_noise_or_email_line(p)]
+        paragraphs = _reconstruct_flowing_paragraphs(raw)
     elif fname.endswith(".docx"):
         doc = docx.Document(io.BytesIO(content))
+        raw_paras = []
         for p in doc.paragraphs:
             txt = _clean_annex_noise_lines(p.text.strip())
             if txt:
-                paragraphs.append(txt)
+                raw_paras.append(txt)
         for t in doc.tables:
             for r in t.rows:
                 row_txt = " | ".join(c.text.strip() for c in r.cells if c.text.strip())
                 if row_txt:
-                    paragraphs.append(row_txt)
+                    raw_paras.append(row_txt)
+        paragraphs = _reconstruct_flowing_paragraphs("\n".join(raw_paras))
     elif fname.endswith(".pptx"):
         prs = pptx.Presentation(io.BytesIO(content))
+        raw_paras = []
         for s in prs.slides:
             for sh in s.shapes:
                 if sh.has_text_frame:
                     t = _clean_annex_noise_lines(sh.text.strip())
                     if t and "CONFIDENCIAL - USO INTERNO" not in t:
-                        paragraphs.append(t)
+                        raw_paras.append(t)
+        paragraphs = _reconstruct_flowing_paragraphs("\n".join(raw_paras))
     else:
         raw = content.decode("utf-8", errors="ignore")
         raw = _clean_annex_noise_lines(raw)
-        paragraphs = [p.strip() for p in raw.splitlines() if p.strip()]
+        paragraphs = _reconstruct_flowing_paragraphs(raw)
 
-    full_text = "\n".join(paragraphs)
+    paragraphs = [_convert_licitacion_to_mtnet_proposal(p) for p in paragraphs if p.strip()]
+    full_text = "\n\n".join(paragraphs)
 
     # Detección especializada de Anexo Técnico del Poder Judicial o IA Enterprise
     is_pjenl_ai = (
@@ -1258,11 +1384,27 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     meta["project"] = project
     meta["scope"] = scope
 
+    # Extraer cuadros de texto existentes y anexos subidos
+    annexes_in = payload.get("annexes", {})
+    word_in = annexes_in.get("word_details", {}) or payload.get("word_details", {})
+    excel_in = annexes_in.get("excel_notes", {}) or payload.get("excel_notes", {})
+    existing_text_context = {
+        "antecedentes": word_in.get("antecedentes", ""),
+        "alcance_tecnico": (word_in.get("alcance_tecnico", "") or "")[:2500],
+        "justificacion": word_in.get("justificacion_tecnica", "") or word_in.get("justificacion", ""),
+        "supuestos": excel_in.get("technical_assumptions", ""),
+    }
+
     target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
     ai_res = _call_gemini_json(
         system_instruction=(
-            f"Eres un Director de Consultoría e Ingeniería Preventa de MTnet Services. "
-            f"Redacta todos los textos de salida en {target_lang_name} (NUNCA copies muletillas habladas). "
+            f"Eres el Director de Consultoría e Ingeniería Preventa de MTnet Services. "
+            f"Interpreta y sintetiza conjuntamente todas las fuentes disponibles: dictado del usuario, cuadros de texto existentes, anexo técnico subido y partidas cotizadas. "
+            f"REGLA DE ORO DE TONO Y VOZ:\n"
+            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, integra y garantiza...', 'Nuestra arquitectura contempla...').\n"
+            f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero (está prohibido escribir 'El licitante deberá', 'El proveedor debe', 'Se deberá contar con'). "
+            f"Transforma cualquier requerimiento o pliego en un compromiso directo y formal de MTnet hacia el cliente.\n"
+            f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'entregables': str}, "
@@ -1271,7 +1413,13 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'current_situation': [str, str, str], 'proposed_solution': [str, str, str]}, "
             "'assistant_reply': str}"
         ),
-        user_content=json.dumps({"language": target_lang_name, "user_voice_dictation": prompt_raw, "metadata": meta, "items": valid_items[:10]}, ensure_ascii=False),
+        user_content=json.dumps({
+            "language": target_lang_name,
+            "user_voice_dictation": prompt_raw,
+            "existing_form_boxes": existing_text_context,
+            "metadata": meta,
+            "items": valid_items[:10],
+        }, ensure_ascii=False),
     )
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
         new_meta = {**meta, **(ai_res.get("metadata") or {})}

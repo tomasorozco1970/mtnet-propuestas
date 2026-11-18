@@ -33,6 +33,7 @@ from docx.oxml.ns import qn, nsdecls
 import pptx
 
 from pricing_engine import calculate_proposal
+from parsers import _reconstruct_flowing_paragraphs, _convert_licitacion_to_mtnet_proposal
 
 
 def _copy_cell_style(src_cell, dst_cell):
@@ -522,9 +523,10 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
     cleaned = re.sub(r"\bJUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO\b", "", cleaned)
     cleaned = re.sub(r"\bALCANCE TÉCNICO DE LA SOLUCIÓN\b", "", cleaned)
 
-    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+    raw_paras = _reconstruct_flowing_paragraphs(cleaned)
+    lines = [_convert_licitacion_to_mtnet_proposal(p) for p in raw_paras if p.strip()]
 
-    # Recorrer línea por línea estructurando según su tipo
+    # Recorrer párrafo por párrafo estructurando según su tipo
     idx = 0
     while idx < len(lines):
         line = lines[idx]
@@ -838,10 +840,13 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             annex_w.get("subtitle", ""),
             size=10.0, bold=True, color=DARK_NAVY, font_name="Space Grotesk", space_before=0, space_after=8
         )
-    for para_txt in str(annex_w.get("antecedentes", "")).split("\n\n"):
-        if para_txt.strip():
+    antecedentes_raw = str(annex_w.get("antecedentes", ""))
+    antecedentes_paras = _reconstruct_flowing_paragraphs(antecedentes_raw)
+    for para_txt in antecedentes_paras:
+        clean_p = _convert_licitacion_to_mtnet_proposal(para_txt.strip())
+        if clean_p:
             add_styled_para(
-                para_txt.strip(),
+                clean_p,
                 size=10.0, bold=False, color=DARK_NAVY, space_before=0, space_after=6,
                 align=WD_ALIGN_PARAGRAPH.JUSTIFY
             )
@@ -873,13 +878,15 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         jr_title.font.bold = True
         jr_title.font.color.rgb = MTNET_BLUE
 
-        for para_txt in str(justificacion_txt).split("\n\n"):
-            if para_txt.strip():
+        justificacion_paras = _reconstruct_flowing_paragraphs(str(justificacion_txt))
+        for para_txt in justificacion_paras:
+            clean_j = _convert_licitacion_to_mtnet_proposal(para_txt.strip())
+            if clean_j:
                 jp_txt = j_cell.add_paragraph()
                 jp_txt.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
                 jp_txt.paragraph_format.space_before = Pt(2)
                 jp_txt.paragraph_format.space_after = Pt(4)
-                jr_txt = jp_txt.add_run(para_txt.strip())
+                jr_txt = jp_txt.add_run(clean_j)
                 jr_txt.font.name = "Inter Tight Light"
                 jr_txt.font.size = Pt(9.5)
                 jr_txt.font.color.rgb = DARK_NAVY

@@ -83,7 +83,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_origin_regex=r".*",
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -139,17 +140,24 @@ async def api_parse_quote(
     language: Optional[str] = Form("Español"),
 ):
     """
-    Fuente 2: Recibe una cotización de proveedor/mayorista (archivo .xlsx, .xlsm, .csv, .docx o texto)
+    Fuente 2: Recibe una cotización de proveedor/mayorista (archivo .pdf, .xlsx, .xlsm, .csv, .docx o texto)
     y devuelve las partidas con sus costos base listos para cotizar.
     """
-    is_en = (language or "").strip().lower() in ("inglés", "ingles", "en", "english")
-    if file and file.filename:
-        content = await file.read()
-        return parse_supplier_quote_file(file.filename, content, default_currency, is_en=is_en)
-    elif raw_text and raw_text.strip():
-        return parse_supplier_quote_text(raw_text, default_currency, is_en=is_en)
-    else:
-        raise HTTPException(status_code=400, detail="Proporcione un archivo o texto con la cotización de proveedor.")
+    try:
+        is_en = (language or "").strip().lower() in ("inglés", "ingles", "en", "english")
+        if file and file.filename:
+            content = await file.read()
+            return parse_supplier_quote_file(file.filename, content, default_currency, is_en=is_en)
+        elif raw_text and raw_text.strip():
+            return parse_supplier_quote_text(raw_text, default_currency, is_en=is_en)
+        else:
+            raise HTTPException(status_code=400, detail="Proporcione un archivo o texto con la cotización de proveedor.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Error al analizar cotización: {str(exc)}")
 
 
 @app.post("/api/parse-annex")
@@ -159,16 +167,23 @@ async def api_parse_annex(
     target_scope: str = Form("all"),
 ):
     """
-    Fuente 3: Recibe un Anexo Técnico/Descriptivo (.docx, .pptx, .txt, .md o texto)
+    Fuente 3: Recibe un Anexo Técnico/Descriptivo (.pdf, .docx, .pptx, .txt, .md o texto)
     y clasifica la información para Notas del Excel, Detalle del Word y Diapositivas de la Presentación.
     """
-    if file and file.filename:
-        content = await file.read()
-        return parse_annex_content(file.filename, content, target_scope)
-    elif raw_text and raw_text.strip():
-        return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope)
-    else:
-        raise HTTPException(status_code=400, detail="Proporcione un archivo o texto de anexo técnico.")
+    try:
+        if file and file.filename:
+            content = await file.read()
+            return parse_annex_content(file.filename, content, target_scope)
+        elif raw_text and raw_text.strip():
+            return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope)
+        else:
+            raise HTTPException(status_code=400, detail="Proporcione un archivo o texto de anexo técnico.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Error al procesar anexo técnico: {str(exc)}")
 
 
 @app.post("/api/deduce-annex")

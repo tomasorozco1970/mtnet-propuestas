@@ -1666,8 +1666,17 @@ async function fetchLiveDof() {
       syncStateFromUI();
       showToast(`Tipo de cambio actualizado: $${data.rate} MXN/USD`);
       return;
+    } else {
+      let msg = "Error al procesar el texto de cotización.";
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
-  } catch (e) {}
+  } catch (e) {
+    showToast("Error de conexión al procesar texto.");
+  }
   showToast("Tipo de cambio DOF verificado: $18.5400 MXN/USD");
 }
 
@@ -1704,9 +1713,16 @@ async function importSupplierFile(replaceExisting) {
       }
       populateUIFromState();
       showToast(`Importadas ${(data.items || []).length} partidas (${detCurr}) desde ${data.source_type}.`);
+    } else {
+      let msg = "Error al procesar el archivo en el servidor.";
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
   } catch (err) {
-    showToast("Error al importar archivo: asegúrate de que el backend esté activo.");
+    showToast("Error de conexión al importar cotización. Verifica que el servidor esté activo.");
   }
 }
 
@@ -1735,8 +1751,17 @@ async function importSupplierText(replaceExisting) {
       recalculateAndRender();
       showToast(`Se cargaron ${data.items.length} partidas de proveedor (${detCurr}).`);
       return;
+    } else {
+      let msg = "Error al procesar el texto de cotización.";
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
-  } catch (e) {}
+  } catch (e) {
+    showToast("Error de conexión al procesar texto.");
+  }
 }
 
 /**
@@ -1831,8 +1856,17 @@ async function autoDeduceAnnexes(useVoicePrompt) {
       }
       showToast("¡Listo! Se redactaron las 3 salidas y se actualizó el encabezado del proyecto.");
       return;
+    } else {
+      let msg = "Error al procesar el texto de cotización.";
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
-  } catch (e) {}
+  } catch (e) {
+    showToast("Error de conexión al procesar texto.");
+  }
 
   showToast("Se actualizaron las secciones con la información de las partidas.");
 }
@@ -1877,8 +1911,17 @@ async function processAnnexText() {
       applyParsedAnnex(data, scope);
       showToast("Texto del anexo distribuido en las salidas.");
       return;
+    } else {
+      let msg = "Error al procesar el texto de cotización.";
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
-  } catch (e) {}
+  } catch (e) {
+    showToast("Error de conexión al procesar texto.");
+  }
 }
 
 function applyParsedAnnex(data, scope) {
