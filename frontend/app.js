@@ -8,7 +8,7 @@
  * - Asistente de Voz (Dictado a Viva Voz) + Chat y Auto-Deducción Técnica en Anexos
  */
 
-const API_BASE = window.location.protocol.startsWith("http") && window.location.port
+const API_BASE = window.location.protocol.startsWith("http")
   ? ""
   : "http://127.0.0.1:8080";
 
