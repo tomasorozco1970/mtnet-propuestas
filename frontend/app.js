@@ -1537,8 +1537,20 @@ function removeItem(idx) {
 
 function clearAllItems() {
   appState.items = [];
+  if (appState.travel_table) {
+    appState.travel_table.include_in_summary = false;
+    appState.travel_table.personas = 0;
+    appState.travel_table.dias = 0;
+    appState.travel_table.avion = 0;
+    appState.travel_table.comidas = 0;
+    appState.travel_table.hotel = 0;
+    appState.travel_table.taxis = 0;
+    appState.travel_table.otros = 0;
+    appState.travel_table.rows = [];
+  }
+  openSubCostRows = {};
   recalculateAndRender();
-  showToast("Se limpiaron las partidas.");
+  showToast("Se limpiaron las partidas, viáticos y gastos adicionales. Parámetros y márgenes listos.");
 }
 
 function loadPreset(presetName) {

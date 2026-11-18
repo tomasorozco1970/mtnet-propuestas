@@ -4,8 +4,8 @@ Genera diagramas visuales de alta resolución (1800 x 1050 px) en tres estilos e
 
 1. 'conceptual': 📊 Diagrama Conceptual Ejecutivo (Cuadritos limpios y sencillos sin saturación técnica,
    diseñado para Directores y C-Level que no son de TI).
-2. 'hyperrealistic': 🖼️ Render Hiperrealista Fotorrealista (Estilo oficial Dell Enterprise con biseles 3D
-   cromados facetados, logos metálicos, jaulas de puertos, franjas pastel y caja de leyenda de conexiones).
+2. 'hyperrealistic': 🖼️ Render Hiperrealista Fotorrealista (Hardware Físico Real de Fábrica Dell con biseles 3D
+   cromados facetados, logos metálicos, jaulas de puertos, monitores fotográficos, franjas pastel y leyenda de conexiones).
 3. 'technical': 📐 Diagrama Técnico de Ingeniería (Blueprint detallado L2/L3, buses PCIe Gen 5, LACP y memoria
    para ingenieros de sistemas y redes).
 """
@@ -17,7 +17,7 @@ import math
 import os
 import re
 from typing import Dict, Any, Optional, List
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 try:
     import requests
@@ -98,7 +98,7 @@ def generate_architecture_diagram(payload: Dict[str, Any], mode: str = "conceptu
     """
     Punto de entrada principal. Genera el diagrama de arquitectura según el estilo seleccionado:
     - 'conceptual': 📊 Diagrama Conceptual Ejecutivo (cuadritos sencillos de alto nivel para Directores).
-    - 'hyperrealistic': 🖼️ Render Hiperrealista Fotorrealista (estilo oficial Dell con hardware fotográfico).
+    - 'hyperrealistic': 🖼️ Render Hiperrealista Fotorrealista (hardware físico real estilo oficial Dell con stencils).
     - 'technical' o 'block': 📐 Diagrama Técnico de Ingeniería (blueprint detallado L2/L3 y buses PCIe).
     """
     clean_mode = str(mode or "conceptual").lower().strip()
@@ -118,6 +118,146 @@ def generate_architecture_diagram(payload: Dict[str, Any], mode: str = "conceptu
 
 
 # =============================================================================
+# GENERADORES DE COMPONENTES DE HARDWARE FOTORREALISTA EN ALTA RESOLUCIÓN (STENCILS)
+# =============================================================================
+def _draw_photorealistic_switch(w: int = 440, h: int = 68) -> Image.Image:
+    """Genera un cutout PNG fotorrealista del Switch Dell S5248F-ON (1U) con acabado metálico real."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    # Chasis base negro mate electrostático
+    d.rounded_rectangle([(0, 0), (w, h)], radius=4, fill=(15, 20, 32, 255), outline=(5, 8, 15, 255), width=2)
+    # Gradiente metálico horizontal
+    for y in range(2, h - 2):
+        shade = int(22 + 10 * math.cos(y / h * math.pi))
+        d.line([(20, y), (w - 20, y)], fill=(shade, shade + 2, shade + 8, 255))
+
+    # Orejas de rack plateadas de aluminio pulido con tornillos
+    for ex in [0, w - 20]:
+        d.rectangle([(ex, 0), (ex + 20, h)], fill=(165, 175, 188, 255), outline=(110, 120, 135, 255))
+        d.ellipse([(ex + 5, 10), (ex + 15, 20)], fill=(30, 38, 50, 255), outline=(70, 80, 95, 255))
+        d.ellipse([(ex + 5, h - 20), (ex + 15, h - 10)], fill=(30, 38, 50, 255), outline=(70, 80, 95, 255))
+
+    # 24 jaulas SFP28 (12 columnas x 2 filas) con marcos metálicos y profundidad
+    for c in range(12):
+        px = 30 + c * 18
+        # Puerto superior
+        d.rectangle([(px, 14), (px + 14, 28)], fill=(5, 8, 15, 255), outline=(90, 100, 115, 255), width=1)
+        d.line([(px + 3, 21), (px + 11, 21)], fill=(200, 160, 40, 255))  # Pines dorados
+        # Puerto inferior
+        d.rectangle([(px, 32), (px + 14, 46)], fill=(5, 8, 15, 255), outline=(90, 100, 115, 255), width=1)
+        d.line([(px + 3, 39), (px + 11, 39)], fill=(200, 160, 40, 255))
+        # LEDs de enlace bicolor iluminados
+        d.ellipse([(px + 3, 8), (px + 9, 13)], fill=(16, 185, 129, 255))
+        d.ellipse([(px + 3, 48), (px + 9, 53)], fill=(16, 185, 129, 255))
+
+    # 4 jaulas QSFP28 100G de alta velocidad
+    for q in range(4):
+        qx = 260 + q * 26
+        d.rectangle([(qx, 16), (qx + 22, 44)], fill=(3, 105, 161, 255), outline=(56, 189, 248, 255), width=1)
+        d.ellipse([(qx + 8, 8), (qx + 14, 14)], fill=(0, 210, 254, 255))
+
+    # Serigrafía y marca
+    f_s = _get_font(9, bold=True)
+    d.text((370, 26), "S5248F-ON", font=f_s, fill=(240, 245, 255, 255))
+    return im
+
+
+def _draw_photorealistic_server_xe7745(w: int = 940, h: int = 76) -> Image.Image:
+    """Genera el chasis 4U fotorrealista con el bisel cromado 3D de panal de abeja oficial de Dell."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    # Chasis titanio oscuro
+    d.rounded_rectangle([(0, 0), (w, h)], radius=4, fill=(12, 16, 26, 255), outline=(5, 8, 15, 255), width=2)
+
+    # Orejas de montaje de rack en plata metálica
+    for ex in [0, w - 26]:
+        d.rectangle([(ex, 0), (ex + 26, h)], fill=(160, 170, 182, 255), outline=(100, 110, 125, 255))
+        for oy in [14, h - 14]:
+            d.ellipse([(ex + 7, oy - 6), (ex + 19, oy + 6)], fill=(30, 40, 55, 255), outline=(70, 80, 95, 255))
+
+    # Rejilla hexagonal panal cromada tridimensional Dell (Honeycomb Bezel)
+    step = 16
+    for row, y in enumerate(range(10, h - 10, 14)):
+        offset = 8 if (row % 2 == 1) else 0
+        for x in range(36 + offset, w - 190, step):
+            # Interior oscuro
+            d.polygon([(x + 4, y), (x + 8, y + 3), (x + 8, y + 8), (x + 4, y + 11), (x, y + 8), (x, y + 3)], fill=(4, 7, 14, 255))
+            # Brillo cromado superior (Highlight blanco/plata)
+            d.line([(x, y + 3), (x + 4, y), (x + 8, y + 3)], fill=(225, 235, 250, 255), width=1)
+            # Sombra cromada inferior
+            d.line([(x + 8, y + 8), (x + 4, y + 11), (x, y + 8)], fill=(85, 95, 115, 255), width=1)
+
+    # Emblema Circular Dell Cromado en el Centro con relieve
+    cx, cy = (w - 190) // 2 + 18, h // 2
+    d.ellipse([(cx - 24, cy - 24), (cx + 24, cy + 24)], fill=(30, 38, 50, 255), outline=(225, 235, 250, 255), width=2)
+    d.ellipse([(cx - 20, cy - 20), (cx + 20, cy + 20)], outline=(110, 120, 135, 255), width=1)
+    f_dell = _get_font(12, bold=True)
+    d.text((cx - 16, cy - 8), "DELL", font=f_dell, fill=(255, 255, 255, 255))
+
+    # Pantalla LCD iDRAC10 retroiluminada a la derecha
+    lcd_x1, lcd_y1, lcd_x2, lcd_y2 = w - 180, 14, w - 36, h - 14
+    d.rectangle([(lcd_x1, lcd_y1), (lcd_x2, lcd_y2)], fill=(2, 132, 199, 255), outline=(56, 189, 248, 255), width=1)
+    f_lcd = _get_font(9, bold=True, mono=True)
+    d.text((lcd_x1 + 10, lcd_y1 + 14), "● iDRAC10 · OPTIMAL", font=f_lcd, fill=(255, 255, 255, 255))
+
+    return im
+
+
+def _draw_photorealistic_storage_powerstore(w: int = 680, h: int = 65) -> Image.Image:
+    """Genera la matriz de almacenamiento con la parrilla cromada facetada tridimensional tipo PowerStore."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    # Chasis titanio
+    d.rounded_rectangle([(0, 0), (w, h)], radius=4, fill=(15, 20, 30, 255), outline=(5, 8, 15, 255), width=2)
+
+    # Orejas de montaje
+    for ex in [0, w - 22]:
+        d.rectangle([(ex, 0), (ex + 22, h)], fill=(160, 170, 185, 255), outline=(100, 110, 125, 255))
+        d.ellipse([(ex + 6, 12), (ex + 16, 22)], fill=(30, 38, 50, 255))
+        d.ellipse([(ex + 6, h - 22), (ex + 16, h - 12)], fill=(30, 38, 50, 255))
+
+    # Parrilla de lazos facetados cromados entrelazados (Dell PowerStore Style)
+    step = 28
+    for row, y in enumerate(range(10, h - 12, 16)):
+        offset = 14 if (row % 2 == 1) else 0
+        for x in range(32 + offset, w - 32, step):
+            d.polygon([(x + 10, y), (x + 20, y + 6), (x + 20, y + 14), (x + 10, y + 20), (x, y + 14), (x, y + 6)], fill=(8, 12, 20, 255))
+            d.line([(x, y + 14), (x, y + 6), (x + 10, y), (x + 20, y + 6)], fill=(235, 245, 255, 255), width=2)
+            d.line([(x + 20, y + 6), (x + 20, y + 14), (x + 10, y + 20), (x, y + 14)], fill=(100, 115, 135, 255), width=1)
+
+    # Emblema central Dell
+    cx, cy = w // 2, h // 2
+    d.ellipse([(cx - 24, cy - 20), (cx + 24, cy + 20)], fill=(35, 45, 60, 255), outline=(235, 245, 255, 255), width=2)
+    f_d = _get_font(11, bold=True)
+    d.text((cx - 15, cy - 7), "DELL", font=f_d, fill=(255, 255, 255, 255))
+    return im
+
+
+def _draw_photorealistic_monitor(w: int = 110, h: int = 95, screen_color: tuple = (2, 132, 199, 255)) -> Image.Image:
+    """Genera un monitor fotográfico de pantalla plana IPS con reflejos y peana metálica."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    # Marco negro delgado
+    d.rounded_rectangle([(8, 4), (w - 8, 62)], radius=4, fill=(20, 25, 35, 255), outline=(60, 70, 85, 255), width=2)
+    # Pantalla encendida
+    d.rectangle([(13, 9), (w - 13, 57)], fill=screen_color)
+    # Reflejo especular diagonal en la pantalla
+    for y in range(9, 32):
+        alpha = int(110 * (1 - (y - 9) / 23))
+        d.line([(13, y), (w - 13, y)], fill=(200, 230, 255, alpha))
+
+    # Cuello metálico
+    d.rectangle([(w // 2 - 4, 62), (w // 2 + 4, 78)], fill=(160, 170, 185, 255), outline=(100, 110, 125, 255))
+    # Peana metálica
+    d.rounded_rectangle([(w // 2 - 28, 78), (w // 2 + 28, 86)], radius=3, fill=(180, 190, 205, 255), outline=(120, 130, 145, 255))
+    return im
+
+
+# =============================================================================
 # ESTILO 1: DIAGRAMA CONCEPTUAL EJECUTIVO (CUADRITOS LIMPIOS PARA DIRECTORES)
 # =============================================================================
 def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
@@ -129,7 +269,6 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     meta = payload.get("metadata", {})
     company = meta.get("company", "Poder Judicial del Estado de Nuevo León")
     project = meta.get("project", "Solución de Inteligencia Artificial On-Premise")
-    quote_id = meta.get("quote_id", "SCJ2926-A01")
 
     W, H = 1800, 1050
     img = Image.new("RGB", (W, H), color="#F8FAFC")
@@ -143,7 +282,6 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     f_bold = _get_font(12, bold=True)
     f_pill = _get_font(11, bold=True)
 
-    # 1. Cabecera Corporativa MTnet Limpia
     draw.rectangle([(0, 0), (W, 85)], fill="#FFFFFF", outline="#E2E8F0", width=1)
     draw.rectangle([(0, 85), (W, 88)], fill="#0057FE")
     draw.text((50, 22), "MTnet ≈", font=_get_font(24, bold=True), fill="#0057FE")
@@ -155,33 +293,27 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.rounded_rectangle([(badge_x, 24), (badge_x + badge_w, 64)], radius=8, fill="#EFF6FF", outline="#BFDBFE", width=1)
     draw.text((badge_x + 22, 34), "VISTA EJECUTIVA GENERAL", font=f_pill, fill="#1D4ED8")
 
-    # -------------------------------------------------------------------------
-    # 5 BLOQUES CONCEPTUALES GRANDES Y ESTILIZADOS
-    # -------------------------------------------------------------------------
     center_x = W // 2
 
-    # BLOQUE 1 (SUPERIOR): USUARIOS Y PERSONAL INSTITUCIONAL
+    # BLOQUE 1: USUARIOS
     b1_w, b1_h = 750, 115
     b1_x = center_x - b1_w // 2
     b1_y = 115
-    # Sombra sutil
     draw.rounded_rectangle([(b1_x + 3, b1_y + 3), (b1_x + b1_w + 3, b1_y + b1_h + 3)], radius=12, fill="#E2E8F0")
     draw.rounded_rectangle([(b1_x, b1_y), (b1_x + b1_w, b1_y + b1_h)], radius=12, fill="#FFFFFF", outline="#3B82F6", width=2)
-    # Píldora superior
     draw.rounded_rectangle([(b1_x + 30, b1_y - 12), (b1_x + 320, b1_y + 14)], radius=10, fill="#3B82F6")
     draw.text((b1_x + 45, b1_y - 6), "USUARIOS Y PERSONAL DEL PJENL", font=f_pill, fill="#FFFFFF")
     draw.text((b1_x + 30, b1_y + 26), "Jueces, secretarios, proyectistas y áreas jurídicas del Poder Judicial", font=f_h2, fill="#0F172A")
     draw.text((b1_x + 30, b1_y + 54), "• Acceso directo y seguro desde sus computadoras a consultas, búsqueda de sentencias y dictámenes.", font=f_body, fill="#475569")
     draw.text((b1_x + 30, b1_y + 76), "• Interfaz amigable tipo asistente de trabajo que responde dudas con base en expedientes reales.", font=f_body, fill="#475569")
 
-    # Flecha 1 hacia Red
     arr1_x = center_x
     arr1_y1 = b1_y + b1_h
     arr1_y2 = arr1_y1 + 45
     draw.line([(arr1_x, arr1_y1), (arr1_x, arr1_y2)], fill="#3B82F6", width=4)
     draw.polygon([(arr1_x - 6, arr1_y2 - 2), (arr1_x + 6, arr1_y2 - 2), (arr1_x, arr1_y2 + 8)], fill="#3B82F6")
 
-    # BLOQUE 2: EQUIPOS DE RED (CONEXIÓN Y COMUNICACIÓN)
+    # BLOQUE 2: RED
     b2_w, b2_h = 750, 110
     b2_x = center_x - b2_w // 2
     b2_y = arr1_y2 + 10
@@ -193,37 +325,32 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.text((b2_x + 30, b2_y + 52), "• Comunica a todos los usuarios con el servidor de inteligencia artificial sin retrasos.", font=f_body, fill="#475569")
     draw.text((b2_x + 30, b2_y + 74), "• Si un equipo llegara a fallar, el segundo entra automáticamente para que el servicio nunca se detenga.", font=f_body, fill="#475569")
 
-    # Flecha 2 hacia Servidor
     arr2_y1 = b2_y + b2_h
     arr2_y2 = arr2_y1 + 45
     draw.line([(arr1_x, arr2_y1), (arr1_x, arr2_y2)], fill="#10B981", width=4)
     draw.polygon([(arr1_x - 6, arr2_y2 - 2), (arr1_x + 6, arr2_y2 - 2), (arr1_x, arr2_y2 + 8)], fill="#10B981")
 
-    # BLOQUE 3 (CENTRAL DOMINANTE): SERVIDOR DE INTELIGENCIA ARTIFICIAL
+    # BLOQUE 3: SERVIDOR IA
     b3_w, b3_h = 920, 160
     b3_x = center_x - b3_w // 2
     b3_y = arr2_y2 + 10
     draw.rounded_rectangle([(b3_x + 4, b3_y + 4), (b3_x + b3_w + 4, b3_y + b3_h + 4)], radius=14, fill="#CBD5E1")
     draw.rounded_rectangle([(b3_x, b3_y), (b3_x + b3_w, b3_y + b3_h)], radius=14, fill="#FFFFFF", outline="#0057FE", width=3)
-    # Píldora grande azul
     draw.rounded_rectangle([(b3_x + 40, b3_y - 14), (b3_x + 440, b3_y + 16)], radius=12, fill="#0057FE")
     draw.text((b3_x + 55, b3_y - 7), "SERVIDOR PRINCIPAL DE INTELIGENCIA ARTIFICIAL", font=_get_font(12, bold=True), fill="#FFFFFF")
-
     draw.text((b3_x + 40, b3_y + 26), "Cerebro del Sistema · Servidor de Alto Desempeño Dell con 4 Aceleradores de IA", font=f_h1, fill="#002781")
     draw.text((b3_x + 40, b3_y + 60), "• 4 Tarjetas Aceleradoras de IA (GPUs NVIDIA) para leer, entender y razonar sentencias jurídicas al instante.", font=f_bold, fill="#0F172A")
     draw.text((b3_x + 40, b3_y + 86), "• 768 GB de memoria de trabajo para atender decenas de consultas de usuarios al mismo tiempo sin trabarse.", font=f_body, fill="#334155")
     draw.text((b3_x + 40, b3_y + 112), "• Instalado en sitio (On-Premise): los datos NUNCA salen a internet ni a servidores públicos de terceros.", font=f_bold, fill="#059669")
 
-    # Flechas divididas hacia Almacenamiento y Plataforma
     arr3_y1 = b3_y + b3_h
     arr3_y2 = arr3_y1 + 45
     draw.line([(arr1_x, arr3_y1), (arr1_x, arr3_y2)], fill="#0057FE", width=4)
-    # Rama izquierda y derecha
     fork_y = arr3_y2 + 10
     draw.line([(center_x - 280, fork_y), (center_x + 280, fork_y)], fill="#0057FE", width=3)
     draw.line([(center_x, arr3_y2), (center_x, fork_y)], fill="#0057FE", width=3)
 
-    # BLOQUE 4 (INFERIOR IZQUIERDA): ALMACENAMIENTO DE DOCUMENTOS
+    # BLOQUE 4: ALMACENAMIENTO
     b4_w, b4_h = 560, 185
     b4_x = center_x - b4_w - 30
     b4_y = fork_y + 20
@@ -231,7 +358,6 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.rounded_rectangle([(b4_x, b4_y), (b4_x + b4_w, b4_y + b4_h)], radius=12, fill="#FFFFFF", outline="#D97706", width=2)
     draw.rounded_rectangle([(b4_x + 25, b4_y - 12), (b4_x + 320, b4_y + 14)], radius=10, fill="#D97706")
     draw.text((b4_x + 40, b4_y - 6), "ALMACENAMIENTO ULTRARRÁPIDO", font=f_pill, fill="#FFFFFF")
-
     draw.text((b4_x + 25, b4_y + 22), "Bóveda Local de Expedientes y Sentencias", font=f_h2, fill="#92400E")
     draw.text((b4_x + 25, b4_y + 50), "• 92 Terabytes de almacenamiento en discos de estado sólido.", font=f_bold, fill="#0F172A")
     draw.text((b4_x + 25, b4_y + 74), "• Velocidad instantánea para buscar entre millones de páginas.", font=f_body, fill="#475569")
@@ -239,11 +365,10 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.text((b4_x + 25, b4_y + 122), "• Capacidad para almacenar todo el historial judicial del estado.", font=f_body, fill="#475569")
     draw.text((b4_x + 25, b4_y + 148), "✓ Resguardo 100% privado y confidencial", font=f_pill, fill="#059669")
 
-    # Flecha a Bloque 4
     draw.line([(center_x - 280, fork_y), (center_x - 280, b4_y)], fill="#0057FE", width=3)
     draw.polygon([(center_x - 284, b4_y - 2), (center_x - 276, b4_y - 2), (center_x - 280, b4_y + 6)], fill="#0057FE")
 
-    # BLOQUE 5 (INFERIOR DERECHA): PLATAFORMA DE IA Y BÚSQUEDA
+    # BLOQUE 5: SOFTWARE IA
     b5_w, b5_h = 560, 185
     b5_x = center_x + 30
     b5_y = fork_y + 20
@@ -251,7 +376,6 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.rounded_rectangle([(b5_x, b5_y), (b5_x + b5_w, b5_y + b5_h)], radius=12, fill="#FFFFFF", outline="#7C3AED", width=2)
     draw.rounded_rectangle([(b5_x + 25, b5_y - 12), (b5_x + 330, b5_y + 14)], radius=10, fill="#7C3AED")
     draw.text((b5_x + 40, b5_y - 6), "SOFTWARE DE INTELIGENCIA ARTIFICIAL", font=f_pill, fill="#FFFFFF")
-
     draw.text((b5_x + 25, b5_y + 22), "Asistente Judicial Privado en Sitio", font=f_h2, fill="#6B21A8")
     draw.text((b5_x + 25, b5_y + 50), "• Búsqueda por significado (encuentra casos similares de inmediato).", font=f_bold, fill="#0F172A")
     draw.text((b5_x + 25, b5_y + 74), "• Lee expedientes completos en segundos y resume lo más relevante.", font=f_body, fill="#475569")
@@ -259,11 +383,9 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     draw.text((b5_x + 25, b5_y + 122), "• Modelo de IA privado: cero suscripciones a nubes externas.", font=f_body, fill="#475569")
     draw.text((b5_x + 25, b5_y + 148), "✓ Soporte técnico y actualizaciones por 4 años", font=f_pill, fill="#7C3AED")
 
-    # Flecha a Bloque 5
     draw.line([(center_x + 280, fork_y), (center_x + 280, b5_y)], fill="#0057FE", width=3)
     draw.polygon([(center_x + 276, b5_y - 2), (center_x + 284, b5_y - 2), (center_x + 280, b5_y + 6)], fill="#0057FE")
 
-    # Barra inferior de pie
     draw.rectangle([(0, H - 40), (W, H)], fill="#F1F5F9", outline="#E2E8F0", width=1)
     draw.text((50, H - 28), "MTnet · Solución Llave en Mano: Suministro, Instalación, Puesta en Marcha y Garantía Empresarial en Sitio 7×24", font=f_pill, fill="#64748B")
 
@@ -277,15 +399,13 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
 # =============================================================================
 def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> bytes:
     """
-    Renderiza el diagrama hiperrealista con acabado fotorrealista de hardware oficial de Dell
-    (bisel metálico 3D cromado con textura hexagonal, logo central Dell, pantalla iDRAC iluminada,
-    orejas de rack plateadas, jaulas de puertos metálicas) sobre las 5 capas con franjas pastel suaves
-    y la caja de Leyenda de Conexiones idéntica a la referencia de Dell.
+    Renderiza el diagrama hiperrealista con acabado FOTORREALISTA de hardware físico oficial de Dell
+    (biseles 3D cromados facetados, logos metálicos, jaulas de puertos metálicas, monitores fotográficos)
+    montado sobre las 5 capas con franjas pastel suaves y la caja de Leyenda de Conexiones idéntica a la referencia.
     """
     meta = payload.get("metadata", {})
     company = meta.get("company", "Poder Judicial del Estado de Nuevo León")
     project = meta.get("project", "Infraestructura IA On-Premise")
-    quote_id = meta.get("quote_id", "SCJ2926-A01")
 
     W, H = 1800, 1050
     img = Image.new("RGB", (W, H), color="#FFFFFF")
@@ -296,7 +416,6 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     f_body = _get_font(10, bold=False)
     f_bold = _get_font(10, bold=True)
     f_micro = _get_font(9, mono=True)
-    f_pill = _get_font(10, bold=True)
 
     left_margin = 210
     content_w = 1260
@@ -319,7 +438,7 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
 
     # LEYENDA DE CONEXIONES (Esquina Superior Derecha)
     leg_x, leg_y, leg_w, leg_h = W - 310, 16, 290, 155
-    draw.rounded_rectangle([(leg_x + 3, leg_y + 3), (leg_x + leg_w + 3, leg_y + leg_h + 3)], radius=8, fill="#E2E8F0")
+    draw.rounded_rectangle([(leg_x + 4, leg_y + 4), (leg_x + leg_w + 4, leg_y + leg_h + 4)], radius=8, fill="#CBD5E1")
     draw.rounded_rectangle([(leg_x, leg_y), (leg_x + leg_w, leg_y + leg_h)], radius=8, fill="#0F172A", outline="#1E293B", width=2)
     draw.text((leg_x + 16, leg_y + 12), "Leyenda de Conexiones", font=_get_font(12, bold=True), fill="#FFFFFF")
 
@@ -341,70 +460,52 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
         draw.text((leg_x + 68, ly - 1), l_text, font=f_body, fill="#F1F5F9")
         ly += 22
 
-    # CAPA 1: USUARIOS Y ADMINISTRACIÓN
-    c1_y = 25
-    t1_x = left_margin + 60
-    # Monitor de administración con brillo
-    draw.rounded_rectangle([(t1_x + 40, c1_y + 8), (t1_x + 110, c1_y + 54)], radius=4, fill="#1E293B", outline="#475569", width=2)
-    draw.rectangle([(t1_x + 48, c1_y + 16), (t1_x + 102, c1_y + 46)], fill="#0284C7")
-    draw.rectangle([(t1_x + 72, c1_y + 54), (t1_x + 78, c1_y + 64)], fill="#475569")
-    draw.rectangle([(t1_x + 60, c1_y + 64), (t1_x + 90, c1_y + 68)], fill="#475569")
-    draw.text((t1_x + 10, c1_y + 74), "Administración PJENL", font=f_bold, fill="#0F172A")
-    draw.text((t1_x + 16, c1_y + 90), "(Hyper-V / iDRAC)", font=f_micro, fill="#64748B")
+    # CAPA 1: USUARIOS Y ADMINISTRACIÓN CON MONITORES FOTOGRÁFICOS
+    c1_y = 20
+    # Monitor 1: Administración
+    m1_img = _draw_photorealistic_monitor(105, 88, screen_color=(2, 132, 199, 255))
+    t1_x = left_margin + 90
+    img.paste(m1_img, (t1_x, c1_y), m1_img)
+    draw.text((t1_x - 10, c1_y + 92), "Administración PJENL", font=f_bold, fill="#0F172A")
+    draw.text((t1_x + 2, c1_y + 107), "(Hyper-V / iDRAC)", font=f_micro, fill="#64748B")
 
+    # Nube Central LAN
     cloud_x = left_margin + 460
+    draw.rounded_rectangle([(cloud_x + 3, c1_y + 23), (cloud_x + 243, c1_y + 75)], radius=18, fill="#E2E8F0")
     draw.rounded_rectangle([(cloud_x, c1_y + 20), (cloud_x + 240, c1_y + 72)], radius=18, fill="#FFFFFF", outline="#0284C7", width=2)
     draw.text((cloud_x + 36, c1_y + 34), "Red Corporativa LAN", font=f_bold, fill="#0284C7")
     draw.text((cloud_x + 62, c1_y + 50), "Campus PJENL", font=f_micro, fill="#64748B")
 
-    t2_x = left_margin + 860
-    draw.rounded_rectangle([(t2_x + 40, c1_y + 8), (t2_x + 110, c1_y + 54)], radius=4, fill="#1E293B", outline="#475569", width=2)
-    draw.rectangle([(t2_x + 48, c1_y + 16), (t2_x + 102, c1_y + 46)], fill="#10B981")
-    draw.rectangle([(t2_x + 72, c1_y + 54), (t2_x + 78, c1_y + 64)], fill="#475569")
-    draw.rectangle([(t2_x + 60, c1_y + 64), (t2_x + 90, c1_y + 68)], fill="#475569")
-    draw.text((t2_x + 15, c1_y + 74), "Usuarios / Aplicaciones", font=f_bold, fill="#0F172A")
-    draw.text((t2_x + 32, c1_y + 90), "(APIs / Sentencias)", font=f_micro, fill="#64748B")
+    # Monitor 2: Usuarios / Aplicaciones
+    m2_img = _draw_photorealistic_monitor(105, 88, screen_color=(16, 185, 129, 255))
+    t2_x = left_margin + 880
+    img.paste(m2_img, (t2_x, c1_y), m2_img)
+    draw.text((t2_x - 10, c1_y + 92), "Usuarios / Aplicaciones", font=f_bold, fill="#0F172A")
+    draw.text((t2_x + 6, c1_y + 107), "(APIs / Sentencias)", font=f_micro, fill="#64748B")
 
-    # CAPA 2: SWITCHES DELL S5248F-ON (FOTORREALISTAS)
+    # CAPA 2: SWITCHES DELL S5248F-ON FOTORREALISTAS
     c2_y = 158
-    sw_card_w = 420
-    sw_card_h = 75
+    sw_w, sw_h = 440, 68
 
-    # Switch 1 con orejas de rack plateadas y bisel metálico
+    # Switch 1 Cutout Fotográfico
     sw1_x = left_margin + 60
-    draw.rounded_rectangle([(sw1_x + 2, c2_y + 2), (sw1_x + sw_card_w + 2, c2_y + sw_card_h + 2)], radius=4, fill="#CBD5E1")
-    draw.rounded_rectangle([(sw1_x, c2_y), (sw1_x + sw_card_w, c2_y + sw_card_h)], radius=4, fill="#0F172A", outline="#334155", width=2)
-    # Orejas de rack plata metálica
-    draw.rectangle([(sw1_x, c2_y), (sw1_x + 16, c2_y + sw_card_h)], fill="#94A3B8", outline="#64748B")
-    draw.rectangle([(sw1_x + sw_card_w - 16, c2_y), (sw1_x + sw_card_w, c2_y + sw_card_h)], fill="#94A3B8", outline="#64748B")
-    # Jaulas SFP28 con pines y LEDs
-    for px in range(sw1_x + 24, sw1_x + 280, 16):
-        draw.rectangle([(px, c2_y + 18), (px + 12, c2_y + 36)], fill="#020617", outline="#475569", width=1)
-        draw.ellipse([(px + 3, c2_y + 10), (px + 9, c2_y + 16)], fill="#10B981")
-    # Jaulas 100G QSFP28
-    for qx in range(sw1_x + 300, sw1_x + 390, 24):
-        draw.rectangle([(qx, c2_y + 16), (qx + 18, c2_y + 42)], fill="#0369A1", outline="#38BDF8", width=1)
-        draw.ellipse([(qx + 6, c2_y + 8), (qx + 12, c2_y + 14)], fill="#00D2FE")
-    draw.text((sw1_x + 22, c2_y + 50), "Dell S5248F-ON (Switch 1)", font=f_bold, fill="#F8FAFC")
+    sw1_img = _draw_photorealistic_switch(sw_w, sw_h)
+    # Sombra del switch
+    draw.rounded_rectangle([(sw1_x + 4, c2_y + 4), (sw1_x + sw_w + 4, c2_y + sw_h + 4)], radius=4, fill="#CBD5E1")
+    img.paste(sw1_img, (sw1_x, c2_y), sw1_img)
+    draw.text((sw1_x + 130, c2_y + sw_h + 6), "Dell S5248F-ON (Switch 1)", font=f_bold, fill="#0F172A")
 
-    # Switch 2
-    sw2_x = left_margin + 620
-    draw.rounded_rectangle([(sw2_x + 2, c2_y + 2), (sw2_x + sw_card_w + 2, c2_y + sw_card_h + 2)], radius=4, fill="#CBD5E1")
-    draw.rounded_rectangle([(sw2_x, c2_y), (sw2_x + sw_card_w, c2_y + sw_card_h)], radius=4, fill="#0F172A", outline="#334155", width=2)
-    draw.rectangle([(sw2_x, c2_y), (sw2_x + 16, c2_y + sw_card_h)], fill="#94A3B8", outline="#64748B")
-    draw.rectangle([(sw2_x + sw_card_w - 16, c2_y), (sw2_x + sw_card_w, c2_y + sw_card_h)], fill="#94A3B8", outline="#64748B")
-    for px in range(sw2_x + 24, sw2_x + 280, 16):
-        draw.rectangle([(px, c2_y + 18), (px + 12, c2_y + 36)], fill="#020617", outline="#475569", width=1)
-        draw.ellipse([(px + 3, c2_y + 10), (px + 9, c2_y + 16)], fill="#10B981")
-    for qx in range(sw2_x + 300, sw2_x + 390, 24):
-        draw.rectangle([(qx, c2_y + 16), (qx + 18, c2_y + 42)], fill="#0369A1", outline="#38BDF8", width=1)
-        draw.ellipse([(qx + 6, c2_y + 8), (qx + 12, c2_y + 14)], fill="#00D2FE")
-    draw.text((sw2_x + 22, c2_y + 50), "Dell S5248F-ON (Switch 2)", font=f_bold, fill="#F8FAFC")
+    # Switch 2 Cutout Fotográfico
+    sw2_x = left_margin + 600
+    sw2_img = _draw_photorealistic_switch(sw_w, sw_h)
+    draw.rounded_rectangle([(sw2_x + 4, c2_y + 4), (sw2_x + sw_w + 4, c2_y + sw_h + 4)], radius=4, fill="#CBD5E1")
+    img.paste(sw2_img, (sw2_x, c2_y), sw2_img)
+    draw.text((sw2_x + 130, c2_y + sw_h + 6), "Dell S5248F-ON (Switch 2)", font=f_bold, fill="#0F172A")
 
     # Enlace VLT horizontal morado entre switches
-    vlt_start_x = sw1_x + sw_card_w
+    vlt_start_x = sw1_x + sw_w
     vlt_end_x = sw2_x
-    vlt_y = c2_y + 32
+    vlt_y = c2_y + 34
     draw.line([(vlt_start_x, vlt_y), (vlt_end_x, vlt_y)], fill="#8B5CF6", width=4)
     pill_vlt_w = 170
     pill_vlt_x = vlt_start_x + (vlt_end_x - vlt_start_x - pill_vlt_w) // 2
@@ -414,63 +515,41 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     # Píldora lateral derecha
     p_tor_x = right_margin_x
     p_tor_y = c2_y + 16
-    draw.rounded_rectangle([(p_tor_x + 2, p_tor_y + 2), (p_tor_x + 240, p_tor_y + 44)], radius=8, fill="#E2E8F0")
-    draw.rounded_rectangle([(p_tor_x, p_tor_y), (p_tor_x + 238, p_tor_y + 42)], radius=8, fill="#E0F2FE", outline="#0284C7", width=1)
+    draw.rounded_rectangle([(p_tor_x + 3, p_tor_y + 3), (p_tor_x + 240, p_tor_y + 46)], radius=8, fill="#CBD5E1")
+    draw.rounded_rectangle([(p_tor_x, p_tor_y), (p_tor_x + 238, p_tor_y + 44)], radius=8, fill="#E0F2FE", outline="#0284C7", width=1)
     draw.text((p_tor_x + 16, p_tor_y + 8), "Alta Disponibilidad ToR", font=f_bold, fill="#0369A1")
     draw.text((p_tor_x + 16, p_tor_y + 24), "Redundancia Activa L2/L3 Wire-Speed", font=f_micro, fill="#0284C7")
 
     draw.line([(cloud_x + 60, c1_y + 72), (cloud_x + 60, c2_y), (sw1_x + 200, c2_y)], fill="#2563EB", width=2)
     draw.line([(cloud_x + 180, c1_y + 72), (cloud_x + 180, c2_y), (sw2_x + 200, c2_y)], fill="#2563EB", width=2)
-    draw.line([(t1_x + 75, c1_y + 98), (t1_x + 75, c2_y + 60)], fill="#10B981", width=2)
+    draw.line([(t1_x + 50, c1_y + 88), (t1_x + 50, c2_y + 34), (sw1_x, c2_y + 34)], fill="#10B981", width=2)
 
-    # CAPA 3: SERVIDOR DELL POWEREDGE XE7745 (BISEL 3D CROMADO FACETADO)
+    # CAPA 3: SERVIDOR DELL POWEREDGE XE7745 (CHASIS REAL FOTOGRÁFICO)
     c3_y = 338
     srv_card_w = 980
-    srv_card_h = 220
+    srv_card_h = 222
     srv_card_x = left_margin + 60
 
-    draw.rounded_rectangle([(srv_card_x + 3, c3_y + 3), (srv_card_x + srv_card_w + 3, c3_y + srv_card_h + 3)], radius=8, fill="#CBD5E1")
+    # Sombra del contenedor
+    draw.rounded_rectangle([(srv_card_x + 4, c3_y + 4), (srv_card_x + srv_card_w + 4, c3_y + srv_card_h + 4)], radius=8, fill="#CBD5E1")
     draw.rounded_rectangle([(srv_card_x, c3_y), (srv_card_x + srv_card_w, c3_y + srv_card_h)], radius=8, fill="#FFFFFF", outline="#0284C7", width=2)
 
+    # Píldora superior
     pill_srv_w = 480
     pill_srv_x = srv_card_x + (srv_card_w - pill_srv_w) // 2
     draw.rounded_rectangle([(pill_srv_x, c3_y - 12), (pill_srv_x + pill_srv_w, c3_y + 14)], radius=12, fill="#0057FE", outline="#002781", width=1)
     draw.text((pill_srv_x + 28, c3_y - 6), "Servidor IA Principal · Dell PowerEdge XE7745 (4U)", font=f_card_title, fill="#FFFFFF")
 
-    # Bisel frontal realista 3D con textura hexagonal panal Dell
-    bz_x = srv_card_x + 25
-    bz_y = c3_y + 26
-    bz_w = srv_card_w - 50
-    bz_h = 50
-    draw.rounded_rectangle([(bz_x, bz_y), (bz_x + bz_w, bz_y + bz_h)], radius=4, fill="#0F172A", outline="#475569", width=2)
-    # Orejas de montaje de rack en plata
-    draw.rectangle([(bz_x, bz_y), (bz_x + 20, bz_y + bz_h)], fill="#94A3B8", outline="#64748B")
-    draw.rectangle([(bz_x + bz_w - 20, bz_y), (bz_x + bz_w, bz_y + bz_h)], fill="#94A3B8", outline="#64748B")
-    # Tornillos EIA
-    draw.ellipse([(bz_x + 6, bz_y + 8), (bz_x + 14, bz_y + 16)], fill="#334155")
-    draw.ellipse([(bz_x + 6, bz_y + 34), (bz_x + 14, bz_y + 42)], fill="#334155")
-    draw.ellipse([(bz_x + bz_w - 14, bz_y + 8), (bz_x + bz_w - 6, bz_y + 16)], fill="#334155")
-    draw.ellipse([(bz_x + bz_w - 14, bz_y + 34), (bz_x + bz_w - 6, bz_y + 42)], fill="#334155")
-
-    # Rejilla hexagonal panal cromada con brillo metálico
-    for hx in range(bz_x + 30, bz_x + bz_w - 190, 14):
-        draw.ellipse([(hx, bz_y + 10), (hx + 8, bz_y + 22)], fill="#1E293B", outline="#94A3B8")
-        draw.ellipse([(hx + 7, bz_y + 24), (hx + 15, bz_y + 36)], fill="#1E293B", outline="#94A3B8")
-
-    # Emblema Circular Dell Cromado en el Centro
-    logo_cx = bz_x + bz_w // 2 - 10
-    logo_cy = bz_y + bz_h // 2
-    draw.ellipse([(logo_cx - 24, logo_cy - 20), (logo_cx + 24, logo_cy + 20)], fill="#0F172A", outline="#E2E8F0", width=2)
-    draw.text((logo_cx - 16, logo_cy - 10), "DELL", font=_get_font(12, bold=True), fill="#FFFFFF")
-
-    # LCD diagnóstica iDRAC10 a la derecha
-    draw.rectangle([(bz_x + bz_w - 180, bz_y + 10), (bz_x + bz_w - 28, bz_y + 40)], fill="#0369A1", outline="#38BDF8")
-    draw.text((bz_x + bz_w - 170, bz_y + 18), "● iDRAC10 · OPTIMAL", font=_get_font(9, bold=True, mono=True), fill="#FFFFFF")
+    # Chasis Fotográfico Real Dell con rejilla panal 3D y emblema cromado
+    srv_bezel_w = srv_card_w - 40
+    srv_bezel_h = 76
+    srv_img = _draw_photorealistic_server_xe7745(srv_bezel_w, srv_bezel_h)
+    img.paste(srv_img, (srv_card_x + 20, c3_y + 24), srv_img)
 
     # Viñetas
     col1_x = srv_card_x + 35
     col2_x = srv_card_x + 510
-    v_y = c3_y + 90
+    v_y = c3_y + 112
 
     bullets_col1 = [
         ("• 2 × Procesadores AMD EPYC 9655", " (192 Cores / 384 Hilos, 2.60 GHz, 384MB Cache)"),
@@ -486,59 +565,52 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     for b_bold, b_desc in bullets_col1:
         draw.text((col1_x, v_y), b_bold, font=f_bold, fill="#0F172A")
         draw.text((col1_x + draw.textlength(b_bold, font=f_bold), v_y), b_desc, font=f_body, fill="#334155")
-        v_y += 36
+        v_y += 34
 
-    v_y = c3_y + 90
+    v_y = c3_y + 112
     for b_bold, b_desc in bullets_col2:
         draw.text((col2_x, v_y), b_bold, font=f_bold, fill="#0F172A")
         draw.text((col2_x + draw.textlength(b_bold, font=f_bold), v_y), b_desc, font=f_body, fill="#334155")
-        v_y += 36
+        v_y += 34
 
     # Píldora lateral derecha
     p_comp_x = right_margin_x
     p_comp_y = c3_y + 40
-    draw.rounded_rectangle([(p_comp_x + 2, p_comp_y + 2), (p_comp_x + 240, p_comp_y + 54)], radius=8, fill="#CBD5E1")
+    draw.rounded_rectangle([(p_comp_x + 3, p_comp_y + 3), (p_comp_x + 240, p_comp_y + 54)], radius=8, fill="#CBD5E1")
     draw.rounded_rectangle([(p_comp_x, p_comp_y), (p_comp_x + 238, p_comp_y + 52)], radius=8, fill="#E0F2FE", outline="#0284C7", width=1)
     draw.text((p_comp_x + 16, p_comp_y + 10), "4 × 25 GbE hacia Servidor", font=f_bold, fill="#0369A1")
     draw.text((p_comp_x + 16, p_comp_y + 28), "2 enlaces redundantes por Switch", font=f_micro, fill="#0284C7")
 
-    draw.line([(sw1_x + 160, c2_y + sw_card_h), (sw1_x + 160, c3_y), (srv_card_x + 160, c3_y)], fill="#2563EB", width=3)
-    draw.line([(sw1_x + 220, c2_y + sw_card_h), (sw1_x + 220, c3_y), (srv_card_x + 220, c3_y)], fill="#2563EB", width=3)
-    draw.line([(sw2_x + 160, c2_y + sw_card_h), (sw2_x + 160, c3_y), (srv_card_x + srv_card_w - 220, c3_y)], fill="#2563EB", width=3)
-    draw.line([(sw2_x + 220, c2_y + sw_card_h), (sw2_x + 220, c3_y), (srv_card_x + srv_card_w - 160, c3_y)], fill="#2563EB", width=3)
+    draw.line([(sw1_x + 160, c2_y + sw_h), (sw1_x + 160, c3_y), (srv_card_x + 160, c3_y)], fill="#2563EB", width=3)
+    draw.line([(sw1_x + 220, c2_y + sw_h), (sw1_x + 220, c3_y), (srv_card_x + 220, c3_y)], fill="#2563EB", width=3)
+    draw.line([(sw2_x + 160, c2_y + sw_h), (sw2_x + 160, c3_y), (srv_card_x + srv_card_w - 220, c3_y)], fill="#2563EB", width=3)
+    draw.line([(sw2_x + 220, c2_y + sw_h), (sw2_x + 220, c3_y), (srv_card_x + srv_card_w - 160, c3_y)], fill="#2563EB", width=3)
 
-    # CAPA 4: ALMACENAMIENTO PRIMARIO (ESTILO POWERSTORE / BEZEL CROMADO)
+    # CAPA 4: ALMACENAMIENTO PRIMARIO (CHASIS POWERSTORE FOTOGRÁFICO)
     c4_y = 595
-    st_card_w = 680
-    st_card_h = 160
-    st_card_x = left_margin + 210
+    st_card_w = 720
+    st_card_h = 175
+    st_card_x = left_margin + 190
 
-    draw.rounded_rectangle([(st_card_x + 3, c4_y + 3), (st_card_x + st_card_w + 3, c4_y + st_card_h + 3)], radius=8, fill="#CBD5E1")
+    draw.rounded_rectangle([(st_card_x + 4, c4_y + 4), (st_card_x + st_card_w + 4, c4_y + st_card_h + 4)], radius=8, fill="#CBD5E1")
     draw.rounded_rectangle([(st_card_x, c4_y), (st_card_x + st_card_w, c4_y + st_card_h)], radius=8, fill="#FFFFFF", outline="#D97706", width=2)
 
-    pill_st_w = 420
+    pill_st_w = 440
     pill_st_x = st_card_x + (st_card_w - pill_st_w) // 2
     draw.rounded_rectangle([(pill_st_x, c4_y - 12), (pill_st_x + pill_st_w, c4_y + 14)], radius=12, fill="#F59E0B", outline="#B45309", width=1)
     draw.text((pill_st_x + 24, c4_y - 6), "Matriz Direct-Attach NVMe E3.s Gen 5 (92.16 TB)", font=f_card_title, fill="#FFFFFF")
 
-    # Frontal estilo PowerStore con entramado hexagonal metálico
-    st_bz_x = st_card_x + 25
-    st_bz_y = c4_y + 24
-    st_bz_w = st_card_w - 50
-    st_bz_h = 42
-    draw.rounded_rectangle([(st_bz_x, st_bz_y), (st_bz_x + st_bz_w, st_bz_y + st_bz_h)], radius=4, fill="#0F172A", outline="#475569", width=2)
-    for bx in range(st_bz_x + 14, st_bz_x + st_bz_w - 60, 44):
-        draw.rectangle([(bx, st_bz_y + 8), (bx + 36, st_bz_y + 34)], fill="#1E293B", outline="#94A3B8", width=1)
-        draw.ellipse([(bx + 16, st_bz_y + 12), (bx + 20, st_bz_y + 16)], fill="#10B981")
-    draw.text((st_bz_x + st_bz_w - 55, st_bz_y + 14), "NVMe", font=_get_font(9, bold=True), fill="#F59E0B")
+    # Cutout PowerStore Fotográfico
+    pst_img = _draw_photorealistic_storage_powerstore(st_card_w - 40, 65)
+    img.paste(pst_img, (st_card_x + 20, c4_y + 24), pst_img)
 
-    draw.text((st_card_x + 35, c4_y + 78), "• 12 × SSD NVMe E3.s 7.68 TB Gen 5 Hot-Swap (Capacidad Bruta: 92.16 TB)", font=f_bold, fill="#0F172A")
-    draw.text((st_card_x + 35, c4_y + 102), "• Bus Directo PCIe 5.0 x4 (>14,000 MB/s por disco) sin cuellos de botella de red", font=f_body, fill="#334155")
-    draw.text((st_card_x + 35, c4_y + 124), "• Ingesta ultrarrápida para millones de sentencias jurídicas, base vectorial y pesos LLM", font=f_body, fill="#334155")
+    draw.text((st_card_x + 35, c4_y + 98), "• 12 × SSD NVMe E3.s 7.68 TB Gen 5 Hot-Swap (Capacidad Bruta: 92.16 TB)", font=f_bold, fill="#0F172A")
+    draw.text((st_card_x + 35, c4_y + 120), "• Bus Directo PCIe 5.0 x4 (>14,000 MB/s por disco) sin cuellos de botella de red", font=f_body, fill="#334155")
+    draw.text((st_card_x + 35, c4_y + 142), "• Ingesta ultrarrápida para millones de sentencias jurídicas, base vectorial y pesos LLM", font=f_body, fill="#334155")
 
     p_st_x = right_margin_x
     p_st_y = c4_y + 10
-    draw.rounded_rectangle([(p_st_x + 2, p_st_y + 2), (p_st_x + 240, p_st_y + 130)], radius=8, fill="#CBD5E1")
+    draw.rounded_rectangle([(p_st_x + 3, p_st_y + 3), (p_st_x + 240, p_st_y + 130)], radius=8, fill="#CBD5E1")
     draw.rounded_rectangle([(p_st_x, p_st_y), (p_st_x + 238, p_st_y + 128)], radius=8, fill="#FEF3C7", outline="#D97706", width=1)
     draw.text((p_st_x + 16, p_st_y + 10), "Configuración Almacenamiento", font=f_bold, fill="#92400E")
     draw.text((p_st_x + 16, p_st_y + 32), "• 12 × NVMe 7.68 TB E3.s", font=f_micro, fill="#78350F")
@@ -547,16 +619,16 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     draw.text((p_st_x + 16, p_st_y + 86), "• Latencia ultra-baja <15 µs", font=f_micro, fill="#78350F")
     draw.text((p_st_x + 16, p_st_y + 104), "• Respaldo BOSS-N1 RAID 1", font=f_micro, fill="#78350F")
 
-    draw.line([(st_card_x + 120, c3_y + srv_card_h), (st_card_x + 120, c4_y)], fill="#DC2626", width=3)
-    draw.line([(st_card_x + st_card_w - 120, c3_y + srv_card_h), (st_card_x + st_card_w - 120, c4_y)], fill="#DC2626", width=3)
+    draw.line([(st_card_x + 140, c3_y + srv_card_h), (st_card_x + 140, c4_y)], fill="#DC2626", width=3)
+    draw.line([(st_card_x + st_card_w - 140, c3_y + srv_card_h), (st_card_x + st_card_w - 140, c4_y)], fill="#DC2626", width=3)
 
-    # CAPA 5: SOFTWARE, RAG Y BASE VECTORIAL
+    # CAPA 5: SOFTWARE, RAG Y BASE VECTORIAL CON PROFUNDIDAD
     c5_y = 805
     mod_w = 460
     mod_h = 175
 
     m1_x = left_margin + 60
-    draw.rounded_rectangle([(m1_x + 2, c5_y + 2), (m1_x + mod_w + 2, c5_y + mod_h + 2)], radius=6, fill="#CBD5E1")
+    draw.rounded_rectangle([(m1_x + 3, c5_y + 3), (m1_x + mod_w + 3, c5_y + mod_h + 3)], radius=6, fill="#CBD5E1")
     draw.rounded_rectangle([(m1_x, c5_y), (m1_x + mod_w, c5_y + mod_h)], radius=6, fill="#FFFFFF", outline="#7C3AED", width=2)
     draw.rounded_rectangle([(m1_x + 20, c5_y - 10), (m1_x + mod_w - 20, c5_y + 14)], radius=10, fill="#7C3AED", outline="#5B21B6")
     draw.text((m1_x + 40, c5_y - 5), "Milvus Enterprise Vector DB (Acelerada por GPU)", font=_get_font(11, bold=True), fill="#FFFFFF")
@@ -569,7 +641,7 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     draw.text((m1_x + 20, c5_y + 138), "• Resguardo 100% On-Premise (Soberanía Absoluta de Datos)", font=f_micro, fill="#059669")
 
     m2_x = left_margin + 580
-    draw.rounded_rectangle([(m2_x + 2, c5_y + 2), (m2_x + mod_w + 2, c5_y + mod_h + 2)], radius=6, fill="#CBD5E1")
+    draw.rounded_rectangle([(m2_x + 3, c5_y + 3), (m2_x + mod_w + 3, c5_y + mod_h + 3)], radius=6, fill="#CBD5E1")
     draw.rounded_rectangle([(m2_x, c5_y), (m2_x + mod_w, c5_y + mod_h)], radius=6, fill="#FFFFFF", outline="#7C3AED", width=2)
     draw.rounded_rectangle([(m2_x + 20, c5_y - 10), (m2_x + mod_w - 20, c5_y + 14)], radius=10, fill="#7C3AED", outline="#5B21B6")
     draw.text((m2_x + 35, c5_y - 5), "NVIDIA AI Enterprise (NIM Microservicios 70B+)", font=_get_font(11, bold=True), fill="#FFFFFF")

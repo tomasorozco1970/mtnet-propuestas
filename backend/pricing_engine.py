@@ -31,9 +31,9 @@ DEFAULT_GP_BY_CATEGORY: Dict[str, float] = {
 DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
     "metadata": {
         "quote_id": "SCJ2926-A01",
-        "company": "Gobierno de Chiapas",
-        "contact": "Dirección de Infraestructura Tecnológica",
-        "email": "contacto@chiapas.gob.mx",
+        "company": "GOB. NUEVO LEON",
+        "contact": "Dirección de Informática",
+        "email": "contacto@nl.gob.mx",
         "project": "Equipos de cómputo",
         "scope": "Solo suministro",
         "created_by": "Tomas Orozco",
@@ -63,218 +63,22 @@ DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
     },
     "travel_table": {
         "include_in_summary": False,
-        "personas": 1,
-        "dias": 8,
-        "avion": 8000.0,
-        "comidas": 1500.0,
-        "hotel": 2000.0,
-        "taxis": 500.0,
-        "otros": 1000.0,
-        "rows": [
-            {"id": "r1", "category": "Avión", "description": "Vuelos redondos a sitio", "unit_cost": 8000.0, "currency": "MXN", "personas": 1, "dias": 1, "formula_mode": "per_person", "cost_type": "Travel Expenses"},
-            {"id": "r2", "category": "Comidas", "description": "Alimentación diaria en comisión", "unit_cost": 1500.0, "currency": "MXN", "personas": 1, "dias": 8, "formula_mode": "per_person_day", "cost_type": "Travel Expenses"},
-            {"id": "r3", "category": "Hotel", "description": "Hospedaje por noche", "unit_cost": 2000.0, "currency": "MXN", "personas": 1, "dias": 8, "formula_mode": "per_person_day", "cost_type": "Travel Expenses"},
-            {"id": "r4", "category": "Taxis", "description": "Traslados locales Uber / Taxi", "unit_cost": 500.0, "currency": "MXN", "personas": 1, "dias": 8, "formula_mode": "per_day", "cost_type": "Travel Expenses"},
-            {"id": "r5", "category": "Otros", "description": "Casetas, estacionamiento e imprevistos", "unit_cost": 1000.0, "currency": "MXN", "personas": 1, "dias": 8, "formula_mode": "per_day", "cost_type": "Travel Expenses"},
-        ],
+        "personas": 0,
+        "dias": 0,
+        "avion": 0.0,
+        "comidas": 0.0,
+        "hotel": 0.0,
+        "taxis": 0.0,
+        "otros": 0.0,
+        "rows": [],
     },
     "sections": [
         {
             "section_id": "1",
-            "title": "Equipamiento de Cómputo, Servidores e Impresión",
+            "title": "Equipamiento de Cómputo, Servidores e Infraestructura",
         }
     ],
-    "items": [
-        {
-            "section": 1,
-            "code": "1.1",
-            "vendor": "HP",
-            "description": "IMP LASERJET ENTERPRISE M611DN 65PPM WIFI USB B/N",
-            "part_number": "C6300CZ",
-            "qty": 0,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 18687.09,
-            "sub_costs_mxn": [{"label": "Impresora M611DN", "amount": 18687.09}],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.2",
-            "vendor": "Zebra",
-            "description": "IMP. ZEBRA ZD421t, TRANSFERENCIA TERMICA, 203 DPI, USB",
-            "part_number": "92902OV",
-            "qty": 0,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 6578.55,
-            "sub_costs_mxn": [{"label": "Impresora Zebra ZD421t", "amount": 6578.55}],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.3",
-            "vendor": "Canon",
-            "description": "MULTIFUNCIONAL CANON D1620, LASER MONO 45 PPM, CAMA LEGAL/ADF, WIFI, USB/LAN",
-            "part_number": "591018P",
-            "qty": 0,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 8227.35,
-            "sub_costs_mxn": [{"label": "Multifuncional Canon D1620", "amount": 8227.35}],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.4",
-            "vendor": "Dell",
-            "description": (
-                "Modelo: Servidor Dell PowerEdge T560 Torre\n"
-                "- Procesadores: 2 Intel Xeon Gold 6526Y de quinta generación (16 núcleos y 32 subprocesos por procesador, 2.8 GHz, 37.5 MB de caché, 195 W).\n"
-                "- Memoria RAM: 64 GB DDR5 ECC RDIMM (2 x 32 GB de 6400 MT/s; velocidad efectiva limitada por el procesador a un máximo de 5200 MT/s).\n"
-                "- Almacenamiento: 4 discos SAS ISE de 1.2 TB, 12 Gb/s, 10,000 RPM, 512n, de 2.5 pulgadas y conexión en caliente. Capacidad bruta de 4.8 TB.\n"
-                "- RAID: RAID 5 de fábrica; controladora Dell PERC H965i con soporte de montaje posterior (SKU 405-BBBY).\n"
-                "- Chasis y expansión: Torre con 8 bahías SAS/SATA de 2.5 pulgadas y preparación para 2 GPU. Riser Config2 / RC2 (330-BCJF). Sin GPU dedicada instalada.\n"
-                "- Red y administración: Ethernet integrado de doble puerto de 1 Gb; iDRAC9 Express 16G.\n"
-                "- Energía y refrigeración: 2 fuentes de 1100 W Titanium, intercambiables en caliente y redundantes 1+1; 8 ventiladores con redundancia; 2 cables NEMA 5-15P a C13.\n"
-                "- Seguridad: TPM 2.0 V6 y puerta de seguridad Parallax de dos capas.\n"
-                "- Periféricos: Teclado USB y mouse óptico de fábrica en inglés. Monitor Dell P2426H de 23.8 pulgadas y teclado en español pendientes de cotizar por separado para completar la partida.\n"
-                "- Sistema operativo: Sin sistema operativo.\n"
-                "- Garantía: 3 años de ProSupport con servicio en sitio al siguiente día hábil.\n"
-                "- Referencia: Solución Dell Chiapas-server 22094017.1, 4 servidores."
-            ),
-            "part_number": "T560",
-            "qty": 4,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 359006.15,
-            "sub_costs_mxn": [{"label": "Servidor PowerEdge T560", "amount": 359006.15}],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.5",
-            "vendor": "Dell",
-            "description": (
-                "Modelo: Computadora de Escritorio Dell Pro Tower Plus QBT1250\n"
-                "- Procesador: Intel Core Ultra 5 235 (14 núcleos, hasta 5.0 GHz y NPU de 13 TOPS).\n"
-                "- Memoria RAM: 16 GB DDR5 (1 x 16 GB), hasta 5600 MT/s, sin ECC.\n"
-                "- Almacenamiento: Unidad de estado sólido (SSD) de 1 TB; sin discos adicionales.\n"
-                "- Gráficos: Intel integrados.\n"
-                "- Red: Ethernet integrada; Intel Wi-Fi 6E AX211, 2x2, Bluetooth y antena interna.\n"
-                "- Monitor: Dell Pro P 24 P2426H de 23.8 pulgadas, IPS, Full HD 1920 x 1080 a 120 Hz; HDMI y DisplayPort. Parte 210-BVST.\n"
-                "- Periféricos: Teclado alámbrico Dell KB216 en español y mouse Dell MS116 negro; sin unidad óptica.\n"
-                "- Chasis y energía: Torre Plus con fuente de 260 W Bronze.\n"
-                "- Seguridad: TPM discreto habilitado.\n"
-                "- Sistema operativo: Windows 11 Pro.\n"
-                "- Soporte: 3 años de servicio básico en sitio después del diagnóstico remoto, para hardware.\n"
-                "- Certificaciones: ENERGY STAR y EPEAT Silver con Climate+."
-            ),
-            "part_number": "QBT1250",
-            "qty": 1000,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 33354.71,
-            "base_cost_mxn_formula": "=30262.44+3092.27",
-            "sub_costs_mxn": [
-                {"label": "CPU Dell Pro Tower Plus QBT1250", "amount": 30262.44},
-                {"label": "Monitor Dell P2426H 23.8\"", "amount": 3092.27},
-            ],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.6",
-            "vendor": "Dell",
-            "description": (
-                "Modelo: Estación de Trabajo Portátil Dell Pro Precision 5 14 PW514261\n"
-                "- Procesador: Intel Core Ultra 7 366H vPro, serie 3 (16 núcleos, 16 subprocesos, 18 MB de caché, hasta 4.8 GHz Turbo).\n"
-                "- Memoria RAM: 16 GB LPCAMM2 a 8533 MT/s, doble canal.\n"
-                "- Almacenamiento: Unidad de estado sólido (SSD) de 512 GB, generación 4.\n"
-                "- Gráficos: NVIDIA RTX PRO 500 Blackwell Generation con 6 GB GDDR7 de memoria dedicada.\n"
-                "- Pantalla: 14 pulgadas, Full HD+, sin función táctil, 400 nits.\n"
-                "- Cámara: IR + HDR de 8 MP, detección de presencia, reconocimiento facial y obturador de privacidad.\n"
-                "- Red: Ethernet RJ45 de 1 Gb y módulo inalámbrico Intel BE211.\n"
-                "- Periféricos: Teclado en español de Latinoamérica y mochila Dell 14-16 EcoLoop CP3724, parte 460-BDWP.\n"
-                "- Batería y energía: 4 celdas, 72 Wh, ExpressCharge; cargador USB-C de 100 W.\n"
-                "- Sistema operativo: Windows 11 Pro, Copilot+ PC.\n"
-                "- Soporte: 3 años de servicio básico en sitio después del diagnóstico remoto, para hardware.\n"
-                "- Certificaciones: ENERGY STAR y EPEAT Gold con Climate+.\n"
-                "- Referencia de base: 210-BVFX; código de pedido configurable xcto_pw514261_la."
-            ),
-            "part_number": "PW514261",
-            "qty": 416,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 73120.33,
-            "base_cost_mxn_formula": "=72647.76+472.57",
-            "sub_costs_mxn": [
-                {"label": "Workstation Dell Precision PW514261", "amount": 72647.76},
-                {"label": "Mochila Dell EcoLoop CP3724", "amount": 472.57},
-            ],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.7",
-            "vendor": "Dell",
-            "description": (
-                "Modelo: Laptop Dell Pro 14 PC14255\n"
-                "- Procesador: AMD Ryzen 5 PRO 230 (6 núcleos, 12 subprocesos, 22 MB de caché, hasta 4.9 GHz y NPU de 16 TOPS).\n"
-                "- Memoria RAM: 16 GB DDR5 (1 x 16 GB), 5600 MT/s.\n"
-                "- Almacenamiento: Unidad de estado sólido (SSD) de 512 GB.\n"
-                "- Gráficos: AMD Radeon 760M integrados.\n"
-                "- Pantalla y cámara: 14 pulgadas, Full HD+, IPS, antirreflejo, 400 nits; cámara FHD con obturador de privacidad.\n"
-                "- Red inalámbrica: MediaTek Wi-Fi 6E MT7922 con Bluetooth 5.2.\n"
-                "- Periféricos: Teclado en español de Latinoamérica, cargador de 65 W y mochila Dell 14-16 EcoLoop.\n"
-                "- Batería: 3 celdas, 45 Wh, compatible con ExpressCharge y ExpressCharge Boost.\n"
-                "- Sistema operativo: Windows 11 Pro.\n"
-                "- Soporte: 3 años de servicio básico en sitio después del diagnóstico remoto, para hardware.\n"
-                "- Certificación: ENERGY STAR.\n"
-                "- Configuración: Alternativa con Ryzen 5 PRO 230 a la propuesta inicial con Ryzen AI 5 PRO 340."
-            ),
-            "part_number": "PC14255",
-            "qty": 500,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 22095.91,
-            "base_cost_mxn_formula": "=21623.34+472.57",
-            "sub_costs_mxn": [
-                {"label": "Laptop Dell Pro 14 PC14255", "amount": 21623.34},
-                {"label": "Mochila Dell EcoLoop 14-16", "amount": 472.57},
-            ],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-        {
-            "section": 1,
-            "code": "1.8",
-            "vendor": "Zebra",
-            "description": "LECTOR ZEBRA DS4608-SR, 1D/2D, USB, IP52, KIT CON BASE",
-            "part_number": "9290248",
-            "qty": 0,
-            "unit": "pza",
-            "cost_type": "Material",
-            "base_cost_usd": 0.0,
-            "base_cost_mxn": 2952.36,
-            "sub_costs_mxn": [{"label": "Lector Zebra DS4608-SR", "amount": 2952.36}],
-            "gp_var": 0.0,
-            "cost_var": 0.0,
-        },
-    ],
+    "items": [],
     "annexes": {
         "excel_notes": {
             "delivery_time": "6-8 semanas",
