@@ -2470,6 +2470,182 @@ async function exportDocument(format) {
   }
 }
 
+function confirmNewProject() {
+  if (appState.items.length > 0 || (appState.metadata.company && appState.metadata.company !== "Cliente")) {
+    if (!confirm("¿Deseas iniciar un proyecto nuevo y limpiar todos los datos actuales? Te sugerimos guardar tu proyecto actual primero.")) {
+      return;
+    }
+  }
+  createNewProjectClean();
+}
+
+function createNewProjectClean() {
+  appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
+  openSubCostRows = {};
+  delete appState._id;
+  const t2 = document.getElementById("diagram-preview-img");
+  const t2c = document.getElementById("diagram-preview-container");
+  const t2x = document.getElementById("btn-clear-diagram");
+  const t3 = document.getElementById("tab3-diagram-img");
+  if (t2) t2.src = "";
+  if (t2c) t2c.style.display = "none";
+  if (t2x) t2x.style.display = "none";
+  if (t3) {
+    t3.src = "";
+    t3.style.display = "none";
+  }
+  populateUIFromState();
+  recalculateAndRender();
+  showToast("✨ Proyecto nuevo iniciado. Todos los datos están listos y limpios.");
+}
+
+async function saveCurrentProject() {
+  syncStateFromUI();
+  syncAnnexFromUI();
+  showToast("💾 Guardando proyecto en la base de datos...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: appState, id: appState._id }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    appState._id = data.id;
+    showToast(`✅ Proyecto guardado con éxito. Folio: ${data.quote_id} (${data.company})`);
+  } catch (err) {
+    showToast(`Error al guardar proyecto: ${err.message}`);
+  }
+}
+
+let cachedSavedProjects = [];
+
+async function openSavedProjectsModal() {
+  const modal = document.getElementById("modal-projects");
+  if (modal) {
+    modal.style.display = "flex";
+    await fetchAndRenderSavedProjects();
+  }
+}
+
+function closeSavedProjectsModal() {
+  const modal = document.getElementById("modal-projects");
+  if (modal) modal.style.display = "none";
+}
+
+async function fetchAndRenderSavedProjects(search = "") {
+  const listEl = document.getElementById("list-saved-projects");
+  const countEl = document.getElementById("lbl-projects-count");
+  if (listEl) listEl.innerHTML = '<div style="text-align:center;padding:20px;color:#64748B;">Cargando proyectos...</div>';
+  try {
+    const q = search ? `?q=${encodeURIComponent(search)}` : "";
+    const resp = await fetch(`${API_BASE}/api/projects${q}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    cachedSavedProjects = data.projects || [];
+    renderSavedProjectsList(cachedSavedProjects);
+    if (countEl) countEl.textContent = `${cachedSavedProjects.length} proyecto(s) guardado(s)`;
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div style="text-align:center;padding:20px;color:#EF4444;">No se pudieron cargar los proyectos: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function filterSavedProjects(val) {
+  const q = (val || "").toLowerCase().trim();
+  if (!q) {
+    renderSavedProjectsList(cachedSavedProjects);
+    return;
+  }
+  const filtered = cachedSavedProjects.filter(p =>
+    (p.quote_id || "").toLowerCase().includes(q) ||
+    (p.company || "").toLowerCase().includes(q) ||
+    (p.project || "").toLowerCase().includes(q)
+  );
+  renderSavedProjectsList(filtered);
+}
+
+function renderSavedProjectsList(projects) {
+  const listEl = document.getElementById("list-saved-projects");
+  if (!listEl) return;
+  if (!projects.length) {
+    listEl.innerHTML = '<div style="text-align:center;padding:32px;color:#94A3B8;">No hay proyectos guardados aún. Guarda el proyecto actual con el botón 💾 Guardar.</div>';
+    return;
+  }
+  listEl.innerHTML = projects.map(p => {
+    const dateStr = p.updated_at ? new Date(p.updated_at).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "";
+    const amtStr = fmtMoney(p.subtotal_sale || 0) + " " + (p.currency || "USD");
+    const gpStr = ((p.global_gp || 0) * 100).toFixed(1) + "%";
+    return `
+      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;transition:box-shadow .2s ease;" onmouseover="this.style.boxShadow='0 4px 12px rgba(0,0,0,0.06)'" onmouseout="this.style.boxShadow='none'">
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+            <span style="font-family:var(--font-heading);font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || 'S/F')}</span>
+            <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || 'Sin cliente')}</span>
+            ${p.has_diagram ? '<span style="background:#ECFDF5;color:#059669;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">🖼️ Con Diagrama</span>' : ''}
+            <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
+          </div>
+          <div style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            ${escapeHtml(p.project || 'Sin título')} · <strong style="color:var(--mt-navy);">${amtStr}</strong> (GP ${gpStr}) · ${p.items_count || 0} partidas
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-primary btn-xs" style="padding:6px 14px;font-weight:600;" onclick="loadSavedProject('${p.id}')">
+            📂 Cargar
+          </button>
+          <button class="btn btn-outline-danger btn-xs" style="padding:6px 10px;" onclick="deleteSavedProject('${p.id}', event)" title="Eliminar proyecto">
+            🗑️
+          </button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+async function loadSavedProject(id) {
+  showToast("Cargando proyecto...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects/${id}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (data.project && data.project.payload) {
+      appState = data.project.payload;
+      appState._id = data.project.id;
+      openSubCostRows = {};
+      populateUIFromState();
+      if (appState.annexes && appState.annexes.architecture_image) {
+        applyDiagramImage(appState.annexes.architecture_image);
+      } else {
+        const t2 = document.getElementById("diagram-preview-img");
+        const t2c = document.getElementById("diagram-preview-container");
+        const t2x = document.getElementById("btn-clear-diagram");
+        const t3 = document.getElementById("tab3-diagram-img");
+        if (t2) t2.src = "";
+        if (t2c) t2c.style.display = "none";
+        if (t2x) t2x.style.display = "none";
+        if (t3) { t3.src = ""; t3.style.display = "none"; }
+      }
+      recalculateAndRender();
+      closeSavedProjectsModal();
+      showToast(`¡Proyecto ${escapeHtml(appState.metadata.quote_id)} (${escapeHtml(appState.metadata.company)}) cargado con éxito!`);
+    }
+  } catch (err) {
+    showToast(`Error al cargar proyecto: ${err.message}`);
+  }
+}
+
+async function deleteSavedProject(id, event) {
+  if (event) event.stopPropagation();
+  if (!confirm("¿Seguro que deseas eliminar este proyecto guardado? Esta acción no se puede deshacer.")) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects/${id}`, { method: "DELETE" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    showToast("Proyecto eliminado.");
+    await fetchAndRenderSavedProjects();
+  } catch (err) {
+    showToast(`Error al eliminar: ${err.message}`);
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   populateUIFromState();
   refreshAiStatus();

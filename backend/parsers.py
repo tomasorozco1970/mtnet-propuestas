@@ -59,20 +59,26 @@ def _clean_number(val: Any) -> float:
 
 def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Dict[str, Any]]:
     """
-    Si existe GEMINI_API_KEY o GOOGLE_API_KEY en el entorno, invoca a Gemini 2.5 Flash
-    para extracción y redacción estructurada en JSON.
+    Invoca al modelo de lenguaje (Gemini 3.8 Flash) para extracción y redacción estructurada en JSON.
     """
-    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    try:
+        from ai_diagrams import get_api_key, text_model
+        api_key = get_api_key()
+        model_name = text_model()
+    except Exception:
+        api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        model_name = "gemini-3.8-flash"
+
     if not api_key or requests is None:
         return None
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
     payload = {
         "systemInstruction": {"parts": [{"text": system_instruction}]},
         "contents": [{"role": "user", "parts": [{"text": user_content}]}],
         "generationConfig": {"temperature": 0.15, "responseMimeType": "application/json"},
     }
     try:
-        resp = requests.post(url, json=payload, timeout=18)
+        resp = requests.post(url, json=payload, timeout=25)
         if resp.status_code == 200:
             data = resp.json()
             txt = data["candidates"][0]["content"]["parts"][0]["text"]

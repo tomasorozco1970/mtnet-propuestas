@@ -21,6 +21,7 @@ from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_
 from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
 from diagrams import generate_architecture_diagram
 from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
+from db import init_db, save_project, list_projects, get_project, delete_project
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -251,6 +252,53 @@ def api_get_diagram_job(job_id: str):
     if job is None:
         raise HTTPException(status_code=404, detail="Trabajo de diagrama no encontrado o expirado.")
     return job
+
+
+# ---------------------------------------------------------------------------
+# Base de Datos de Proyectos (Guardar, Listar, Cargar, Eliminar)
+# ---------------------------------------------------------------------------
+@app.get("/api/projects")
+def api_list_projects(q: str = ""):
+    """Lista todos los proyectos guardados en la base de datos."""
+    return {"status": "ok", "projects": list_projects(search=q)}
+
+
+@app.post("/api/projects")
+def api_save_project(body: Dict[str, Any]):
+    """Guarda o actualiza un proyecto en la base de datos."""
+    payload = body.get("payload", body)
+    project_id = body.get("id") or payload.get("id")
+    try:
+        calc = calculate_proposal(payload)
+        summary = calc.get("summary", {})
+        payload["_summary"] = {
+            "subtotal_sale": summary.get("subtotal_sale", 0.0),
+            "total_cost": summary.get("total_cost", 0.0),
+            "profit": summary.get("profit", 0.0),
+            "global_gp": summary.get("global_gp", 0.0),
+        }
+    except Exception:
+        pass
+    res = save_project(payload, project_id=project_id)
+    return res
+
+
+@app.get("/api/projects/{project_id}")
+def api_get_project(project_id: str):
+    """Obtiene un proyecto guardado completo para cargarlo en el cotizador."""
+    proj = get_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    return {"status": "ok", "project": proj}
+
+
+@app.delete("/api/projects/{project_id}")
+def api_delete_project(project_id: str):
+    """Elimina un proyecto de la base de datos."""
+    ok = delete_project(project_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    return {"status": "ok", "deleted": True}
 
 
 @app.post("/api/generate/{output_format}")

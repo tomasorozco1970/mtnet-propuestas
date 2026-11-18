@@ -805,14 +805,15 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             r2.font.color.rgb = DARK_NAVY
 
     # 2. Sección de Antecedentes / Background
+    sec_title = annex_w.get("section_title", "BACKGROUND" if is_en else "ANTECEDENTES")
     add_styled_para(
-        annex_w.get("section_title", "BACKGROUND" if is_en else "ANTECEDENTES"),
-        size=10.5, bold=True, color=DARK_NAVY, space_before=14, space_after=4
+        f"01. {sec_title.upper()}",
+        size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=4
     )
     if annex_w.get("subtitle"):
         add_styled_para(
             annex_w.get("subtitle", ""),
-            size=10.0, bold=True, color=DARK_NAVY, space_before=0, space_after=6
+            size=10.0, bold=True, color=DARK_NAVY, font_name="Space Grotesk", space_before=0, space_after=8
         )
     for para_txt in str(annex_w.get("antecedentes", "")).split("\n\n"):
         if para_txt.strip():
@@ -822,7 +823,7 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 align=WD_ALIGN_PARAGRAPH.JUSTIFY
             )
 
-    # 3. Sección de Justificación Tecnológica y Retorno Operativo
+    # 3. Sección de Justificación Tecnológica y Retorno Operativo (Callout Box Ejecutivo MTnet)
     justificacion_txt = annex_w.get("justificacion_tecnica") or annex_w.get("justificacion")
     if not justificacion_txt:
         from parsers import deduce_annexes_from_proposal
@@ -830,29 +831,46 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         justificacion_txt = ded_tmp.get("annexes", {}).get("word_details", {}).get("justificacion_tecnica", "")
 
     if justificacion_txt:
-        add_styled_para(
-            "TECHNOLOGICAL JUSTIFICATION & OPERATIONAL VALUE" if is_en else "JUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO",
-            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
+        j_tbl = doc.add_table(rows=1, cols=1)
+        j_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        j_cell = j_tbl.cell(0, 0)
+        j_cell.width = Inches(7.5)
+        _set_cell_background(j_cell, "F0F6FF")
+        _set_cell_margins(j_cell, top=120, bottom=120, left=160, right=160)
+
+        jp_title = j_cell.paragraphs[0]
+        jp_title.paragraph_format.space_before = Pt(0)
+        jp_title.paragraph_format.space_after = Pt(4)
+        jr_title = jp_title.add_run(
+            "★ JUSTIFICACIÓN TECNOLÓGICA Y VALOR OPERATIVO" if not is_en
+            else "★ TECHNOLOGICAL JUSTIFICATION & OPERATIONAL VALUE"
         )
+        jr_title.font.name = "Space Grotesk"
+        jr_title.font.size = Pt(10.5)
+        jr_title.font.bold = True
+        jr_title.font.color.rgb = MTNET_BLUE
+
         for para_txt in str(justificacion_txt).split("\n\n"):
             if para_txt.strip():
-                add_styled_para(
-                    para_txt.strip(),
-                    size=10.0, bold=False, color=DARK_NAVY, space_before=0, space_after=6,
-                    align=WD_ALIGN_PARAGRAPH.JUSTIFY
-                )
+                jp_txt = j_cell.add_paragraph()
+                jp_txt.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                jp_txt.paragraph_format.space_before = Pt(2)
+                jp_txt.paragraph_format.space_after = Pt(4)
+                jr_txt = jp_txt.add_run(para_txt.strip())
+                jr_txt.font.name = "Inter Tight Light"
+                jr_txt.font.size = Pt(9.5)
+                jr_txt.font.color.rgb = DARK_NAVY
 
     # 4. Alcance Técnico de la Solución (Formato con viñetas estructuradas)
     if annex_w.get("alcance_tecnico"):
         add_styled_para(
-            "TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN",
-            size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=14, space_after=6
+            "02. " + ("TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN LLAVE EN MANO"),
+            size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
         )
         alc_raw = str(annex_w.get("alcance_tecnico", ""))
         _render_structured_annex_body(doc, alc_raw, is_en, DARK_NAVY, MTNET_BLUE, SLATE_GRAY)
 
     # Diagrama de Arquitectura / Render Hiperrealista (siempre presente en la propuesta)
-    # El diagrama solo se incrusta si fue generado con IA (o subido por el usuario); no se inventa uno local.
     arch_img_data = (
         payload.get("annexes", {}).get("architecture_image")
         or payload.get("architecture_image")
@@ -876,19 +894,19 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 img_buf = io.BytesIO(img_bytes)
                 p_img = doc.add_paragraph()
                 p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_img.paragraph_format.space_before = Pt(12)
-                p_img.paragraph_format.space_after = Pt(2)
-                p_img.add_run().add_picture(img_buf, width=Inches(6.4))
+                p_img.paragraph_format.space_before = Pt(14)
+                p_img.paragraph_format.space_after = Pt(4)
+                p_img.add_run().add_picture(img_buf, width=Inches(6.6))
 
                 caption_text = (
-                    "Figura 1: Arquitectura de la solución propuesta y conectividad entre sus componentes"
+                    "Figura 1: Arquitectura de la solución técnica propuesta, conectividad física y topología operativa"
                     if not is_en
-                    else "Figure 1: Proposed solution architecture and connectivity between its components"
+                    else "Figure 1: Proposed solution technical architecture, physical connectivity, and operational topology"
                 )
                 p_cap = doc.add_paragraph()
                 p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_cap.paragraph_format.space_before = Pt(0)
-                p_cap.paragraph_format.space_after = Pt(10)
+                p_cap.paragraph_format.space_after = Pt(12)
                 r_cap = p_cap.add_run(caption_text)
                 r_cap.font.name = "Inter Tight Light"
                 r_cap.font.size = Pt(8.5)
@@ -900,8 +918,8 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     # 5. Entregables Considerados
     if annex_w.get("entregables"):
         add_styled_para(
-            "KEY DELIVERABLES" if is_en else "ENTREGABLES CONSIDERADOS",
-            size=10.5, bold=True, color=DARK_NAVY, space_before=12, space_after=4
+            "03. " + ("KEY DELIVERABLES & COMMITMENTS" if is_en else "ENTREGABLES Y COMPROMISOS DE IMPLEMENTACIÓN"),
+            size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
         )
         for line in str(annex_w.get("entregables", "")).splitlines():
             if line.strip():
@@ -913,8 +931,8 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     # 6. Tabla de Propuesta Económica y Resumen Ejecutivo Contadito
     currency = meta.get("currency", "USD")
     add_styled_para(
-        f"COMMERCIAL SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA ({currency})",
-        size=11.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=6, space_after=6
+        "04. " + (f"COMMERCIAL & INVESTMENT SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA Y CRONOGRAMA DE INVERSIÓN ({currency})"),
+        size=12.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=8, space_after=6
     )
 
     # Caja de Resumen Ejecutivo Contadito de la Solución Llave en Mano

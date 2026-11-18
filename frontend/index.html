@@ -41,6 +41,21 @@
           <div class="proj-meta" id="hdr-project-meta">Utilidad: $1,056,538.26 USD · Costo Total: $4,226,176.02 USD · T.C. DOF: $18.54</div>
         </div>
       </div>
+
+      <!-- BOTONES DE ACCIÓN DE PROYECTO: NUEVO, GUARDAR, ABRIR -->
+      <div class="header-actions-block" style="display:flex;flex-direction:column;gap:6px;justify-content:center;margin-left:8px;">
+        <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.18);font-weight:700;padding:6px 14px;" onclick="confirmNewProject()">
+          ✨ Nuevo Proyecto / Limpiar Todo
+        </button>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-primary btn-xs" style="background:#10B981;border-color:#059669;font-weight:700;padding:5px 12px;flex:1;" onclick="saveCurrentProject()">
+            💾 Guardar
+          </button>
+          <button class="btn btn-secondary btn-xs" style="padding:5px 12px;flex:1;" onclick="openSavedProjectsModal()">
+            📂 Abrir Proyecto
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -971,8 +986,29 @@
 
   </main>
 
+  <!-- MODAL DE PROYECTOS GUARDADOS -->
+  <div id="modal-projects" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);backdrop-filter:blur(4px);z-index:9999;align-items:center;justify-content:center;">
+    <div style="background:#FFFFFF;border-radius:12px;width:90%;max-width:800px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 40px rgba(0,0,0,0.25);overflow:hidden;">
+      <div style="padding:16px 20px;background:var(--mt-deep-blue);color:#FFFFFF;display:flex;justify-content:space-between;align-items:center;">
+        <div style="font-family:var(--font-heading);font-size:16px;font-weight:700;">📂 Proyectos y Cotizaciones Guardadas</div>
+        <button onclick="closeSavedProjectsModal()" style="background:none;border:none;color:#FFFFFF;font-size:20px;cursor:pointer;line-height:1;">✕</button>
+      </div>
+      <div style="padding:12px 20px;border-bottom:1px solid #E2E8F0;background:#F8FAFC;display:flex;gap:10px;">
+        <input type="text" id="input-search-projects" class="form-control" placeholder="Buscar por cliente, folio o título..." oninput="filterSavedProjects(this.value)" style="flex:1;" />
+        <button class="btn btn-secondary btn-xs" onclick="fetchAndRenderSavedProjects()">🔄 Actualizar</button>
+      </div>
+      <div id="list-saved-projects" style="padding:12px 20px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;min-height:200px;">
+        <div style="text-align:center;padding:24px;color:#64748B;">Cargando proyectos...</div>
+      </div>
+      <div style="padding:12px 20px;border-top:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;background:#F8FAFC;">
+        <span style="font-size:12px;color:#64748B;" id="lbl-projects-count">0 proyectos</span>
+        <button class="btn btn-secondary btn-xs" onclick="closeSavedProjectsModal()">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261118_v4" onerror="this.src='app.js?v=20261118_v4'"></script>
+  <script src="/assets/app.js?v=20261118_v5" onerror="this.src='app.js?v=20261118_v5'"></script>
 </body>
 </html>

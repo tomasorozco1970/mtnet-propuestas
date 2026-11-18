@@ -748,12 +748,12 @@ def run_pipeline(payload: Dict[str, Any], mode: str, progress: ProgressCb) -> Di
             "NO_API_KEY",
         )
 
-    progress(4, "brief", "Leyendo la cotización, el anexo técnico y la descripción del proyecto…")
+    progress(4, "brief", "🤖 [Agente de Cotizaciones] Extrayendo y estructurando partidas y alcance técnico…")
     brief = build_project_brief(payload)
     n_items, n_txt = len(brief["partidas"]), len(brief["textos"])
-    progress(10, "brief", f"Proyecto leído: {n_items} partidas activas y {n_txt} bloque(s) de texto técnico.")
+    progress(10, "brief", f"🤖 [Agente de Cotizaciones] Proyecto estructurado: {n_items} partidas activas y {n_txt} bloque(s) de especificaciones.")
 
-    progress(14, "research", "Investigando en internet los equipos y cómo se conecta esta arquitectura…")
+    progress(14, "research", "🔬 [Subagente de Topología] Investigando en internet puertos reales y deduciendo interconexión física…")
     spec, sources, warnings = research_topology(brief)
     summary = {
         "title": spec["title"],
@@ -782,28 +782,28 @@ def run_pipeline(payload: Dict[str, Any], mode: str, progress: ProgressCb) -> Di
     progress(
         40,
         "spec",
-        f"Arquitectura definida: {len(spec['components'])} componentes y {len(spec['connections'])} enlaces "
+        f"🔬 [Subagente de Topología] Topología definida: {len(spec['components'])} componentes y {len(spec['connections'])} enlaces "
         f"({spec['pattern'] or 'sin patrón indicado'}).",
         summary=summary,
     )
 
-    progress(46, "image", "Generando la imagen con IA (puede tardar de 30 a 90 segundos)…")
+    progress(46, "image", "🎨 [Subagente de Arte] Renderizando arquitectura fotorrealista con Nano Banana Pro…")
     refs = _load_ref(mode)
     prompt = build_image_prompt(spec, mode, brief)
     raw, used_model = generate_image(prompt, refs)
     png = normalize_image(raw)
     summary["models"]["image"] = used_model
-    progress(72, "image", f"Imagen generada con {used_model}.", summary=summary)
+    progress(72, "image", f"🎨 [Subagente de Arte] Imagen generada exitosamente con {used_model}.", summary=summary)
 
     verification: Dict[str, Any] = {"ok": None, "issues": []}
     if verify_enabled():
-        progress(76, "verify", "Revisando la imagen contra la cotización y el anexo…")
+        progress(76, "verify", "🔍 [Subagente Auditor] Auditando fidelidad visual contra la cotización con Gemini Vision…")
         try:
             verification = verify_image(png, spec, mode)
         except AIDiagramError as exc:
             warnings.append(f"No se pudo verificar la imagen automáticamente: {exc}")
         if verification["ok"] is False and verification["issues"]:
-            progress(82, "fix", f"Corrigiendo {len(verification['issues'])} detalle(s) detectado(s)…", summary=summary)
+            progress(82, "fix", f"🔍 [Subagente Auditor] Corrigiendo {len(verification['issues'])} detalle(s) detectado(s)…", summary=summary)
             try:
                 fixed_prompt = build_image_prompt(spec, mode, brief, fix_issues=verification["issues"])
                 raw2, used2 = generate_image(fixed_prompt, [_png_to_part(png)] + refs)
@@ -814,7 +814,7 @@ def run_pipeline(payload: Dict[str, Any], mode: str, progress: ProgressCb) -> Di
                 warnings.append(f"No se pudo aplicar la corrección automática; se conserva la primera imagen: {exc}")
     summary["verification"] = verification
     summary["warnings"] = warnings
-    progress(98, "finish", "Preparando la imagen para Word y PowerPoint…", summary=summary)
+    progress(98, "finish", "📄 [Subagente Documental] Integrando imagen y vinculando salidas de Word y PowerPoint…", summary=summary)
     return {"png": png, "summary": summary}
 
 
