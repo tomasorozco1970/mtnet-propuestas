@@ -147,7 +147,7 @@
   </header>
 
   <!-- NAVEGACIÓN EN 4 PASOS -->
-  <nav class="scs-step-nav">
+  <nav class="scs-step-nav" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
     <button class="scs-step-btn active" onclick="goToStep(1)" id="step-btn-1">
       <span class="num">1</span> Paso 1: Parámetros & Plano
     </button>
@@ -160,6 +160,13 @@
     <button class="scs-step-btn" onclick="goToStep(4)" id="step-btn-4">
       <span class="num">4</span> Paso 4: Entregables Oficiales MTnet
     </button>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:6px;padding-right:8px;">
+      <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">🌐 IDIOMA SALIDA:</span>
+      <select id="meta-lang" class="form-control" style="font-size:12px;font-weight:700;padding:4px 10px;border-radius:6px;border:1px solid #CBD5E1;background:#FFFFFF;" onchange="onLanguageChange(this.value)">
+        <option value="Español" selected>Español</option>
+        <option value="English">English</option>
+      </select>
+    </div>
   </nav>
 
   <!-- CONTENIDO PRINCIPAL -->
@@ -195,6 +202,13 @@
                   <option value="MXN">MXN (Pesos)</option>
                 </select>
               </div>
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Idioma de Salida / Output Language:</label>
+              <select id="scs-language" class="form-control" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;" onchange="onLanguageChange(this.value)">
+                <option value="Español" selected>Español (Propuesta Oficial México)</option>
+                <option value="English">English (Formal Business Executive)</option>
+              </select>
             </div>
           </div>
         </div>
@@ -251,6 +265,78 @@
               </select>
             </div>
           </div>
+        </div>
+
+        <!-- TARJETA IA & DICTADO POR VOZ (NARRATIVA TÉCNICA OFICIAL PARA WORD Y PPTX) -->
+        <div class="card" style="grid-column:1 / -1;background:#FFFFFF;border-radius:10px;padding:22px;border:1px solid #CBD5E1;border-left:4px solid var(--mt-blue);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:12px;">
+            <div>
+              <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 4px;display:flex;align-items:center;gap:8px;">
+                <span>🎙️</span> Asistente de IA y Dictado por Voz (Generador de Narrativa Técnica Oficial)
+              </h3>
+              <p style="font-size:12px;color:#64748B;margin:0;">
+                Dicta o escribe el alcance y contexto del proyecto. El motor de IA redactará automáticamente el Resumen Ejecutivo, Justificación, Entregables y Diapositivas para Word y Presentación PPTX, <strong>enfocándose 100% en normas ANSI/TIA-568/569/942 y certificación Fluke Networks</strong>.
+              </p>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button id="btn-voice-dictation" class="btn btn-secondary" onclick="startVoiceDictation()" style="padding:8px 14px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+                <span id="voice-icon">🎙️</span> <span id="voice-btn-text">Hablar / Dictar Requerimientos</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- ATAJOS DE PLANTILLA RÁPIDA -->
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <span style="font-size:11px;font-weight:700;color:#64748B;">Cargar plantilla rápida:</span>
+            <button class="btn btn-outline-light btn-xs" style="color:var(--mt-navy);border-color:#CBD5E1;" onclick="applyVoicePreset('corp')">+ Red Corporativa Cat 6 (Oficinas)</button>
+            <button class="btn btn-outline-light btn-xs" style="color:var(--mt-navy);border-color:#CBD5E1;" onclick="applyVoicePreset('mpo')">+ Data Center Backbone Fibra MPO</button>
+            <button class="btn btn-outline-light btn-xs" style="color:var(--mt-navy);border-color:#CBD5E1;" onclick="applyVoicePreset('industrial')">+ Nave Industrial Blindada Cat 6A</button>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <textarea id="scs-voice-prompt" class="form-control" rows="3" style="width:100%;padding:10px 12px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;resize:vertical;" placeholder="Escribe o dicta aquí los requerimientos del cliente. Ej: Se requiere cableado estructurado para 180 estaciones de trabajo Cat 6 UTP Panduit con escalerilla tipo malla Charofil de 300mm a 3.2m de altura, backbone de fibra óptica con 2 troncales MPO OM4 de 24 hilos hacia IDF principal, certificación de todos los enlaces con equipo Fluke Networks DSX-8000 y garantía de fabricante de 25 años..."></textarea>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <button class="btn btn-primary" id="btn-generate-narrative" onclick="generateTechnicalNarrative()" style="padding:9px 20px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg, #0284C7, #0369A1);">
+                <span>⚡ Generar / Mejorar Narrativa Técnica Oficial (Word y PPTX)</span>
+              </button>
+              <span id="narrative-status-pill" style="font-size:11.5px;color:#059669;font-weight:600;display:none;">✓ Narrativa técnica sincronizada con Word y PPTX</span>
+            </div>
+          </div>
+
+          <!-- PREVISUALIZADOR Y EDITOR DE LA NARRATIVA TÉCNICA OFICIAL -->
+          <div id="narrative-editor-panel" style="margin-top:16px;border-top:1px solid #E2E8F0;padding-top:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <strong style="font-size:12.5px;color:var(--mt-deep-blue);display:flex;align-items:center;gap:6px;">
+                <span>📝</span> Narrativa Técnica Editable (Esta información exacta se estampa en Word y Presentación)
+              </strong>
+              <span style="font-size:11px;color:#64748B;">Cualquier edición manual se guarda en tiempo real.</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Resumen Ejecutivo & Antecedentes (Word):</label>
+                <textarea id="narrative-antecedentes" class="form-control" rows="4" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Alcance Técnico & Normativo (TIA-568/569/942) (Word):</label>
+                <textarea id="narrative-alcance" class="form-control" rows="4" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Justificación Técnica & Retorno Operativo (Word y PPTX):</label>
+                <textarea id="narrative-justificacion" class="form-control" rows="3" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Entregables Oficiales & Protocolo Fluke DSX-8000 (Word):</label>
+                <textarea id="narrative-entregables" class="form-control" rows="3" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+              </div>
+              <div style="grid-column:1 / -1;">
+                <label style="font-size:11px;font-weight:700;color:#475569;">Supuestos Técnicos de Instalación (Notas B38/B41 de Excel):</label>
+                <textarea id="narrative-assumptions" class="form-control" rows="2" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+              </div>
+            </div>
+          </div>
+
         </div>
 
         <!-- TARJETA C: CARGA DE PLANO ARQUITECTÓNICO -->
@@ -667,7 +753,42 @@
 
       </div>
 
-      <!-- 3. TABLA 1: PARTIDAS DE LA COTIZACIÓN (ANCHO COMPLETO 100%) -->
+      <!-- 3. CARGA DE COTIZACIONES DE DISTRIBUIDORES (SYSCOM, ANIXTER, LUGER, MAYORISTAS) - SIEMPRE VISIBLE Y ACCESIBLE -->
+      <div class="card" id="supplier-importer-card" style="margin-bottom:14px;background:#F0F6FF;border:1px solid #93C5FD;border-left:4px solid var(--mt-blue);">
+        <div class="card-header" style="background:#E0EDFE;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <div class="card-title" style="font-size:13px;color:var(--mt-deep-blue);display:flex;align-items:center;gap:6px;">
+              <span>📥</span> Carga de Cotizaciones de Distribuidores (Syscom, Anixter, Luger, Mayoristas en PDF, Excel o CSV)
+            </div>
+            <div style="font-size:11px;color:#475569;margin-top:2px;">
+              Sube una o varias cotizaciones de proveedores para cruzar números de parte (SKU), actualizar costos base del BOM y restaurar descripciones truncadas.
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn btn-outline-light btn-xs" style="color:var(--mt-navy);border-color:#93C5FD;background:#FFFFFF;" onclick="clearSupplierQuotes()">
+              ✕ Limpiar Cotizaciones
+            </button>
+          </div>
+        </div>
+        <div class="card-body" style="padding:14px 16px;">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <input type="file" id="supplier-file-input" multiple class="form-control" style="max-width:460px;background:#FFFFFF;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
+            <button class="btn btn-primary btn-xs" style="padding:7px 16px;font-weight:700;font-size:12px;background:linear-gradient(135deg, #0284C7, #0369A1);" onclick="importSupplierFile(false)">
+              🤖 Analizar Cotizaciones y Actualizar Precios en BOM
+            </button>
+          </div>
+
+          <!-- LISTA DE COTIZACIONES DE PROVEEDORES CARGADAS -->
+          <div id="quotes-badge-list" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+
+          <!-- ALERTA DE PARTIDAS OMITIDAS O NO RECONOCIDAS -->
+          <div id="quotes-omitted-alert" style="display:none;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:11.5px;color:#991B1B;">
+            <!-- Rellenado dinámicamente si faltan SKUs o hay inconsistencias -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. TABLA 1: PARTIDAS DE LA COTIZACIÓN (ANCHO COMPLETO 100%) -->
       <div class="card" style="margin-bottom:14px;">
         <div class="card-header blue-header">
           <div class="card-title">
@@ -678,36 +799,12 @@
               <input type="checkbox" id="chk-hide-zero" onchange="renderItemsTable()" />
               Ocultar Cant = 0
             </label>
-            <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;" onclick="toggleImporterPanel()">
-              📥 Agregar Cotizaciones de Proveedores (Syscom, Anixter, Luger...)
+            <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;" onclick="document.getElementById('supplier-file-input').click()">
+              📥 + Cargar Cotización de Proveedor
             </button>
             <button class="btn btn-outline-light btn-xs" onclick="addNewItem()">+ Agregar Partida</button>
             <button class="btn btn-outline-light btn-xs" onclick="clearAllItems()">Limpiar</button>
           </div>
-        </div>
-
-        <!-- PANEL DE SUBIDA DE COTIZACIONES DE MAYORISTAS -->
-        <div id="importer-panel" style="display:none;background:#F0F6FF;padding:12px 15px;border-bottom:2px solid #93C5FD;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-            <div>
-              <strong style="font-size:12.5px;color:var(--mt-deep-blue);">
-                🤖 Analizador de Cotizaciones de Distribuidores (Syscom, Anixter, Luger, Mayoristas en PDF, Excel o CSV)
-              </strong>
-              <div style="font-size:11px;color:var(--mt-slate);">
-                Sube cotizaciones para cruzar SKUs y sustituir automáticamente costos base en el BOM oficial.
-              </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <button class="btn btn-secondary btn-xs" onclick="toggleImporterPanel()">Cerrar ✕</button>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <input type="file" id="supplier-file-input" multiple class="form-control" style="max-width:440px;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
-            <button class="btn btn-primary btn-xs" style="padding:6px 12px;" onclick="importSupplierFile(false)">
-              🤖 Analizar Cotizaciones y Actualizar Precios en BOM
-            </button>
-          </div>
-          <div id="quotes-badge-list" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;"></div>
         </div>
 
         <div class="table-responsive">

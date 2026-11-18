@@ -427,10 +427,33 @@ def api_scs_export_to_proposal(body: Dict[str, Any]):
 def api_scs_generate_document(output_format: str, body: Dict[str, Any]):
     """
     Genera y descarga los entregables oficiales (Excel .xlsm, Word .docx, PPTX .pptx)
-    para el proyecto de Cableado Estructurado reutilizando el 100% de los skills.
+    para el proyecto de Cableado Estructurado reutilizando el 100% de los skills oficiales MTnet.
     """
+    # Si body ya viene con la estructura completa de propuesta (items + metadata)
+    if "items" in body and "metadata" in body:
+        meta = body.get("metadata", {})
+        # Si no trae anexos redactados, generar los específicos de cableado estructurado
+        if not body.get("annexes") or not body.get("annexes", {}).get("word_details"):
+            items = body.get("items", [])
+            total_jacks = sum(int(float(it.get("qty", 1))) for it in items if any(k in str(it.get("description", "")).lower() for k in ["jack", "nodo", "rj45"])) or 24
+            tray_m = sum(float(it.get("qty", 0)) * 3.0 for it in items if any(k in str(it.get("description", "")).lower() for k in ["malla", "charola", "escalerilla", "mg-50", "cf54"])) or 60.0
+            scs_design = {
+                "bom_items": items,
+                "summary": {
+                    "total_ports": total_jacks,
+                    "tray_meters": tray_m,
+                    "preferred_brand": meta.get("preferred_brand", "Panduit"),
+                    "tray_brand": meta.get("tray_brand", "Charofil"),
+                }
+            }
+            cabling_prop = convert_scs_bom_to_mtnet_proposal(scs_design, meta, supplier_quotes=body.get("supplier_quotes", []))
+            body["annexes"] = cabling_prop.get("annexes", {})
+        return api_generate_document(output_format, body)
+
     scs_design = body.get("scs_design", body)
     metadata = body.get("metadata", {})
+    if "annexes" in body:
+        metadata["annexes"] = body["annexes"]
     quotes = body.get("supplier_quotes", [])
     prop = convert_scs_bom_to_mtnet_proposal(scs_design, metadata, supplier_quotes=quotes)
     return api_generate_document(output_format, prop)

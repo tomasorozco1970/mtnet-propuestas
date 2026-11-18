@@ -1395,9 +1395,40 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         "supuestos": excel_in.get("technical_assumptions", ""),
     }
 
+    # Detección de proyecto de Cableado Estructurado (SCS / Fibra / Escalerilla)
+    cabling_keywords = [
+        "cableado", "cabling", "cat 6", "cat 6a", "cat6", "panduit", "siemon", "commscope",
+        "charofil", "cablofil", "mpo", "fibra", "fiber", "jack", "patch panel", "escalerilla",
+        "charola", "tia-568", "tia-569", "tia-942", "fluke", "dsx-8000"
+    ]
+    all_text_check = f"{prompt_raw} {company} {project} {scope}".lower()
+    is_cabling = any(k in all_text_check for k in cabling_keywords) or any(
+        any(k in str(it.get("description", "")).lower() or k in str(it.get("vendor", "")).lower() for k in ["cable", "cat 6", "jack", "charofil", "cablofil", "mpo", "patch", "escalerilla", "utp", "bobina", "panduit", "siemon", "commscope"])
+        for it in valid_items
+    )
+
     target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
-    ai_res = _call_gemini_json(
-        system_instruction=(
+    
+    if is_cabling:
+        sys_inst = (
+            f"Eres el Director de Consultoría e Ingeniería Preventa de Telecomunicaciones y Cableado Estructurado de MTnet Services. "
+            f"ESTE ES UN PROYECTO 100% DE CABLEADO ESTRUCTURADO, CANALIZACIONES Y FIBRA ÓPTICA (ANSI/TIA-568, ANSI/TIA-569, ANSI/TIA-942, CERTIFICACIÓN FLUKE NETWORKS DSX-8000). "
+            f"QUEDA ESTRICTAMENTE PROHIBIDO MENCIONAR SERVIDORES, COMPUTO, POWEREDGE, GPUS, ALMACENAMIENTO O EXPEDIENTES/CARPETAS DE IA. "
+            f"Debes enfocarte exclusivamente en conectividad física, tendido y peinado de cable UTP/F-UTP, canalizaciones de escalerilla tipo malla, backbone de fibra óptica MPO, identificación normativa TIA-606 y certificación con reflectómetro/certificador Fluke DSX-8000. "
+            f"REGLA DE ORO DE TONO Y VOZ:\n"
+            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, canaliza, conectoriza y certifica...', 'Nuestra ingeniería contempla...').\n"
+            f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero (está prohibido escribir 'El licitante deberá', 'El proveedor debe', 'Se deberá contar con'). "
+            f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
+            "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
+            "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
+            "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
+            "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
+            "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
+            "'current_situation': [str, str, str], 'proposed_solution': [str, str, str]}, "
+            "'assistant_reply': str}"
+        )
+    else:
+        sys_inst = (
             f"Eres el Director de Consultoría e Ingeniería Preventa de MTnet Services. "
             f"Interpreta y sintetiza conjuntamente todas las fuentes disponibles: dictado del usuario, cuadros de texto existentes, anexo técnico subido y partidas cotizadas. "
             f"REGLA DE ORO DE TONO Y VOZ:\n"
@@ -1407,13 +1438,17 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
-            "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'entregables': str}, "
+            "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
             "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
             "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
             "'current_situation': [str, str, str], 'proposed_solution': [str, str, str]}, "
             "'assistant_reply': str}"
-        ),
+        )
+
+    ai_res = _call_gemini_json(
+        system_instruction=sys_inst,
         user_content=json.dumps({
+            "is_structured_cabling_project": is_cabling,
             "language": target_lang_name,
             "user_voice_dictation": prompt_raw,
             "existing_form_boxes": existing_text_context,
@@ -1469,14 +1504,71 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         equip_bullets.append(f"{qty}× {vendor} {headline[:65]} ({sku}).")
 
     low = prompt_raw.lower()
-    is_ai_case = "inteligencia artificial" in low or " ia " in f" {low} " or "carpeta" in low or "discrepancia" in low or "nvidia" in " ".join(vendors).lower()
-    is_folder_ai = is_ai_case or any(
-        any(k in str(it.get("description", "")).lower() for k in ["poweredge", "xe7745", "nvidia", "rtx", "epyc", "carpeta", "ia", "ai"])
-        for it in valid_items
-    )
+    if is_cabling:
+        is_ai_case = False
+        is_folder_ai = False
+    else:
+        is_ai_case = "inteligencia artificial" in low or " ia " in f" {low} " or "carpeta" in low or "discrepancia" in low or "nvidia" in " ".join(vendors).lower()
+        is_folder_ai = is_ai_case or any(
+            any(k in str(it.get("description", "")).lower() for k in ["poweredge", "xe7745", "nvidia", "rtx", "epyc", "carpeta", "ia", "ai"])
+            for it in valid_items
+        )
 
     if is_en:
-        if is_ai_case:
+        if is_cabling:
+            word_section_title = f"STRUCTURED CABLING & TELECOMMUNICATIONS PATHWAYS · {company.upper()}"
+            word_subtitle = (
+                f"Certified Structured Cabling Infrastructure (ANSI/TIA-568/569/942), "
+                f"Mesh Cable Tray Pathways, and Fluke Networks DSX-8000 Link Certification"
+            )
+            antecedentes_text = (
+                f"{company} requires the modernization and standardization of its passive network layer through the deployment "
+                f"of a fully certified Structured Cabling System (SCS) and telecommunications pathways. The primary objective is "
+                f"to replace legacy, non-standard, or uncertified cabling with an enterprise-grade infrastructure engineered "
+                f"under ANSI/TIA-568 (Commercial Building Telecommunications), ANSI/TIA-569 (Pathways and Spaces), and ANSI/TIA-942 standards.\n\n"
+                f"MTnet Services presents this turnkey proposal integrating industry-leading connectivity ({vendors_str}) "
+                f"backed by certified engineering, structured cable combing, and complete link certification."
+            )
+            alcance_text = (
+                f"The technical scope includes the supply, pathway routing, installation, and certification of the following components configured for {company}:\n\n"
+                + ("\n".join(item_summaries) if item_summaries else f"• Enterprise structured cabling hardware and professional services ({vendors_str}).")
+            )
+            justificacion_text = (
+                f"The technological justification for upgrading the structured cabling infrastructure lies in the critical need to eliminate "
+                f"network degradation, packet retransmissions, and intermittent connectivity caused by legacy, uncertified cabling and improper pathways. "
+                f"Deploying certified Cat 6/6A copper links and low-loss MPO fiber backbones ({vendors_str}) guarantees optimal bandwidth throughput, "
+                f"full support for high-power Power over Ethernet (PoE++ / IEEE 802.3bt), and preparation for 10GbE / 40GbE / 100GbE enterprise backbones. "
+                f"Furthermore, testing 100% of links with Fluke Networks DSX-8000 analyzers provides verifiable performance compliance and qualifies {company} "
+                f"for a 20-to-25-year manufacturer application warranty backed by MTnet's certified engineering."
+            )
+            entregables_text = (
+                f"1. Complete supply and deployment of {vendors_str} structured cabling, pathways, and connectivity hardware.\n"
+                "2. 100% permanent link and channel certification test reports using Fluke Networks DSX-8000 in native LinkWare / PDF format.\n"
+                "3. ANSI/TIA-606 compliant cable labeling, as-built node distribution drawings, and 25-year manufacturer system warranty registration."
+            )
+            excel_assumptions = (
+                f"Turnkey Structured Cabling proposal for {company} ({project}). "
+                "Scope includes supply, cable tray routing, cabling, termination, labeling, and Fluke DSX-8000 certification. "
+                "Assumes free access to ceiling plenums, risers, and IDF telecommunications rooms during agreed working schedules."
+            )
+            cover_title = f"{company.upper()} | STRUCTURED CABLING & FIBER"
+            cover_subtitle = f"Certified ANSI/TIA-568/569/942 Infrastructure · {vendors_str}"
+            summary_headline = f"Enterprise structured cabling, mesh pathways, and Fluke Networks certification for {company}"
+            p1_title = "01  ANSI/TIA-568 Horizontal & Backbone Cabling"
+            p1_desc = f"Enterprise {vendors_str} copper and low-loss MPO fiber optic infrastructure engineered for high throughput."
+            p2_title = "02  Fluke DSX-8000 Testing & 25-Year Warranty"
+            p2_desc = "100% link certification with Fluke Networks analyzers and manufacturer system warranty registration."
+            curr_sit = [
+                f"Passive infrastructure at {company} requiring standardization under ANSI/TIA standards.",
+                "Need for certified high-speed copper and fiber links supporting PoE++ and VoIP/Data traffic.",
+                "Demand for formal pathway management, cable combing, and complete link certification.",
+            ]
+            prop_sol = [
+                f"Deployment of high-performance {vendors_str} structured cabling and pathway containment.",
+                "100% field testing and link validation using Fluke Networks DSX-8000 cable analyzers.",
+                "Turnkey execution with as-built drawings, LinkWare reports, and 25-year manufacturer warranty.",
+            ]
+        elif is_ai_case:
             word_section_title = f"BACKGROUND & AI ARCHITECTURE SCOPE · {company.upper()}"
             word_subtitle = (
                 "On-Premise Artificial Intelligence Server Platform for Automated Case File Analysis, "
@@ -1562,26 +1654,82 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "Full validation of capacity, compatibility, and operational continuity.",
             ])[:3]
 
-        justificacion_text = (
-            f"The technological justification for upgrading infrastructure lies in the imperative need to automate "
-            f"the analysis and validation of thousands of institutional folders and case files currently saturating operational capacity. "
-            f"Legacy systems suffer from technological obsolescence that prevents running state-of-the-art AI models locally. "
-            f"Maintaining current legacy setups introduces severe bottlenecks in detecting discrepancies and exposes institutional data to compliance risks. "
-            f"Furthermore, public cloud processing is restricted by strict data privacy and sovereign compliance regulations. "
-            f"Investing in dedicated On-Premise GPU-accelerated server architecture with 100GbE connectivity guarantees absolute data sovereignty, "
-            f"accelerates review workflows by more than 80%, and delivers a projected lifespan exceeding 5 years backed by manufacturer warranty and MTnet certified engineering."
-        ) if is_folder_ai else (
-            f"The technological justification for upgrading infrastructure lies in the necessity to eliminate operational bottlenecks, "
-            f"reduce legacy maintenance overhead, and guarantee continuous mission-critical performance. Deploying modern {vendors_str} "
-            f"enterprise-grade systems ensures high availability, robust computing throughput, complete local data sovereignty, and an immediate "
-            f"return on investment backed by 24×7 on-site specialized MTnet support."
-        )
+        if not is_cabling:
+            justificacion_text = (
+                f"The technological justification for upgrading infrastructure lies in the imperative need to automate "
+                f"the analysis and validation of thousands of institutional folders and case files currently saturating operational capacity. "
+                f"Legacy systems suffer from technological obsolescence that prevents running state-of-the-art AI models locally. "
+                f"Maintaining current legacy setups introduces severe bottlenecks in detecting discrepancies and exposes institutional data to compliance risks. "
+                f"Furthermore, public cloud processing is restricted by strict data privacy and sovereign compliance regulations. "
+                f"Investing in dedicated On-Premise GPU-accelerated server architecture with 100GbE connectivity guarantees absolute data sovereignty, "
+                f"accelerates review workflows by more than 80%, and delivers a projected lifespan exceeding 5 years backed by manufacturer warranty and MTnet certified engineering."
+            ) if is_folder_ai else (
+                f"The technological justification for upgrading infrastructure lies in the necessity to eliminate operational bottlenecks, "
+                f"reduce legacy maintenance overhead, and guarantee continuous mission-critical performance. Deploying modern {vendors_str} "
+                f"enterprise-grade systems ensures high availability, robust computing throughput, complete local data sovereignty, and an immediate "
+                f"return on investment backed by 24×7 on-site specialized MTnet support."
+            )
 
         pay1 = "40% advance payment invoice upon purchase order receipt."
         pay2 = "40% progress billing upon hardware/software delivery."
         pay3 = "20% final billing upon project completion."
     else:
-        if is_ai_case:
+        if is_cabling:
+            word_section_title = f"CABLEADO ESTRUCTURADO, CANALIZACIONES Y FIBRA ÓPTICA · {company.upper()}"
+            word_subtitle = (
+                f"Infraestructura de Cableado Estructurado Certificado (ANSI/TIA-568/569/942), "
+                f"Canalizaciones de Escalerilla Tipo Malla y Certificación Fluke Networks DSX-8000"
+            )
+            antecedentes_text = (
+                f"{company} impulsa la modernización y estandarización integral de su capa física de red mediante el "
+                f"despliegue de un Sistema de Cableado Estructurado (SCS) y canalizaciones normativas de última generación. "
+                f"El objetivo central consiste en reemplazar tendidos degradados, empalmes no normativos y cableado obsoleto "
+                f"por una infraestructura de alto rendimiento diseñada bajo las normas internacionales ANSI/TIA-568 "
+                f"(Cableado en Edificios Comerciales), ANSI/TIA-569 (Espacios y Canalizaciones) y ANSI/TIA-942 (Infraestructura de Data Centers).\n\n"
+                f"MTnet Services presenta esta propuesta llave en mano integrando marcas líderes ({vendors_str}), ingeniería "
+                f"certificada en peinado de cable, canalización adecuada y entrega de memorias de certificación punto a punto."
+            )
+            alcance_text = (
+                f"El alcance técnico contempla el suministro, trazado, canalización, conectorización y certificación de los siguientes componentes configurados para {company}:\n\n"
+                + ("\n".join(item_summaries) if item_summaries else f"• Sistema integral de cableado estructurado, canalizaciones y accesorios {vendors_str}.")
+            )
+            justificacion_text = (
+                f"La justificación técnica de la modernización radica en la necesidad imperativa de erradicar pérdidas de paquetes, "
+                f"diafonía (NEXT/PS-NEXT) y caídas de servicio derivadas de cableados deficientes o fuera de norma. La instalación de "
+                f"cobre de alto rendimiento y backbones de fibra óptica MPO ({vendors_str}) garantiza anchos de banda simétricos, disipación térmica "
+                f"para alimentación PoE++ (IEEE 802.3bt de alta potencia) y preparación para velocidades de 10GbE / 40GbE / 100GbE. "
+                f"Asimismo, la certificación al 100% de los enlaces con equipo reflectómetro/certificador Fluke Networks DSX-8000 asegura el "
+                f"cumplimiento de estándares de enlace permanente y habilita el otorgamiento de la garantía de fábrica de 20 a 25 años del fabricante, "
+                f"respaldada por la cuadrilla de ingenieros certificados de MTnet Services."
+            )
+            entregables_text = (
+                f"1. Suministro e instalación llave en mano de cableado estructurado, escalerillas y accesorios {vendors_str}.\n"
+                "2. Reportes oficiales de certificación permanente de cada enlace con equipo Fluke Networks DSX-8000 en formato nativo LinkWare y PDF.\n"
+                "3. Etiquetado normativo TIA-606 en ambos extremos, planos as-built de sembrado de nodos y certificado de garantía de fábrica por 25 años."
+            )
+            excel_assumptions = (
+                f"Propuesta de Cableado Estructurado llave en mano para {company} ({project}). "
+                "Incluye suministro de cable UTP/fibra, escalerilla/canalización, herrajes, peinado, remate en patch panels y certificación Fluke Networks DSX-8000. "
+                "Se asume libre acceso a áreas de trabajo, cuartos IDF/MDF y plafones en los horarios acordados."
+            )
+            cover_title = f"{company.upper()} | CABLEADO ESTRUCTURADO Y FIBRA"
+            cover_subtitle = f"Infraestructura Certificada ANSI/TIA-568/569/942 · {vendors_str}"
+            summary_headline = f"Cableado estructurado empresarial, escalerillas normativas y certificación Fluke Networks para {company}"
+            p1_title = "01  Cableado Horizontal Cobre y Backbone Fibra MPO"
+            p1_desc = f"Infraestructura {vendors_str} de cobre Cat 6/6A y fibra óptica de baja pérdida con canalización normativa."
+            p2_title = "02  Certificación Fluke DSX-8000 y Garantía 25 Años"
+            p2_desc = "Pruebas punto a punto al 100% con certificador de campo Fluke Networks y póliza de garantía de fabricante."
+            curr_sit = [
+                f"Infraestructura pasiva en {company} que requiere estandarización y ordenamiento bajo normas ANSI/TIA.",
+                "Necesidad de enlaces certificados con capacidad PoE++ para puntos de acceso, cámaras y puestos de trabajo.",
+                "Falta de canalizaciones estructuradas, peinado de cable y reportes de certificación de enlaces.",
+            ]
+            prop_sol = [
+                f"Instalación de cableado estructurado {vendors_str} y canalizaciones de escalerilla tipo malla.",
+                "Certificación electrónica del 100% de enlaces con analizadores de cable Fluke Networks DSX-8000.",
+                "Entrega de planos as-built, reportes de pruebas LinkWare y registro de garantía de fabricante por 25 años.",
+            ]
+        elif is_ai_case:
             word_section_title = f"ANTECEDENTES Y ARQUITECTURA DE IA · {company.upper()}"
             word_subtitle = (
                 "Plataforma de Servidores Locales para Inteligencia Artificial, Automatización del Análisis de Expedientes "
@@ -1670,23 +1818,24 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "Alineación técnica de capacidad, compatibilidad y continuidad operativa.",
             ])[:3]
 
-        justificacion_text = (
-            f"La justificación del cambio de tecnología radica en la necesidad imperativa de automatizar la dictaminación y "
-            f"análisis de miles de expedientes/carpetas que actualmente saturan la capacidad operativa. La infraestructura "
-            f"anterior presenta obsolescencia tecnológica que impide ejecutar modelos de IA localmente. Mantener el esquema "
-            f"actual genera retrasos críticos en la detección de discrepancias y eleva el riesgo operativo. Adicionalmente, "
-            f"el procesamiento en la nube pública se encuentra restringido por normativas de privacidad y resguardo institucional, "
-            f"por lo que la inversión en servidores dedicados On-Premise con aceleración GPU Blackwell y conectividad de 100 GbE "
-            f"garantiza la soberanía de los datos, reduce los tiempos de revisión en más de un 80% y asegura una vida útil "
-            f"proyectada superior a 5 años con respaldo de fabricante."
-        ) if is_folder_ai else (
-            f"La justificación del cambio de tecnología radica en la necesidad imperativa de modernizar los sistemas "
-            f"existentes, eliminando riesgos por obsolescencia tecnológica, saturación en capacidades de procesamiento "
-            f"y costos elevados de mantenimiento en equipos fuera de garantía. La adopción de esta plataforma empresarial "
-            f"de última generación ({vendors_str}) garantiza alta disponibilidad, procesamiento acelerado de cargas críticas, "
-            f"soberanía absoluta de la información en sitio (On-Premise) y un retorno de inversión inmediato respaldado "
-            f"por soporte técnico especializado en sitio 7×24 de MTnet."
-        )
+        if not is_cabling:
+            justificacion_text = (
+                f"La justificación del cambio de tecnología radica en la necesidad imperativa de automatizar la dictaminación y "
+                f"análisis de miles de expedientes/carpetas que actualmente saturan la capacidad operativa. La infraestructura "
+                f"anterior presenta obsolescencia tecnológica que impide ejecutar modelos de IA localmente. Mantener el esquema "
+                f"actual genera retrasos críticos en la detección de discrepancias y eleva el riesgo operativo. Adicionalmente, "
+                f"el procesamiento en la nube pública se encuentra restringido por normativas de privacidad y resguardo institucional, "
+                f"por lo que la inversión en servidores dedicados On-Premise con aceleración GPU Blackwell y conectividad de 100 GbE "
+                f"garantiza la soberanía de los datos, reduce los tiempos de revisión en más de un 80% y asegura una vida útil "
+                f"proyectada superior a 5 años con respaldo de fabricante."
+            ) if is_folder_ai else (
+                f"La justificación del cambio de tecnología radica en la necesidad imperativa de modernizar los sistemas "
+                f"existentes, eliminando riesgos por obsolescencia tecnológica, saturación en capacidades de procesamiento "
+                f"y costos elevados de mantenimiento en equipos fuera de garantía. La adopción de esta plataforma empresarial "
+                f"de última generación ({vendors_str}) garantiza alta disponibilidad, procesamiento acelerado de cargas críticas, "
+                f"soberanía absoluta de la información en sitio (On-Premise) y un retorno de inversión inmediato respaldado "
+                f"por soporte técnico especializado en sitio 7×24 de MTnet."
+            )
 
         pay1 = "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra"
         pay2 = "Facturación del 40% contra entrega de material."
@@ -1720,6 +1869,11 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "proposed_solution": prop_sol,
             "justification_title": "Justificación Tecnológica y Retorno Operativo" if not is_en else "Technological Justification & Operational Value",
             "justification_bullets": [
+                ("Norma ANSI/TIA" if not is_en else "ANSI/TIA Standards", "Diseño e instalación estricta bajo normas TIA-568, TIA-569 y TIA-942."),
+                ("Certificación Fluke" if not is_en else "Fluke Certification", "Pruebas punto a punto al 100% de enlaces con reflectómetro Fluke DSX-8000."),
+                ("Soporte PoE++" if not is_en else "PoE++ Ready", "Disipación térmica y capacidad para alimentación remota 802.3bt de alta potencia."),
+                ("Garantía 25 Años" if not is_en else "25-Year Warranty", "Garantía de aplicación y componentes registrada directamente ante el fabricante."),
+            ] if is_cabling else [
                 ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
                 ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
                 ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),

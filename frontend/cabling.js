@@ -736,10 +736,43 @@ function syncStateFromUI(triggerRecalc = true) {
   }
   const m = appState.metadata;
   if (document.getElementById("meta-quote-id")) m.quote_id = document.getElementById("meta-quote-id").value;
-  if (document.getElementById("meta-company")) m.company = document.getElementById("meta-company").value;
-  if (document.getElementById("meta-project")) m.project = document.getElementById("meta-project").value;
+  
+  // Cliente / Empresa
+  if (document.getElementById("scs-company")) {
+    m.company = document.getElementById("scs-company").value;
+    if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company;
+  } else if (document.getElementById("meta-company")) {
+    m.company = document.getElementById("meta-company").value;
+  }
+
+  // Nombre del Proyecto
+  if (document.getElementById("scs-project")) {
+    m.project = document.getElementById("scs-project").value;
+    if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project;
+  } else if (document.getElementById("meta-project")) {
+    m.project = document.getElementById("meta-project").value;
+  }
+
+  // Alcance
   if (document.getElementById("meta-scope")) m.scope = document.getElementById("meta-scope").value;
-  if (document.getElementById("meta-delivery-weeks")) m.delivery_weeks = document.getElementById("meta-delivery-weeks").value;
+
+  // Tiempo de Entrega
+  if (document.getElementById("scs-delivery-weeks")) {
+    m.delivery_weeks = document.getElementById("scs-delivery-weeks").value;
+    if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = m.delivery_weeks;
+  } else if (document.getElementById("meta-delivery-weeks")) {
+    m.delivery_weeks = document.getElementById("meta-delivery-weeks").value;
+  }
+
+  // Moneda
+  if (document.getElementById("scs-currency")) {
+    m.currency = document.getElementById("scs-currency").value;
+  }
+
+  // Idioma
+  const langVal = document.getElementById("meta-lang")?.value || document.getElementById("scs-language")?.value || "Español";
+  m.language = langVal;
+
   if (document.getElementById("meta-validity")) m.validity_days = parseInt(document.getElementById("meta-validity").value || 15);
   if (document.getElementById("meta-credit")) m.credit_days = parseInt(document.getElementById("meta-credit").value || 30);
   if (document.getElementById("meta-author")) m.created_by = document.getElementById("meta-author").value;
@@ -772,9 +805,15 @@ function populateUIFromState() {
   const m = appState.metadata;
   if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "SCJ2926-A01";
   if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company || "";
+  if (document.getElementById("scs-company")) document.getElementById("scs-company").value = m.company || "";
   if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project || "";
+  if (document.getElementById("scs-project")) document.getElementById("scs-project").value = m.project || "";
   if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = m.scope || "";
   if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = m.delivery_weeks || "4-6 semanas";
+  if (document.getElementById("scs-delivery-weeks")) document.getElementById("scs-delivery-weeks").value = m.delivery_weeks || "4-6 semanas";
+  if (document.getElementById("scs-currency")) document.getElementById("scs-currency").value = m.currency || "USD";
+  if (document.getElementById("meta-lang")) document.getElementById("meta-lang").value = m.language || "Español";
+  if (document.getElementById("scs-language")) document.getElementById("scs-language").value = m.language || "Español";
   if (document.getElementById("meta-validity")) document.getElementById("meta-validity").value = m.validity_days || 15;
   if (document.getElementById("meta-credit")) document.getElementById("meta-credit").value = m.credit_days || 30;
   if (document.getElementById("meta-author")) document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
@@ -797,6 +836,8 @@ function populateUIFromState() {
 
   if (document.getElementById("rate-mt-serv")) document.getElementById("rate-mt-serv").value = gpCfg.mt_service_rate_usd || 52;
   if (document.getElementById("rate-mt-cloud")) document.getElementById("rate-mt-cloud").value = gpCfg.mt_cloud_rate_usd || 78;
+
+  populateNarrativeUI();
 }
 
 // ---------------------------------------------------------------------------
@@ -1493,7 +1534,11 @@ function renderQuotesBadges(summaryList) {
   const container = document.getElementById("quotes-badge-list");
   if (!container) return;
   container.innerHTML = "";
-  summaryList.forEach((s) => {
+
+  let totalOmitted = 0;
+  let omittedDetails = [];
+
+  (summaryList || []).forEach((s) => {
     const chip = document.createElement("span");
     chip.className = "agent-pill";
     chip.style.background = "#DCFCE7";
@@ -1501,7 +1546,238 @@ function renderQuotesBadges(summaryList) {
     chip.style.borderColor = "#86EFAC";
     chip.textContent = `✓ ${s.supplier}: ${s.matched_in_bom} partidas actualizadas (${s.filename})`;
     container.appendChild(chip);
+
+    if (s.omitted_count && s.omitted_count > 0) {
+      totalOmitted += s.omitted_count;
+      if (s.omitted_items && s.omitted_items.length > 0) {
+        const partsStr = s.omitted_items.map(it => it.sku || it.raw_line || 'Sin SKU').slice(0, 5).join(', ');
+        omittedDetails.push(`${s.filename} (${s.omitted_count}): ${partsStr}`);
+      }
+    }
   });
+
+  const alertEl = document.getElementById("quotes-omitted-alert");
+  if (alertEl) {
+    if (totalOmitted > 0) {
+      alertEl.style.display = "block";
+      alertEl.innerHTML = `⚠️ <strong>Partidas no procesadas:</strong> Se omitieron <strong>${totalOmitted}</strong> partidas por no contener número de parte (SKU) válido o tener costo nulo:<br/><span style="font-family:monospace;font-size:11px;opacity:0.9;">${escapeHtml(omittedDetails.join(' | '))}</span>`;
+    } else {
+      alertEl.style.display = "none";
+      alertEl.innerHTML = "";
+    }
+  }
+}
+
+function clearSupplierQuotes() {
+  appState.supplier_quotes = [];
+  const container = document.getElementById("quotes-badge-list");
+  if (container) container.innerHTML = "";
+  const alertEl = document.getElementById("quotes-omitted-alert");
+  if (alertEl) {
+    alertEl.style.display = "none";
+    alertEl.innerHTML = "";
+  }
+  showToast("Cotizaciones de proveedores removidas del buffer.");
+}
+
+// ---------------------------------------------------------------------------
+// Asistente de IA y Dictado por Voz (Generador de Narrativa Técnica Oficial)
+// ---------------------------------------------------------------------------
+let isRecordingVoice = false;
+let speechRec = null;
+
+function startVoiceDictation() {
+  const btn = document.getElementById("btn-voice-dictation");
+  const icon = document.getElementById("voice-icon");
+  const txt = document.getElementById("voice-btn-text");
+  const promptEl = document.getElementById("scs-voice-prompt");
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert("El navegador no soporta la API de reconocimiento de voz. Puedes escribir los requerimientos directamente en el recuadro.");
+    return;
+  }
+
+  if (isRecordingVoice) {
+    if (speechRec) speechRec.stop();
+    isRecordingVoice = false;
+    if (btn) btn.classList.remove("recording");
+    if (icon) icon.textContent = "🎙️";
+    if (txt) txt.textContent = "Hablar / Dictar Requerimientos";
+    return;
+  }
+
+  speechRec = new SpeechRecognition();
+  speechRec.lang = (appState.metadata.language === "English") ? "en-US" : "es-MX";
+  speechRec.continuous = true;
+  speechRec.interimResults = true;
+
+  isRecordingVoice = true;
+  if (btn) btn.classList.add("recording");
+  if (icon) icon.textContent = "⏹️";
+  if (txt) txt.textContent = "Detener Dictado (Grabando...)";
+
+  speechRec.onresult = (evt) => {
+    let finalTranscript = "";
+    for (let i = evt.resultIndex; i < evt.results.length; ++i) {
+      if (evt.results[i].isFinal) {
+        finalTranscript += evt.results[i][0].transcript + " ";
+      }
+    }
+    if (finalTranscript && promptEl) {
+      promptEl.value = (promptEl.value ? promptEl.value + " " : "") + finalTranscript.trim();
+    }
+  };
+
+  speechRec.onerror = (err) => {
+    console.warn("Speech recognition error:", err);
+    isRecordingVoice = false;
+    if (btn) btn.classList.remove("recording");
+    if (icon) icon.textContent = "🎙️";
+    if (txt) txt.textContent = "Hablar / Dictar Requerimientos";
+  };
+
+  speechRec.onend = () => {
+    isRecordingVoice = false;
+    if (btn) btn.classList.remove("recording");
+    if (icon) icon.textContent = "🎙️";
+    if (txt) txt.textContent = "Hablar / Dictar Requerimientos";
+    if (promptEl && promptEl.value.trim().length > 15) {
+      generateTechnicalNarrative();
+    }
+  };
+
+  speechRec.start();
+}
+
+function applyVoicePreset(type) {
+  const promptEl = document.getElementById("scs-voice-prompt");
+  if (!promptEl) return;
+  const isEn = appState.metadata.language === "English";
+  if (type === "corp") {
+    promptEl.value = isEn
+      ? "Corporate Office Structured Cabling Project. Requires 160 Category 6 UTP Panduit TX6 PLUS drops with Charofil 300mm mesh cable tray routing at 3.20m ceiling height, Panduit 24-port modular patch panels, horizontal wire management, Fluke Networks DSX-8000 permanent link certification, ANSI/TIA-606 labeling, and a 25-year manufacturer system warranty."
+      : "Proyecto de Cableado Estructurado para Oficinas Corporativas. Se requieren 160 nodos Categoría 6 UTP Panduit TX6 PLUS con canalización de escalerilla tipo malla Charofil de 300mm a 3.20m de altura, patch panels modulares de 24 puertos Panduit, ordenadores horizontales, certificación de enlaces permanentes al 100% con Fluke Networks DSX-8000, etiquetado normativo ANSI/TIA-606 y entrega de garantía de fabricante de 25 años.";
+  } else if (type === "mpo") {
+    promptEl.value = isEn
+      ? "Data Center High-Density Fiber Backbone Infrastructure. Deployment of CommScope Propel MPO-24 OM4 pre-terminated multi-fiber trunks between Main Data Center (MDF) and Secondary Distribution Room (IDF), 1U ultra-high density fiber enclosures with MPO-to-LC modules, Tier 1 and Tier 2 optical certification with Fluke DSX-8000 CertiFiber Pro, and ANSI/TIA-942 compliance."
+      : "Infraestructura de Backbone de Fibra Óptica de Alta Densidad para Data Center. Despliegue de troncales pre-conectorizadas CommScope Propel MPO-24 OM4 entre centro de cómputo principal (MDF) y sala de distribución (IDF), charolas de distribución de fibra 1U de ultra alta densidad con módulos MPO a LC dúplex, certificación óptica Tier 1 y Tier 2 con Fluke DSX-8000 CertiFiber Pro y cumplimiento normativo ANSI/TIA-942.";
+  } else if (type === "industrial") {
+    promptEl.value = isEn
+      ? "Industrial Plant Heavy-Duty Shielded Cabling. Installation of 90 Category 6A F/UTP shielded links using Siemon Z-MAX for high-EMI environment, Cablofil CF54 electro-galvanized mesh tray, grounding busbars per ANSI/TIA-607, Fluke Networks DSX-8000 10GbE Alien Crosstalk (AXT) certification, and heavy-duty industrial faceplates."
+      : "Planta Industrial y Entornos de Alta Interferencia Electromagnética. Instalación de 90 enlaces Categoría 6A F/UTP blindados Siemon Z-MAX, escalerilla electrogalvanizada Cablofil CF54, sistema de tierras y blindaje bajo norma ANSI/TIA-607, certificación de canal a 10GbE con Fluke Networks DSX-8000 y placas de servicio industriales de alta resistencia.";
+  }
+  generateTechnicalNarrative();
+}
+
+async function generateTechnicalNarrative() {
+  syncStateFromUI();
+  const promptEl = document.getElementById("scs-voice-prompt");
+  const userPrompt = promptEl ? promptEl.value.trim() : "";
+  const btn = document.getElementById("btn-generate-narrative");
+  if (btn) btn.disabled = true;
+  showToast("Generando narrativa técnica oficial de Cableado Estructurado con IA...");
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/deduce-annex`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proposal: appState,
+        user_prompt: userPrompt,
+      }),
+    });
+
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.metadata) {
+        if (data.metadata.company) {
+          appState.metadata.company = data.metadata.company;
+          if (document.getElementById("scs-company")) document.getElementById("scs-company").value = data.metadata.company;
+          if (document.getElementById("meta-company")) document.getElementById("meta-company").value = data.metadata.company;
+        }
+        if (data.metadata.project) {
+          appState.metadata.project = data.metadata.project;
+          if (document.getElementById("scs-project")) document.getElementById("scs-project").value = data.metadata.project;
+          if (document.getElementById("meta-project")) document.getElementById("meta-project").value = data.metadata.project;
+        }
+        if (data.metadata.scope) {
+          appState.metadata.scope = data.metadata.scope;
+          if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = data.metadata.scope;
+        }
+      }
+
+      if (data.annexes) {
+        appState.annexes = data.annexes;
+        populateNarrativeUI();
+      }
+
+      const pill = document.getElementById("narrative-status-pill");
+      if (pill) {
+        pill.style.display = "inline";
+        setTimeout(() => { pill.style.display = "none"; }, 5000);
+      }
+      showToast("¡Narrativa técnica oficial generada y sincronizada!");
+    } else {
+      showToast("Error al generar la narrativa técnica.");
+    }
+  } catch (err) {
+    console.error("Error generating technical narrative:", err);
+    showToast("Error de conexión al generar narrativa.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function populateNarrativeUI() {
+  if (!appState.annexes) return;
+  const wd = appState.annexes.word_details || {};
+  const xn = appState.annexes.excel_notes || {};
+
+  if (document.getElementById("narrative-antecedentes")) {
+    document.getElementById("narrative-antecedentes").value = wd.antecedentes || "";
+  }
+  if (document.getElementById("narrative-alcance")) {
+    document.getElementById("narrative-alcance").value = wd.alcance_tecnico || "";
+  }
+  if (document.getElementById("narrative-justificacion")) {
+    document.getElementById("narrative-justificacion").value = wd.justificacion_tecnica || wd.justificacion || "";
+  }
+  if (document.getElementById("narrative-entregables")) {
+    document.getElementById("narrative-entregables").value = wd.entregables || "";
+  }
+  if (document.getElementById("narrative-assumptions")) {
+    document.getElementById("narrative-assumptions").value = xn.technical_assumptions || "";
+  }
+}
+
+function syncNarrativeToState() {
+  if (!appState.annexes) appState.annexes = {};
+  if (!appState.annexes.word_details) appState.annexes.word_details = {};
+  if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
+  if (!appState.annexes.pptx_details) appState.annexes.pptx_details = {};
+
+  const wd = appState.annexes.word_details;
+  const xn = appState.annexes.excel_notes;
+  const pd = appState.annexes.pptx_details;
+
+  if (document.getElementById("narrative-antecedentes")) wd.antecedentes = document.getElementById("narrative-antecedentes").value;
+  if (document.getElementById("narrative-alcance")) wd.alcance_tecnico = document.getElementById("narrative-alcance").value;
+  if (document.getElementById("narrative-justificacion")) {
+    const justVal = document.getElementById("narrative-justificacion").value;
+    wd.justificacion_tecnica = justVal;
+    pd.justification_desc = justVal;
+  }
+  if (document.getElementById("narrative-entregables")) wd.entregables = document.getElementById("narrative-entregables").value;
+  if (document.getElementById("narrative-assumptions")) xn.technical_assumptions = document.getElementById("narrative-assumptions").value;
+}
+
+function onLanguageChange(lang) {
+  appState.metadata.language = lang;
+  if (document.getElementById("meta-lang")) document.getElementById("meta-lang").value = lang;
+  if (document.getElementById("scs-language")) document.getElementById("scs-language").value = lang;
+  showToast(`Idioma cambiado a ${lang}. Regenerando narrativa técnica...`);
+  generateTechnicalNarrative();
 }
 
 // ---------------------------------------------------------------------------
@@ -1509,6 +1785,7 @@ function renderQuotesBadges(summaryList) {
 // ---------------------------------------------------------------------------
 async function exportSCSProposal(fmt) {
   syncStateFromUI();
+  syncNarrativeToState();
   if (appState.items.length === 0) {
     await calculateRoutingAndBOM();
   }
@@ -1516,7 +1793,7 @@ async function exportSCSProposal(fmt) {
   showToast(`Generando ${fmt.toUpperCase()} con plantilla oficial y macros MTnet...`);
 
   try {
-    const resp = await fetch(`${API_BASE}/api/generate/${fmt}`, {
+    const resp = await fetch(`${API_BASE}/api/scs/generate/${fmt}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(appState),

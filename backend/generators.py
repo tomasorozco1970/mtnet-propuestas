@@ -413,9 +413,43 @@ def _set_cell_left_border(cell, hex_color: str = "0057FE", sz: str = "36"):
 def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str:
     """
     Construye una narrativa ejecutiva 'contadita' y consolidada de la solución llave en mano
-    para Word y PowerPoint (procesadores, GPUs, memoria, discos NVMe, red, licenciamiento, ingeniería y soporte).
+    para Word y PowerPoint. Distingue automáticamente proyectos de Cableado Estructurado / SCS
+    frente a proyectos de Infraestructura TI y Servidores de Datacenter.
     """
     company = meta.get("company", "el cliente" if not is_en else "the client")
+    project_str = str(meta.get("project", "")).lower()
+    scope_str = str(meta.get("scope", "")).lower()
+
+    # Detección explícita de Cableado Estructurado / SCS / Canalizaciones / Fibra Óptica
+    is_cabling = any(
+        k in project_str or k in scope_str
+        for k in ["cableado", "scs", "canaliz", "escalerilla", "charola", "fibra", "panduit", "siemon", "commscope", "nodos", "tia-568", "tia-569", "cabling"]
+    ) or any(
+        any(k in str(it.get("description", "")).lower() for k in ["utp", "jack", "patch panel", "faceplate", "charola", "escalerilla", "bobina", "mpo", "om4", "conduit", "canaleta", "charofil", "cablofil"])
+        for it in items
+    )
+
+    if is_cabling:
+        total_qty = sum(float(it.get("qty", 1)) for it in items)
+        brands = sorted(list(set(str(it.get("vendor", "")).strip() for it in items if it.get("vendor") and it.get("vendor") != "Proveedor")))
+        b_str = ", ".join(brands) if brands else "Panduit / CommScope / Charofil"
+        if is_en:
+            return (
+                f"Turnkey Structured Cabling & Pathway Infrastructure Solution for {company}: Professional deployment of {int(total_qty)} "
+                f"certified connectivity components and containment pathways ({b_str}). Engineered in strict adherence to ANSI/TIA-568.2-D, "
+                f"ANSI/TIA-569-E, and TIA-942 high-density standards. Includes horizontal cabling, modular patch panels, high-performance jacks, "
+                f"wire mesh cable trays with seismic trapeze supports, waterfall drops, TIA-607 grounding system, and 100% digital link certification "
+                f"with Fluke Networks DSX-8000 analyzers backed by MTnet's comprehensive manufacturer warranty."
+            )
+        else:
+            return (
+                f"Solución Llave en Mano de Cableado Estructurado y Canalizaciones para {company}: Implementación profesional de {int(total_qty)} "
+                f"componentes certificados de conectividad y rutas de canalización ({b_str}). Diseñada y ejecutada bajo normativas oficiales "
+                f"ANSI/TIA-568.2-D, ANSI/TIA-569-E y TIA-942. Comprende el tendido de cableado horizontal, remate en patch panels modulares e IDFs, "
+                f"jacks RJ45, escalerilla troncal tipo malla con soportes trapecio a losa cada 1.5 m, bajantes tipo cascada, sistema de tierras TIA-607 "
+                f"y certificación punto a punto al 100% con equipo Fluke Networks DSX-8000, respaldada por la garantía oficial MTnet."
+            )
+
     server_models = []
     cpu_info = []
     ram_info = []
