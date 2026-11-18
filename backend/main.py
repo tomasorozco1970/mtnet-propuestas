@@ -22,7 +22,7 @@ from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_
 from diagrams import generate_architecture_diagram
 from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
 from db import init_db, save_project, list_projects, get_project, delete_project
-from scs_engine import compute_scs_design, convert_scs_bom_to_mtnet_proposal, DEFAULT_SCS_CATALOG
+from scs_engine import compute_scs_design, convert_scs_bom_to_mtnet_proposal, DEFAULT_SCS_CATALOG, match_multiple_supplier_quotes
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -391,6 +391,22 @@ def api_compute_scs_design(body: Dict[str, Any]):
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Error en cálculo de cableado SCS: {str(exc)}")
+
+
+@app.post("/api/scs/match-quotes")
+def api_scs_match_quotes(body: Dict[str, Any]):
+    """
+    Cruza el BOM actual con múltiples cotizaciones de distribuidores (Syscom, Anixter, Luger, etc.)
+    y actualiza los costos base unitarios con la mejor o última oferta de mayorista.
+    """
+    bom_items = body.get("bom_items", [])
+    supplier_quotes = body.get("supplier_quotes", [])
+    updated_bom, summary = match_multiple_supplier_quotes(bom_items, supplier_quotes)
+    return {
+        "status": "ok",
+        "bom_items": updated_bom,
+        "quotes_summary": summary,
+    }
 
 
 @app.post("/api/scs/export-to-proposal")

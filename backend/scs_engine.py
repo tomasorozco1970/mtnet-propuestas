@@ -8,8 +8,10 @@ Incluye:
 - Soportes de trapecio con varilla roscada de 3/8" espaciados normativamente cada 1.2 a 1.5 metros.
 - Metraje de cableado horizontal con subidas/bajadas y reservas (3m en IDF, 1m en nodo).
 - Conversión exacta a cajas de bobina estándar de 305 metros con merma (6%).
-- Conectividad TIA-568: Jacks RJ45, faceplates, patch panels de 24/48 puertos, organizadores 2U y patch cords.
-- Mapeo de catálogo con detección de pendientes (status: "PENDIENTE POR DEFINIR / COTIZAR").
+- Conectividad TIA-568 multi-marca: Panduit, Siemon, CommScope.
+- Escalerillas: Charofil, Cablofil (Legrand), B-Line.
+- Regla de interoperabilidad: Si Siemon/CommScope no tienen accesorio de canaleta perimetral, usar Panduit Pan-Way.
+- Soporte para MÚLTIPLES cotizaciones de proveedores/distribuidores (Syscom, Anixter, Luger, etc.) para cruzar y sustituir costos base en el BOM.
 - Inyección directa al motor financiero oficial de MTnet (Excel SCJ2926-A01, Word y PowerPoint).
 """
 
@@ -23,16 +25,17 @@ from typing import Dict, Any, List, Tuple, Optional
 
 
 # ---------------------------------------------------------------------------
-# Catálogo Maestro Base de Materiales para Cableado Estructurado
-# Marcas: Panduit, CommScope / Systimax, Belden, Charofil, B-Line
+# Catálogo Maestro Multi-Marca para Cableado Estructurado y Canalizaciones
+# Marcas Conectividad: Panduit, Siemon, CommScope
+# Marcas Escalerilla: Charofil, Cablofil (Legrand), B-Line
 # ---------------------------------------------------------------------------
 DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
-    # Cable UTP y F/UTP
+    # ==================== PANDUIT ====================
     {
         "category": "Cable UTP",
         "brand": "Panduit",
         "part_number": "PUR6004BU-UY",
-        "description": "Cable UTP Categoría 6, 4 pares, 23 AWG, forro CMR, color azul, bobina de 305 metros.",
+        "description": "Cable UTP Categoría 6 Panduit TX6 PLUS, 4 pares, 23 AWG, forro CMR, color azul, bobina 305 m.",
         "unit": "caja 305m",
         "cost_usd": 185.00,
         "cost_type": "Material",
@@ -42,29 +45,17 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Cable UTP",
         "brand": "Panduit",
         "part_number": "PUFP6X04BU-UG",
-        "description": "Cable F/UTP Blindado Categoría 6A, 4 pares, 23 AWG, forro CMP/CMR, color azul, bobina de 305 metros.",
+        "description": "Cable F/UTP Blindado Categoría 6A Panduit TX6A, 4 pares, 23 AWG, forro CMP/CMR, color azul, bobina 305 m.",
         "unit": "caja 305m",
         "cost_usd": 320.00,
         "cost_type": "Material",
         "standard": "ANSI/TIA-568.2-D",
     },
     {
-        "category": "Cable UTP",
-        "brand": "CommScope",
-        "part_number": "UNP6-BL",
-        "description": "Cable UTP Categoría 6 Systimax Uniprise, 4 pares, 23 AWG, forro CMR, color azul, bobina de 305 metros.",
-        "unit": "caja 305m",
-        "cost_usd": 195.00,
-        "cost_type": "Material",
-        "standard": "ANSI/TIA-568.2-D",
-    },
-
-    # Conectividad: Jacks RJ45 y Faceplates
-    {
         "category": "Jacks RJ45",
         "brand": "Panduit",
         "part_number": "CJ688TGBU",
-        "description": "Módulo Jack RJ45 Mini-Com Categoría 6, terminación universal TG, 8 posiciones, color azul.",
+        "description": "Módulo Jack RJ45 Mini-Com Categoría 6 Panduit, terminación universal TG, 8 posiciones, azul.",
         "unit": "pza",
         "cost_usd": 6.80,
         "cost_type": "Material",
@@ -74,7 +65,7 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Jacks RJ45",
         "brand": "Panduit",
         "part_number": "CJ6X88TGBU",
-        "description": "Módulo Jack RJ45 Mini-Com Categoría 6A Blindado/UTP, 10GbE, terminación universal TG, color azul.",
+        "description": "Módulo Jack RJ45 Mini-Com Categoría 6A Blindado/UTP Panduit, 10GbE, terminación universal TG, azul.",
         "unit": "pza",
         "cost_usd": 11.50,
         "cost_type": "Material",
@@ -84,7 +75,7 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Faceplates",
         "brand": "Panduit",
         "part_number": "CFP2IW",
-        "description": "Placa de pared (Faceplate) ejecutiva Mini-Com de 2 puertos sencillos con porta-etiquetas, color blanco apagado.",
+        "description": "Placa de pared (Faceplate) ejecutiva Mini-Com de 2 puertos con portaetiquetas, color blanco apagado.",
         "unit": "pza",
         "cost_usd": 2.90,
         "cost_type": "Material",
@@ -94,19 +85,17 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Faceplates",
         "brand": "Panduit",
         "part_number": "CFP4IW",
-        "description": "Placa de pared (Faceplate) ejecutiva Mini-Com de 4 puertos sencillos con porta-etiquetas, color blanco apagado.",
+        "description": "Placa de pared (Faceplate) ejecutiva Mini-Com de 4 puertos con portaetiquetas, color blanco apagado.",
         "unit": "pza",
         "cost_usd": 3.40,
         "cost_type": "Material",
         "standard": "ANSI/TIA-568",
     },
-
-    # Patch Panels y Organizadores de Rack
     {
         "category": "Patch Panels",
         "brand": "Panduit",
         "part_number": "CP24BLY",
-        "description": "Patch Panel modular angulado/plano de 24 puertos Mini-Com, 1U de rack, acero calibre 16, negro.",
+        "description": "Patch Panel modular plano de 24 puertos Mini-Com, 1U de rack, acero calibre 16, negro.",
         "unit": "pza",
         "cost_usd": 55.00,
         "cost_type": "Material",
@@ -126,19 +115,17 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Organizadores",
         "brand": "Panduit",
         "part_number": "WMPFSE",
-        "description": "Organizador horizontal de cables frontal y trasero PatchLink, 2U de rack con tapa abatible.",
+        "description": "Organizador horizontal de cables frontal y trasero PatchLink Panduit, 2U de rack con tapa abatible.",
         "unit": "pza",
         "cost_usd": 48.00,
         "cost_type": "Material",
         "standard": "EIA-310",
     },
-
-    # Patch Cords
     {
         "category": "Patch Cords",
         "brand": "Panduit",
         "part_number": "UTPSP3BUY",
-        "description": "Cordón de parcheo (Patch Cord) UTP Categoría 6, longitud 3 pies (0.9 m), bota delgada anti-enganche, color azul.",
+        "description": "Patch Cord UTP Categoría 6 Panduit, longitud 3 pies (0.9 m), bota delgada anti-enganche, azul.",
         "unit": "pza",
         "cost_usd": 4.90,
         "cost_type": "Material",
@@ -148,19 +135,243 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Patch Cords",
         "brand": "Panduit",
         "part_number": "UTPSP7BUY",
-        "description": "Cordón de parcheo (Patch Cord) UTP Categoría 6, longitud 7 pies (2.1 m), bota delgada anti-enganche, color azul.",
+        "description": "Patch Cord UTP Categoría 6 Panduit, longitud 7 pies (2.1 m), bota delgada anti-enganche, azul.",
         "unit": "pza",
         "cost_usd": 6.20,
         "cost_type": "Material",
         "standard": "ANSI/TIA-568.2-D",
     },
+    {
+        "category": "Canaleta Perimetral",
+        "brand": "Panduit",
+        "part_number": "LD5IW8-A",
+        "description": "Canaleta perimetral de una sola pieza Pan-Way LD5 con adhesivo, tramo 2.44 m (8 pies), color marfil.",
+        "unit": "tramo 2.44m",
+        "cost_usd": 14.80,
+        "cost_type": "Inst. Conduit",
+        "standard": "TIA-569",
+    },
+    {
+        "category": "Canaleta Perimetral",
+        "brand": "Panduit",
+        "part_number": "T70BIW8",
+        "description": "Canaleta perimetral de alta capacidad multi-canal Pan-Way T-70, tramo 2.44 m, color marfil.",
+        "unit": "tramo 2.44m",
+        "cost_usd": 48.00,
+        "cost_type": "Inst. Conduit",
+        "standard": "TIA-569",
+    },
 
-    # Canalizaciones: Escalerilla tipo Malla / Charofil
+    # ==================== SIEMON ====================
+    {
+        "category": "Cable UTP",
+        "brand": "Siemon",
+        "part_number": "9C6M4-E2",
+        "description": "Cable UTP Categoría 6 Siemon Premium 6, 4 pares, 23 AWG, forro CMR, color azul, bobina 305 m.",
+        "unit": "caja 305m",
+        "cost_usd": 192.00,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Cable UTP",
+        "brand": "Siemon",
+        "part_number": "9C6P4-E4",
+        "description": "Cable F/UTP Blindado Categoría 6A Siemon Z-MAX 6A, 4 pares, 23 AWG, forro CMR, color azul, bobina 305 m.",
+        "unit": "caja 305m",
+        "cost_usd": 335.00,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Jacks RJ45",
+        "brand": "Siemon",
+        "part_number": "MX6-02",
+        "description": "Módulo Jack RJ45 Siemon MAX 6 Categoría 6, ángulo plano, conexión Keystone universal, color blanco.",
+        "unit": "pza",
+        "cost_usd": 7.10,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Jacks RJ45",
+        "brand": "Siemon",
+        "part_number": "Z6A-S02",
+        "description": "Módulo Jack RJ45 Siemon Z-MAX 6A Blindado/UTP Categoría 6A, terminación ultra-rápida, color blanco.",
+        "unit": "pza",
+        "cost_usd": 12.20,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Faceplates",
+        "brand": "Siemon",
+        "part_number": "MX-FP-S-02-02",
+        "description": "Placa de pared (Faceplate) Siemon MAX Series de 2 puertos sencillos con portaetiquetas, color blanco.",
+        "unit": "pza",
+        "cost_usd": 3.10,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568",
+    },
+    {
+        "category": "Faceplates",
+        "brand": "Siemon",
+        "part_number": "MX-FP-S-04-02",
+        "description": "Placa de pared (Faceplate) Siemon MAX Series de 4 puertos sencillos con portaetiquetas, color blanco.",
+        "unit": "pza",
+        "cost_usd": 3.80,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568",
+    },
+    {
+        "category": "Patch Panels",
+        "brand": "Siemon",
+        "part_number": "HD6-24",
+        "description": "Patch Panel Siemon HD6 de 24 puertos Categoría 6, 1U de rack, con barra trasera de gestión, negro.",
+        "unit": "pza",
+        "cost_usd": 62.00,
+        "cost_type": "Material",
+        "standard": "TIA/EIA-568",
+    },
+    {
+        "category": "Organizadores",
+        "brand": "Siemon",
+        "part_number": "WM-143-5",
+        "description": "Organizador horizontal Siemon RouteIT de 2U de rack con ducto de alta capacidad y tapa abatible.",
+        "unit": "pza",
+        "cost_usd": 52.00,
+        "cost_type": "Material",
+        "standard": "EIA-310",
+    },
+    {
+        "category": "Patch Cords",
+        "brand": "Siemon",
+        "part_number": "MC6-03-02",
+        "description": "Patch Cord UTP Categoría 6 Siemon MC6, longitud 3 pies (0.9 m), color azul.",
+        "unit": "pza",
+        "cost_usd": 5.20,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Patch Cords",
+        "brand": "Siemon",
+        "part_number": "MC6-07-02",
+        "description": "Patch Cord UTP Categoría 6 Siemon MC6, longitud 7 pies (2.1 m), color azul.",
+        "unit": "pza",
+        "cost_usd": 6.60,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+
+    # ==================== COMMSCOPE / SYSTIMAX ====================
+    {
+        "category": "Cable UTP",
+        "brand": "CommScope",
+        "part_number": "760004465",
+        "description": "Cable UTP Categoría 6 CommScope GigaSPEED XL 1071E, 4 pares, 23 AWG, forro CMR, color azul, bobina 305 m.",
+        "unit": "caja 305m",
+        "cost_usd": 198.00,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Cable UTP",
+        "brand": "CommScope",
+        "part_number": "760107268",
+        "description": "Cable F/UTP Blindado Categoría 6A CommScope GigaSPEED X10D 1091B, 4 pares, forro CMR, bobina 305 m.",
+        "unit": "caja 305m",
+        "cost_usd": 340.00,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Jacks RJ45",
+        "brand": "CommScope",
+        "part_number": "700206667",
+        "description": "Módulo Jack RJ45 CommScope MGS400-318 GigaSPEED XL Categoría 6, color azul.",
+        "unit": "pza",
+        "cost_usd": 7.20,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Jacks RJ45",
+        "brand": "CommScope",
+        "part_number": "760092361",
+        "description": "Módulo Jack RJ45 CommScope MGS600-318 GigaSPEED X10D Categoría 6A, color azul.",
+        "unit": "pza",
+        "cost_usd": 12.40,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Faceplates",
+        "brand": "CommScope",
+        "part_number": "760000679",
+        "description": "Placa de pared (Faceplate) CommScope M12L-246 de 2 puertos con portaetiquetas, color blanco.",
+        "unit": "pza",
+        "cost_usd": 3.20,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568",
+    },
+    {
+        "category": "Faceplates",
+        "brand": "CommScope",
+        "part_number": "760000687",
+        "description": "Placa de pared (Faceplate) CommScope M14L-246 de 4 puertos con portaetiquetas, color blanco.",
+        "unit": "pza",
+        "cost_usd": 3.90,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568",
+    },
+    {
+        "category": "Patch Panels",
+        "brand": "CommScope",
+        "part_number": "760180026",
+        "description": "Patch Panel CommScope CPP-UDDM-M-1U-24 modular de 24 puertos sin blindar, 1U de rack, negro.",
+        "unit": "pza",
+        "cost_usd": 58.00,
+        "cost_type": "Material",
+        "standard": "TIA/EIA-568",
+    },
+    {
+        "category": "Organizadores",
+        "brand": "CommScope",
+        "part_number": "760072942",
+        "description": "Organizador horizontal de cables CommScope HTS-2U de 2U de rack con tapa frontal abatible.",
+        "unit": "pza",
+        "cost_usd": 50.00,
+        "cost_type": "Material",
+        "standard": "EIA-310",
+    },
+    {
+        "category": "Patch Cords",
+        "brand": "CommScope",
+        "part_number": "CPC3312-03F003",
+        "description": "Patch Cord UTP Categoría 6 CommScope GigaSPEED XL, longitud 3 pies (0.9 m), color azul.",
+        "unit": "pza",
+        "cost_usd": 5.10,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+    {
+        "category": "Patch Cords",
+        "brand": "CommScope",
+        "part_number": "CPC3312-03F007",
+        "description": "Patch Cord UTP Categoría 6 CommScope GigaSPEED XL, longitud 7 pies (2.1 m), color azul.",
+        "unit": "pza",
+        "cost_usd": 6.50,
+        "cost_type": "Material",
+        "standard": "ANSI/TIA-568.2-D",
+    },
+
+    # ==================== CHAROFIL (ESCALERILLA TIPO MALLA) ====================
     {
         "category": "Escalerilla Troncal",
         "brand": "Charofil",
         "part_number": "MG-50-100EZ",
-        "description": "Tramo recto de charola tipo malla electro-soldada, ancho 100 mm (4 pulg), peralte 50 mm (2 pulg), tramo de 3.0 metros, acabado electrozincado.",
+        "description": "Charola tipo malla electrozincada Charofil 100 mm (4 pulg), peralte 50 mm, tramo 3.0 m.",
         "unit": "tramo 3m",
         "cost_usd": 24.50,
         "cost_type": "Inst. Conduit",
@@ -170,7 +381,7 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Escalerilla Troncal",
         "brand": "Charofil",
         "part_number": "MG-50-200EZ",
-        "description": "Tramo recto de charola tipo malla electro-soldada, ancho 200 mm (8 pulg), peralte 50 mm (2 pulg), tramo de 3.0 metros, acabado electrozincado.",
+        "description": "Charola tipo malla electrozincada Charofil 200 mm (8 pulg), peralte 50 mm, tramo 3.0 m.",
         "unit": "tramo 3m",
         "cost_usd": 38.00,
         "cost_type": "Inst. Conduit",
@@ -180,7 +391,7 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Escalerilla Troncal",
         "brand": "Charofil",
         "part_number": "MG-50-300EZ",
-        "description": "Tramo recto de charola tipo malla electro-soldada, ancho 300 mm (12 pulg), peralte 50 mm (2 pulg), tramo de 3.0 metros, acabado electrozincado.",
+        "description": "Charola tipo malla electrozincada Charofil 300 mm (12 pulg), peralte 50 mm, tramo 3.0 m.",
         "unit": "tramo 3m",
         "cost_usd": 52.00,
         "cost_type": "Inst. Conduit",
@@ -190,7 +401,7 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Accesorios Escalerilla",
         "brand": "Charofil",
         "part_number": "MG-KIT-UNION-EZ",
-        "description": "Kit de unión rápida mecánica (clema + tornillo + tuerca) para empalme recto de tramos de charola tipo malla.",
+        "description": "Kit de unión rápida mecánica (clema + tornillo + tuerca) Charofil para empalme de tramos.",
         "unit": "juego",
         "cost_usd": 2.80,
         "cost_type": "Inst. Conduit",
@@ -200,17 +411,71 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Accesorios Escalerilla",
         "brand": "Charofil",
         "part_number": "MG-BAJ-WF-EZ",
-        "description": "Accesorio bajante de cable de radio suave (Waterfall) para protección de curvatura de cables UTP al salir de la charola.",
+        "description": "Accesorio bajante de radio suave (Waterfall) Charofil para protección de cables UTP.",
         "unit": "pza",
         "cost_usd": 9.50,
         "cost_type": "Inst. Conduit",
         "standard": "ANSI/TIA-569",
     },
+
+    # ==================== CABLOFIL (LEGRAND) ====================
+    {
+        "category": "Escalerilla Troncal",
+        "brand": "Cablofil",
+        "part_number": "CF54/100EZ",
+        "description": "Charola tipo malla Cablofil (Legrand) 100 mm (4 pulg), peralte 54 mm, tramo 3.0 m electrozincado.",
+        "unit": "tramo 3m",
+        "cost_usd": 28.00,
+        "cost_type": "Inst. Conduit",
+        "standard": "NEMA VE-1 / TIA-569",
+    },
+    {
+        "category": "Escalerilla Troncal",
+        "brand": "Cablofil",
+        "part_number": "CF54/200EZ",
+        "description": "Charola tipo malla Cablofil (Legrand) 200 mm (8 pulg), peralte 54 mm, tramo 3.0 m electrozincado.",
+        "unit": "tramo 3m",
+        "cost_usd": 42.50,
+        "cost_type": "Inst. Conduit",
+        "standard": "NEMA VE-1 / TIA-569",
+    },
+    {
+        "category": "Escalerilla Troncal",
+        "brand": "Cablofil",
+        "part_number": "CF54/300EZ",
+        "description": "Charola tipo malla Cablofil (Legrand) 300 mm (12 pulg), peralte 54 mm, tramo 3.0 m electrozincado.",
+        "unit": "tramo 3m",
+        "cost_usd": 58.00,
+        "cost_type": "Inst. Conduit",
+        "standard": "NEMA VE-1 / TIA-569",
+    },
+    {
+        "category": "Accesorios Escalerilla",
+        "brand": "Cablofil",
+        "part_number": "EDRNEZ",
+        "description": "Unión rápida sin tornillos EDRN Cablofil para tramos rectos de charola de malla.",
+        "unit": "juego",
+        "cost_usd": 3.20,
+        "cost_type": "Inst. Conduit",
+        "standard": "NEMA VE-1",
+    },
+    {
+        "category": "Accesorios Escalerilla",
+        "brand": "Cablofil",
+        "part_number": "DEV100",
+        "description": "Bajante de cables Waterfall Cablofil con protección de radio de curvatura para UTP/Fibra.",
+        "unit": "pza",
+        "cost_usd": 11.20,
+        "cost_type": "Inst. Conduit",
+        "standard": "ANSI/TIA-569",
+    },
+
+    # ==================== SOPORTERÍA B-LINE Y PUESTA A TIERRA ====================
     {
         "category": "Soportería",
         "brand": "B-Line",
         "part_number": "ATR-3/8-10",
-        "description": "Varilla roscada de 3/8 pulg galvanizada electrolítica, tramo de 3.0 metros para soporte tipo trapecio.",
+        "description": "Varilla roscada 3/8 pulg galvanizada electrolítica B-Line, tramo de 3.0 m para trapecios.",
         "unit": "tramo 3m",
         "cost_usd": 5.40,
         "cost_type": "Inst. Conduit",
@@ -220,9 +485,9 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Soportería",
         "brand": "B-Line",
         "part_number": "B22-10-GALV",
-        "description": "Unicanal sólido galvanizado 41x41 mm (1-5/8x1-5/8 pulg), calibre 14, tramo de 3.0 m cortado a medida para trapecios.",
-        "unit": "tramo 3m",
-        "cost_usd": 16.50,
+        "description": "Unicanal sólido galvanizado 41x41 mm (1-5/8 pulg) calibre 14 B-Line, tramo cortado para trapecios.",
+        "unit": "juego",
+        "cost_usd": 18.50,
         "cost_type": "Inst. Conduit",
         "standard": "MFMA-4",
     },
@@ -230,17 +495,19 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Puesta a Tierra",
         "brand": "Panduit",
         "part_number": "CTBK-1/0",
-        "description": "Kit de puesta a tierra para canalización y charola tipo malla, conductor de cobre calibre 6 AWG con zapata ponchable.",
+        "description": "Kit de puesta a tierra normativo para charola de malla, cable de cobre 6 AWG y zapata ponchable.",
         "unit": "kit",
         "cost_usd": 14.20,
         "cost_type": "Inst. Conduit",
         "standard": "ANSI/TIA-607-D",
     },
+
+    # ==================== MANO DE OBRA ESPECIALIZADA MTNET ====================
     {
         "category": "Mano de Obra Certificada",
         "brand": "MTnet Services",
         "part_number": "MO-SCS-CAT6",
-        "description": "Servicio de tendido, peinado, conectorización en jacks/patch panels, etiquetado normativo y certificación con equipo Fluke Networks.",
+        "description": "Tendido, peinado, conectorización, etiquetado normativo y certificación Fluke Networks DSX-8000.",
         "unit": "nodo",
         "cost_usd": 28.00,
         "cost_type": "Inst. SCS",
@@ -250,7 +517,7 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "category": "Mano de Obra Certificada",
         "brand": "MTnet Services",
         "part_number": "MO-CAN-ESC",
-        "description": "Instalación y fijación de soportería de trapecio a losa, colocación de charola tipo malla, curvas, uniones y puesta a tierra.",
+        "description": "Instalación y fijación a losa de soportes de trapecio, montaje de charola tipo malla, curvas y uniones.",
         "unit": "metro",
         "cost_usd": 12.00,
         "cost_type": "Inst. Specialized",
@@ -322,54 +589,53 @@ def calculate_path_length_meters(path: List[Tuple[float, float]], scale_px_per_m
 
 
 # ---------------------------------------------------------------------------
-# Motor de Cálculo Integral TIA-568 / TIA-569
+# Motor de Cálculo Integral TIA-568 / TIA-569 Multi-Marca
 # ---------------------------------------------------------------------------
 def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Ejecuta el diseño de infraestructura de cableado estructurado:
-    1. Interpreta coordenadas del IDF/MDF, nodos y obstáculos (columnas).
-    2. Rutea trayectorias ortogonales TIA-569 esquivando columnas.
-    3. Dimensiona charola/escalerilla según factor de llenado (TIA-569).
-    4. Calcula accesorios: curvas, tees, clemas, bajantes, kits de tierra y soportes cada 1.2-1.5m.
-    5. Calcula metrajes de cable horizontal (con alturas de losa y reserva) y cajas de 305m.
-    6. Calcula conectividad: jacks, faceplates, patch panels 24/48 y patch cords.
-    7. Cruza contra catálogo maestro y etiqueta ítems 'PENDIENTE POR COTIZAR'.
+    Ejecuta el diseño de infraestructura de cableado estructurado multi-marca:
+    Panduit, Siemon, CommScope para conectividad y Charofil / Cablofil para escalerilla.
     """
     params = project_data.get("params", {})
     ceiling_height = float(params.get("ceiling_height_m", 3.80))   # Altura de losa
     tray_height = float(params.get("tray_height_m", 3.20))         # Altura de escalerilla
     outlet_height = float(params.get("outlet_height_m", 0.45))     # Altura de nodos en pared
     support_spacing = float(params.get("support_spacing_m", 1.50)) # Normativo cada 1.2 - 1.5 m
-    slack_rack_m = float(params.get("slack_rack_m", 3.0))          # Reserva en cuarto de telecomunicaciones
+    slack_rack_m = float(params.get("slack_rack_m", 3.0))          # Reserva en rack
     slack_outlet_m = float(params.get("slack_outlet_m", 1.0))      # Reserva en caja de nodo
-    scale_px_per_m = float(params.get("scale_px_per_meter", 20.0))
+    scale_px_per_m = float(params.get("scale_px_per_meter", 25.0))
     cable_category = str(params.get("cable_category", "Cat 6 UTP")).strip()
+    
+    # Marcas preferidas
     preferred_brand = str(params.get("preferred_brand", "Panduit")).strip()
+    if preferred_brand not in ("Panduit", "Siemon", "CommScope"):
+        preferred_brand = "Panduit"
+    tray_brand = str(params.get("tray_brand", "Charofil")).strip()
+    if tray_brand not in ("Charofil", "Cablofil"):
+        tray_brand = "Charofil"
 
-    idf = project_data.get("idf", {"x": 100, "y": 100, "name": "IDF Principal"})
+    idf = project_data.get("idf", {"x": 120, "y": 140, "name": "IDF Principal"})
     nodes = project_data.get("nodes", [])
-    obstacles = project_data.get("obstacles", [])  # Columnas y muros de carga
+    obstacles = project_data.get("obstacles", [])
 
     if not nodes:
-        # Nodos de ejemplo si no se sembraron aún
         nodes = [
-            {"id": "N-01", "x": 250, "y": 180, "ports": 2, "type": "Datos + Voz", "area": "Oficinas Operativas"},
-            {"id": "N-02", "x": 380, "y": 180, "ports": 2, "type": "Datos + Voz", "area": "Oficinas Operativas"},
-            {"id": "N-03", "x": 520, "y": 240, "ports": 4, "type": "Estación Ejecutiva", "area": "Dirección"},
-            {"id": "N-04", "x": 300, "y": 360, "ports": 1, "type": "Punto de Acceso WiFi (Techo)", "area": "Pasillo Central"},
-            {"id": "N-05", "x": 480, "y": 420, "ports": 1, "type": "Cámara CCTV IP", "area": "Acceso Principal"},
+            {"id": "N-01", "x": 260, "y": 140, "ports": 2, "type": "Datos + Voz", "area": "Operaciones"},
+            {"id": "N-02", "x": 440, "y": 140, "ports": 2, "type": "Datos + Voz", "area": "Operaciones"},
+            {"id": "N-03", "x": 620, "y": 220, "ports": 4, "type": "Estación Ejecutiva", "area": "Dirección"},
+            {"id": "N-04", "x": 380, "y": 340, "ports": 1, "type": "AP WiFi Techo", "area": "Pasillo Central"},
+            {"id": "N-05", "x": 580, "y": 440, "ports": 2, "type": "Datos", "area": "Sala de Juntas"},
+            {"id": "N-06", "x": 800, "y": 440, "ports": 1, "type": "CCTV IP", "area": "Acceso Lateral"},
         ]
 
     # 1. Ruteo de Nodos a IDF
-    idf_pt = (float(idf.get("x", 100)), float(idf.get("y", 100)))
+    idf_pt = (float(idf.get("x", 120)), float(idf.get("y", 140)))
     total_ports = sum(int(n.get("ports", 2)) for n in nodes)
     routed_nodes = []
     total_horizontal_cable_m = 0.0
 
-    # Puntos de trayectoria colectiva para trazar troncales
     tray_segments = []
     curves_count = 0
-    tees_count = 0
 
     vertical_drop_per_run = (tray_height - outlet_height) + (ceiling_height - tray_height)
 
@@ -379,16 +645,13 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         h_len_m = calculate_path_length_meters(path, scale_px_per_m)
         ports = int(n.get("ports", 2))
 
-        # Metraje total por cable: longitud horizontal + bajadas verticales + reservas normativas
         single_cable_run = h_len_m + vertical_drop_per_run + slack_rack_m + slack_outlet_m
         node_total_cable = single_cable_run * ports
         total_horizontal_cable_m += node_total_cable
 
-        # Detectar curvas en la trayectoria
         if len(path) >= 3:
             curves_count += (len(path) - 2)
 
-        # Guardar trazo
         for i in range(len(path) - 1):
             tray_segments.append((path[i], path[i+1]))
 
@@ -403,7 +666,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "path": path,
         })
 
-    # 2. Longitud total de canalización troncal (evitando duplicar segmentos coincidentes)
+    # 2. Longitud total de canalización troncal
     unique_tray_meters = 0.0
     seen_segments = set()
     for p1, p2 in tray_segments:
@@ -416,58 +679,135 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         unique_tray_meters = max(24.0, len(nodes) * 5.5)
 
     # 3. Dimensionamiento de Escalerilla (ANSI/TIA-569)
-    # Diámetro promedio cable Cat 6: 6.0 mm (área aprox. 28.3 mm2)
     cable_od_mm = 6.0 if "6A" not in cable_category else 7.8
     cable_area_mm2 = (math.pi * (cable_od_mm ** 2)) / 4.0
     total_bundle_area_mm2 = total_ports * cable_area_mm2
-    # Capacidad útil al 40% de factor de llenado normativo
     required_tray_area_mm2 = total_bundle_area_mm2 / 0.40
 
     if required_tray_area_mm2 <= 5000:
         tray_width_in = 4
-        tray_sku = "MG-50-100EZ"
-        tray_desc = "Tramo recto de charola tipo malla 100 mm (4 pulg), peralte 50 mm, tramo de 3.0 m."
-        tray_cost = 24.50
+        if tray_brand == "Cablofil":
+            tray_sku = "CF54/100EZ"
+            tray_desc = "Charola tipo malla Cablofil (Legrand) 100 mm (4 pulg), peralte 54 mm, tramo 3.0 m."
+            tray_cost = 28.00
+            union_sku = "EDRNEZ"
+            wf_sku = "DEV100"
+        else:
+            tray_sku = "MG-50-100EZ"
+            tray_desc = "Charola tipo malla electrozincada Charofil 100 mm (4 pulg), peralte 50 mm, tramo 3.0 m."
+            tray_cost = 24.50
+            union_sku = "MG-KIT-UNION-EZ"
+            wf_sku = "MG-BAJ-WF-EZ"
     elif required_tray_area_mm2 <= 10000:
         tray_width_in = 8
-        tray_sku = "MG-50-200EZ"
-        tray_desc = "Tramo recto de charola tipo malla 200 mm (8 pulg), peralte 50 mm, tramo de 3.0 m."
-        tray_cost = 38.00
+        if tray_brand == "Cablofil":
+            tray_sku = "CF54/200EZ"
+            tray_desc = "Charola tipo malla Cablofil (Legrand) 200 mm (8 pulg), peralte 54 mm, tramo 3.0 m."
+            tray_cost = 42.50
+            union_sku = "EDRNEZ"
+            wf_sku = "DEV100"
+        else:
+            tray_sku = "MG-50-200EZ"
+            tray_desc = "Charola tipo malla electrozincada Charofil 200 mm (8 pulg), peralte 50 mm, tramo 3.0 m."
+            tray_cost = 38.00
+            union_sku = "MG-KIT-UNION-EZ"
+            wf_sku = "MG-BAJ-WF-EZ"
     else:
         tray_width_in = 12
-        tray_sku = "MG-50-300EZ"
-        tray_desc = "Tramo recto de charola tipo malla 300 mm (12 pulg), peralte 50 mm, tramo de 3.0 m."
-        tray_cost = 52.00
+        if tray_brand == "Cablofil":
+            tray_sku = "CF54/300EZ"
+            tray_desc = "Charola tipo malla Cablofil (Legrand) 300 mm (12 pulg), peralte 54 mm, tramo 3.0 m."
+            tray_cost = 58.00
+            union_sku = "EDRNEZ"
+            wf_sku = "DEV100"
+        else:
+            tray_sku = "MG-50-300EZ"
+            tray_desc = "Charola tipo malla electrozincada Charofil 300 mm (12 pulg), peralte 50 mm, tramo 3.0 m."
+            tray_cost = 52.00
+            union_sku = "MG-KIT-UNION-EZ"
+            wf_sku = "MG-BAJ-WF-EZ"
 
-    # Cantidad de tramos rectos de 3.0 m
     tray_tramos_count = math.ceil(unique_tray_meters / 3.0)
-
-    # Cantidad de soportes tipo trapecio (espaciados cada 1.2 a 1.5 m)
     supports_count = math.ceil(unique_tray_meters / support_spacing) + 2
-
-    # Clemas y uniones rápidas mecánicas (2 juegos por cada unión de tramos + curvas)
     uniones_count = (tray_tramos_count * 2) + (curves_count * 2)
-
-    # Bajantes tipo Waterfall (1 en IDF + 1 por cada ramal hacia nodos)
     waterfalls_count = max(2, len(nodes) // 3 + 1)
-
-    # Kits de puesta a tierra normativos (1 cada 15 metros de canalización + 1 en IDF)
     grounding_kits_count = max(2, math.ceil(unique_tray_meters / 15.0))
 
     # 4. Cálculo de Cable y Cajas de 305m (ANSI/TIA-568)
-    # Sumar 6% de merma por curvatura y cortes de punta
     cable_with_waste_m = total_horizontal_cable_m * 1.06
     cable_boxes_count = math.ceil(cable_with_waste_m / 305.0)
 
-    # Conectividad
     jacks_count = total_ports
     faceplates_count = len(nodes)
     patch_panels_24_count = math.ceil(total_ports / 24.0)
     organizers_count = patch_panels_24_count
-    patch_cords_workstation = total_ports  # 7 ft
-    patch_cords_rack = total_ports         # 3 ft
+    patch_cords_workstation = total_ports
+    patch_cords_rack = total_ports
 
-    # 5. Generación del Bill of Materials (BOM) con Marca, SKU y Detección de Pendientes
+    # 5. Mapeo Multi-Marca de Conectividad (Panduit / Siemon / CommScope)
+    is_6a = "6A" in cable_category
+
+    if preferred_brand == "Siemon":
+        cable_sku = "9C6P4-E4" if is_6a else "9C6M4-E2"
+        cable_desc = f"Bobina de cable {cable_category} Siemon Premium, 4 pares, 23 AWG, forro CMR azul, caja de 305 m (Total estimado: {round(cable_with_waste_m, 1)} m)."
+        cable_cost = 335.0 if is_6a else 192.0
+        jack_sku = "Z6A-S02" if is_6a else "MX6-02"
+        jack_desc = f"Módulo Jack RJ45 Siemon MAX 6 Categoría {cable_category}, terminación universal, color blanco."
+        jack_cost = 12.20 if is_6a else 7.10
+        fp_sku = "MX-FP-S-02-02"
+        fp_desc = "Placa de pared (Faceplate) ejecutiva Siemon MAX Series 2/4 puertos con portaetiquetas."
+        fp_cost = 3.10
+        pp_sku = "HD6-24"
+        pp_desc = "Patch Panel Siemon HD6 de 24 puertos Cat 6, 1U de rack con barra trasera de gestión."
+        pp_cost = 62.00
+        org_sku = "WM-143-5"
+        org_desc = "Organizador horizontal de cables Siemon RouteIT 2U con tapa abatible."
+        org_cost = 52.00
+        pc_rack_sku = "MC6-03-02"
+        pc_rack_cost = 5.20
+        pc_user_sku = "MC6-07-02"
+        pc_user_cost = 6.60
+    elif preferred_brand == "CommScope":
+        cable_sku = "760107268" if is_6a else "760004465"
+        cable_desc = f"Bobina de cable {cable_category} CommScope GigaSPEED XL, 4 pares, 23 AWG, forro CMR azul, caja 305 m (Total estimado: {round(cable_with_waste_m, 1)} m)."
+        cable_cost = 340.0 if is_6a else 198.0
+        jack_sku = "760092361" if is_6a else "700206667"
+        jack_desc = f"Módulo Jack RJ45 CommScope MGS400 GigaSPEED XL Categoría {cable_category}, color azul."
+        jack_cost = 12.40 if is_6a else 7.20
+        fp_sku = "760000679"
+        fp_desc = "Placa de pared (Faceplate) CommScope M12L 2/4 puertos con portaetiquetas, color blanco."
+        fp_cost = 3.20
+        pp_sku = "760180026"
+        pp_desc = "Patch Panel CommScope CPP-UDDM de 24 puertos modular 1U de rack, negro."
+        pp_cost = 58.00
+        org_sku = "760072942"
+        org_desc = "Organizador horizontal CommScope HTS-2U de 2U con tapa abatible."
+        org_cost = 50.00
+        pc_rack_sku = "CPC3312-03F003"
+        pc_rack_cost = 5.10
+        pc_user_sku = "CPC3312-03F007"
+        pc_user_cost = 6.50
+    else:  # Panduit por defecto
+        cable_sku = "PUFP6X04BU-UG" if is_6a else "PUR6004BU-UY"
+        cable_desc = f"Bobina de cable {cable_category} Panduit TX6 PLUS, 4 pares, 23 AWG, forro CMR azul, caja de 305 m (Total estimado: {round(cable_with_waste_m, 1)} m)."
+        cable_cost = 320.0 if is_6a else 185.0
+        jack_sku = "CJ6X88TGBU" if is_6a else "CJ688TGBU"
+        jack_desc = f"Módulo Jack RJ45 Mini-Com Categoría {cable_category} Panduit, terminación universal TG azul."
+        jack_cost = 11.50 if is_6a else 6.80
+        fp_sku = "CFP2IW"
+        fp_desc = "Placa de pared (Faceplate) ejecutiva Mini-Com de 2/4 puertos con portaetiquetas Panduit."
+        fp_cost = 2.90
+        pp_sku = "CP24BLY"
+        pp_desc = "Patch Panel modular plano de 24 puertos Mini-Com Panduit, 1U de rack, acero calibre 16."
+        pp_cost = 55.00
+        org_sku = "WMPFSE"
+        org_desc = "Organizador horizontal de cables frontal y trasero PatchLink Panduit, 2U con tapa abatible."
+        org_cost = 48.00
+        pc_rack_sku = "UTPSP3BUY"
+        pc_rack_cost = 4.90
+        pc_user_sku = "UTPSP7BUY"
+        pc_user_cost = 6.20
+
     bom_items: List[Dict[str, Any]] = []
 
     def _add_bom_item(cat: str, brand: str, sku: str, desc: str, qty: float, unit: str, cost: float, ctype: str, pending: bool = False, notes: str = ""):
@@ -487,25 +827,24 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "notes": notes,
         })
 
-    # A. Cable UTP
-    cable_sku = "PUR6004BU-UY" if "6A" not in cable_category else "PUFP6X04BU-UG"
-    cable_desc = f"Bobina de cable {cable_category}, 4 pares, 23 AWG, forro CMR azul, caja de 305 m (Total estimado: {round(cable_with_waste_m, 1)} m)."
-    cable_cost = 185.0 if "6A" not in cable_category else 320.0
+    # A. Cable Horizontal
     _add_bom_item("Cable Horizontal", preferred_brand, cable_sku, cable_desc, cable_boxes_count, "caja 305m", cable_cost, "Material", notes=f"Cálculo TIA-568 con 6% merma para {total_ports} enlaces.")
 
     # B. Conectividad en Área de Trabajo y Rack
-    jack_sku = "CJ688TGBU" if "6A" not in cable_category else "CJ6X88TGBU"
-    _add_bom_item("Jacks RJ45", preferred_brand, jack_sku, f"Módulo Jack RJ45 Categoría {cable_category}, terminación universal TG azul.", jacks_count, "pza", 6.80, "Material")
-    _add_bom_item("Faceplates", preferred_brand, "CFP2IW", "Placa de pared ejecutiva de 2/4 puertos con portaetiquetas institucional.", faceplates_count, "pza", 2.90, "Material")
-    _add_bom_item("Patch Panels", preferred_brand, "CP24BLY", "Patch panel modular plano de 24 puertos Mini-Com, 1U de rack.", patch_panels_24_count, "pza", 55.00, "Material")
-    _add_bom_item("Organizadores", preferred_brand, "WMPFSE", "Organizador horizontal de cables frontal y trasero PatchLink, 2U con tapa.", organizers_count, "pza", 48.00, "Material")
-    _add_bom_item("Patch Cords Rack", preferred_brand, "UTPSP3BUY", "Cordón de parcheo UTP Cat 6, 3 pies (0.9 m) para IDF / switches.", patch_cords_rack, "pza", 4.90, "Material")
-    _add_bom_item("Patch Cords Usuario", preferred_brand, "UTPSP7BUY", "Cordón de parcheo UTP Cat 6, 7 pies (2.1 m) para puesto de trabajo.", patch_cords_workstation, "pza", 6.20, "Material")
+    _add_bom_item("Jacks RJ45", preferred_brand, jack_sku, jack_desc, jacks_count, "pza", jack_cost, "Material")
+    _add_bom_item("Faceplates", preferred_brand, fp_sku, fp_desc, faceplates_count, "pza", fp_cost, "Material")
+    _add_bom_item("Patch Panels", preferred_brand, pp_sku, pp_desc, patch_panels_24_count, "pza", pp_cost, "Material")
+    _add_bom_item("Organizadores", preferred_brand, org_sku, org_desc, organizers_count, "pza", org_cost, "Material")
+    _add_bom_item("Patch Cords Rack", preferred_brand, pc_rack_sku, f"Patch cord UTP Cat 6 {preferred_brand}, 3 pies (0.9 m) para switches.", patch_cords_rack, "pza", pc_rack_cost, "Material")
+    _add_bom_item("Patch Cords Usuario", preferred_brand, pc_user_sku, f"Patch cord UTP Cat 6 {preferred_brand}, 7 pies (2.1 m) para puesto de trabajo.", patch_cords_workstation, "pza", pc_user_cost, "Material")
+
+    # Regla de interoperabilidad: canaleta perimetral de Panduit si se requiere canalización de pared
+    _add_bom_item("Canaleta Perimetral", "Panduit", "LD5IW8-A", "Canaleta perimetral Pan-Way LD5 de 2.44 m con adhesivo (Interoperabilidad de canalización).", 6.0, "tramo 2.44m", 14.80, "Inst. Conduit", notes="Accesorio de canaleta plástica Panduit Pan-Way por interoperabilidad.")
 
     # C. Canalización de Escalerilla y Accesorios TIA-569
-    _add_bom_item("Canalización Troncal", "Charofil", tray_sku, f"{tray_desc} (Trayectoria total: {round(unique_tray_meters, 1)} m).", tray_tramos_count, "tramo 3m", tray_cost, "Inst. Conduit", notes=f"Factor de llenado TIA-569: {round(total_bundle_area_mm2 / (tray_width_in * 25.4 * 50) * 100, 1)}% (Máx 40% normativo).")
-    _add_bom_item("Uniones Mecánicas", "Charofil", "MG-KIT-UNION-EZ", "Kit de unión rápida (clema + tornillo) para empalmes mecánicos de charola.", uniones_count, "juego", 2.80, "Inst. Conduit")
-    _add_bom_item("Bajantes Waterfall", "Charofil", "MG-BAJ-WF-EZ", "Accesorio bajante de cable de radio suave (Waterfall) para protección de curvatura.", waterfalls_count, "pza", 9.50, "Inst. Conduit")
+    _add_bom_item("Canalización Troncal", tray_brand, tray_sku, f"{tray_desc} (Trayectoria total: {round(unique_tray_meters, 1)} m).", tray_tramos_count, "tramo 3m", tray_cost, "Inst. Conduit", notes=f"Factor de llenado TIA-569: {round(total_bundle_area_mm2 / (tray_width_in * 25.4 * 50) * 100, 1)}% (Máx 40% normativo).")
+    _add_bom_item("Uniones Mecánicas", tray_brand, union_sku, f"Kit de unión mecánica {tray_brand} para empalmes de charola.", uniones_count, "juego", 2.80 if tray_brand == 'Charofil' else 3.20, "Inst. Conduit")
+    _add_bom_item("Bajantes Waterfall", tray_brand, wf_sku, f"Accesorio bajante de cable de radio suave (Waterfall) {tray_brand} para protección de curvatura.", waterfalls_count, "pza", 9.50 if tray_brand == 'Charofil' else 11.20, "Inst. Conduit")
 
     # D. Soportes de Trapecio Normativos cada 1.2 a 1.5 m
     _add_bom_item("Soportes de Trapecio", "B-Line", "B22-10-GALV", f"Trapecios de fijación a losa con unicanal 41x41 mm y varilla roscada 3/8 pulg (Espaciamiento: {support_spacing} m normativo).", supports_count, "juego", 18.50, "Inst. Conduit", notes=f"Cumple norma TIA-569 de soporte cada {support_spacing} m.")
@@ -513,9 +852,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
 
     # E. Mano de Obra Especializada MTnet
     _add_bom_item("Mano de Obra SCS", "MTnet Services", "MO-SCS-CAT6", f"Tendido, peinado, conectorización, etiquetado normativo y certificación Fluke Networks de {total_ports} enlaces.", total_ports, "nodo", 28.00, "Inst. SCS")
-    _add_bom_item("Mano de Obra Canalización", "MTnet Services", "MO-CAN-ESC", f"Instalación de {round(unique_tray_meters, 1)} metros de escalerilla tipo malla con soportes a losa, curvas y uniones.", round(unique_tray_meters, 1), "metro", 12.00, "Inst. Specialized")
+    _add_bom_item("Mano de Obra Canalización", "MTnet Services", "MO-CAN-ESC", f"Instalación de {round(unique_tray_meters, 1)} metros de charola con soportes a losa, curvas y uniones.", round(unique_tray_meters, 1), "metro", 12.00, "Inst. Specialized")
 
-    # Identificar ítems pendientes
     pending_items = [it for it in bom_items if it.get("status") != "DEFINIDO"]
 
     return {
@@ -534,6 +872,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "cable_boxes_305m": cable_boxes_count,
             "patch_panels_24p": patch_panels_24_count,
             "jacks_total": jacks_count,
+            "preferred_brand": preferred_brand,
+            "tray_brand": tray_brand,
             "pending_count": len(pending_items),
         },
         "routed_nodes": routed_nodes,
@@ -543,10 +883,100 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Cruce y Sustitución de Costos con Múltiples Cotizaciones de Distribuidores
+# (Syscom, Anixter, Luger, Mayoristas)
+# ---------------------------------------------------------------------------
+def match_multiple_supplier_quotes(
+    bom_items: List[Dict[str, Any]],
+    supplier_quotes: List[Dict[str, Any]]
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Recibe el BOM actual y una lista de cotizaciones de proveedores (Syscom, Anixter, Luger, etc.).
+    Cruza por SKU (part_number) y descripción, sustituye el costo base por el precio del distribuidor
+    (o el mejor precio si hay varios), marca el estatus como DEFINIDO y devuelve los items y el resumen de coincidencias.
+    """
+    if not supplier_quotes:
+        return bom_items, []
+
+    matched_quotes_summary = []
+    
+    # Construir índice de precios por distribuidor
+    # quote format: { "supplier_name": "Syscom", "filename": "cotiz.xlsx", "items": [...] }
+    all_quoted_items = []
+    for sq in supplier_quotes:
+        s_name = sq.get("supplier_name") or sq.get("distributor") or "Distribuidor"
+        fname = sq.get("filename", "Cotización")
+        items = sq.get("items", [])
+        matched_in_this_quote = 0
+
+        for q_it in items:
+            pn = str(q_it.get("part_number", "")).strip().upper()
+            desc = str(q_it.get("description", "")).strip().lower()
+            cost = float(q_it.get("base_cost_usd", 0) or q_it.get("unit_price", 0) or q_it.get("cost", 0) or 0)
+            if cost > 0:
+                all_quoted_items.append({
+                    "supplier": s_name,
+                    "filename": fname,
+                    "part_number": pn,
+                    "description": desc,
+                    "cost": cost,
+                })
+
+    # Cruzar cada partida del BOM
+    updated_bom = []
+    supplier_matches_count: Dict[str, int] = {}
+
+    for it in bom_items:
+        it_copy = dict(it)
+        bom_pn = str(it_copy.get("part_number", "")).strip().upper()
+        bom_desc = str(it_copy.get("description", "")).strip().lower()
+
+        # Buscar coincidencia exacta por SKU
+        matched_quote = None
+        for q in all_quoted_items:
+            if bom_pn and q["part_number"] and (bom_pn == q["part_number"] or bom_pn in q["part_number"] or q["part_number"] in bom_pn):
+                matched_quote = q
+                break
+
+        # Si no hubo por SKU, buscar por coincidencia en palabras clave de descripción
+        if not matched_quote and len(bom_desc) > 8:
+            for q in all_quoted_items:
+                # Si coinciden palabras clave como "jack", "bobina", "charola", etc.
+                tokens = [t for t in re.split(r"\W+", bom_desc) if len(t) >= 4]
+                match_score = sum(1 for t in tokens if t in q["description"])
+                if match_score >= 3:
+                    matched_quote = q
+                    break
+
+        if matched_quote:
+            it_copy["base_cost_usd"] = matched_quote["cost"]
+            it_copy["status"] = "DEFINIDO"
+            it_copy["quote_source"] = f"{matched_quote['supplier']} (${matched_quote['cost']:.2f} USD)"
+            it_copy["notes"] = f"Costo actualizado desde cotización de {matched_quote['supplier']} ({matched_quote['filename']})."
+            s_name = matched_quote["supplier"]
+            supplier_matches_count[s_name] = supplier_matches_count.get(s_name, 0) + 1
+
+        updated_bom.append(it_copy)
+
+    # Resumen de distribuidores
+    for sq in supplier_quotes:
+        s_name = sq.get("supplier_name") or sq.get("distributor") or "Distribuidor"
+        count = supplier_matches_count.get(s_name, 0)
+        matched_quotes_summary.append({
+            "supplier": s_name,
+            "filename": sq.get("filename", "Archivo"),
+            "items_count": len(sq.get("items", [])),
+            "matched_in_bom": count,
+        })
+
+    return updated_bom, matched_quotes_summary
+
+
+# ---------------------------------------------------------------------------
 # Conversor de BOM a Propuesta Comercial MTnet (Enlace con Skills)
 # ---------------------------------------------------------------------------
 def convert_scs_bom_to_mtnet_proposal(
-    scs_result: Dict[str, Any],
+    scs_design: Dict[str, Any],
     metadata: Dict[str, Any],
     supplier_quotes: Optional[List[Dict[str, Any]]] = None
 ) -> Dict[str, Any]:
@@ -555,25 +985,17 @@ def convert_scs_bom_to_mtnet_proposal(
     en el formato oficial compatible con el motor financiero, el Excel SCJ2926-A01,
     la propuesta Word membretada y el PowerPoint corporativo.
     """
-    bom_raw = scs_result.get("bom_items", [])
-    summary = scs_result.get("summary", {})
+    bom_raw = scs_design.get("bom_items", [])
+    summary = scs_design.get("summary", {})
     comp = metadata.get("company", "Cliente de Cableado Estructurado")
     proj = metadata.get("project", "Infraestructura de Cableado Estructurado y Canalización")
 
-    # Cruzar precios si se subieron cotizaciones de proveedores
-    price_map = {}
+    # Si hay cotizaciones de proveedores, cruzar y actualizar
     if supplier_quotes:
-        for sq in supplier_quotes:
-            for it in sq.get("items", []):
-                pn = str(it.get("part_number", "")).strip().upper()
-                cost = float(it.get("base_cost_usd", 0) or it.get("unit_price", 0) or 0)
-                if pn and cost > 0:
-                    price_map[pn] = cost
+        bom_raw, _ = match_multiple_supplier_quotes(bom_raw, supplier_quotes)
 
     items: List[Dict[str, Any]] = []
     for it in bom_raw:
-        pn = str(it.get("part_number", "")).strip().upper()
-        cost_usd = price_map.get(pn, float(it.get("base_cost_usd", 0)))
         items.append({
             "section": 1,
             "code": it.get("code"),
@@ -583,7 +1005,25 @@ def convert_scs_bom_to_mtnet_proposal(
             "qty": float(it.get("qty", 1)),
             "unit": it.get("unit", "pza"),
             "cost_type": it.get("cost_type", "Material"),
-            "base_cost_usd": cost_usd,
+            "base_cost_usd": float(it.get("base_cost_usd", 0)),
+            "base_cost_mxn": 0.0,
+            "gp_var": 0.0,
+            "cost_var": 0.0,
+        })
+
+    # Si vienen viáticos o partidas adicionales en metadata
+    additional_items = metadata.get("additional_items", [])
+    for it in additional_items:
+        items.append({
+            "section": 1,
+            "code": it.get("code", f"VAR.{len(items)+1:02d}"),
+            "vendor": it.get("vendor", "MTnet Services"),
+            "description": it.get("description", "Viáticos o Servicio Adicional"),
+            "part_number": it.get("part_number", "VIAT-01"),
+            "qty": float(it.get("qty", 1)),
+            "unit": it.get("unit", "serv"),
+            "cost_type": it.get("cost_type", "Viáticos"),
+            "base_cost_usd": float(it.get("base_cost_usd", 0)),
             "base_cost_mxn": 0.0,
             "gp_var": 0.0,
             "cost_var": 0.0,
@@ -592,24 +1032,25 @@ def convert_scs_bom_to_mtnet_proposal(
     total_ports = summary.get("total_ports", 0)
     tray_m = summary.get("tray_meters", 0)
     cable_boxes = summary.get("cable_boxes_305m", 0)
+    pref_brand = summary.get("preferred_brand", "Panduit")
+    t_brand = summary.get("tray_brand", "Charofil")
 
-    # Redacción ejecutiva automática de anexos para Word, Excel y PPTX
     word_details = {
         "section_title": f"INFRAESTRUCTURA DE CABLEADO ESTRUCTURADO Y CANALIZACIÓN · {comp.upper()}",
-        "subtitle": f"Solución Llave en Mano para {total_ports} Enlaces de Red y {tray_m} Metros de Canalización Troncal bajo Estándares ANSI/TIA-568 y TIA-569",
+        "subtitle": f"Solución Llave en Mano para {total_ports} Enlaces de Red ({pref_brand}) y {tray_m} m de Escalerilla Troncal ({t_brand})",
         "antecedentes": (
             f"El proyecto contempla el diseño, suministro, canalización, cableado, peinado, conectorización y certificación "
             f"de la infraestructura de telecomunicaciones para {comp}. "
-            f"La solución contempla {total_ports} servicios de datos de alta velocidad con cableado horizontal Categoría 6 / 6A, "
-            f"canalizaciones de escalerilla tipo malla dimensionadas para no rebasar el 40% de factor de llenado inicial y soportes normativos a losa."
+            f"La solución contempla {total_ports} servicios de datos de alta velocidad con cableado horizontal {pref_brand}, "
+            f"canalizaciones de escalerilla tipo malla {t_brand} dimensionadas para no rebasar el 40% de factor de llenado inicial y soportes normativos a losa."
         ),
         "alcance_tecnico": (
             f"1. CANALIZACIÓN Y TRAYECTORIAS TRONCALES (ANSI/TIA-569)\n"
-            f"Suministro e instalación de {tray_m} metros de charola tipo malla electrozincada con ancho nominal dimensionado conforme a la densidad de cables. "
-            f"Incluye soportería tipo trapecio con unicanal y varilla roscada de 3/8 pulg espaciada a cada 1.5 metros, bajantes tipo waterfall y kit de puesta a tierra.\n\n"
-            f"2. CABLEADO HORIZONTAL Y CONECTIVIDAD (ANSI/TIA-568)\n"
+            f"Suministro e instalación de {tray_m} metros de charola tipo malla electrozincada {t_brand} con ancho nominal dimensionado conforme a la densidad de cables. "
+            f"Incluye soportería tipo trapecio B-Line con unicanal y varilla roscada de 3/8 pulg espaciada a cada 1.5 metros, bajantes waterfall y kit de puesta a tierra.\n\n"
+            f"2. CABLEADO HORIZONTAL Y CONECTIVIDAD {pref_brand.upper()} (ANSI/TIA-568)\n"
             f"Suministro y tendido de {cable_boxes} cajas de cable UTP de 305 metros con reservas de 3 m en rack y 1 m en salida. "
-            f"Terminación en {total_ports} jacks RJ45 Mini-Com y remate en patch panels modulares de 24 puertos en IDF.\n\n"
+            f"Terminación en {total_ports} jacks RJ45 y remate en patch panels modulares de 24 puertos en IDF.\n\n"
             f"3. CERTIFICACIÓN Y GARANTÍA\n"
             f"Certificación punto a punto con equipo Fluke Networks DSX-8000 entregando reportes digitales en formato PDF."
         ),
@@ -627,7 +1068,7 @@ def convert_scs_bom_to_mtnet_proposal(
 
     excel_notes = {
         "delivery_time": metadata.get("delivery_weeks", "4-6 semanas"),
-        "technical_assumptions": f"Instalación de {total_ports} nodos y {tray_m} m de escalerilla en horario hábil/inhábil según acuerdos de acceso en sitio.",
+        "technical_assumptions": f"Instalación de {total_ports} nodos {pref_brand} y {tray_m} m de escalerilla {t_brand} en horario acordado en sitio.",
         "payment_terms_1": "Facturación del 40% de anticipo a la confirmación de la orden de compra.",
         "payment_terms_2": "Facturación del 40% contra entrega de materiales en sitio.",
         "payment_terms_3": "Facturación del 20% al término de los trabajos y entrega de reportes de certificación.",
@@ -635,20 +1076,20 @@ def convert_scs_bom_to_mtnet_proposal(
 
     pptx_details = {
         "cover_title": f"PROPUESTA DE CABLEADO ESTRUCTURADO Y CANALIZACIÓN",
-        "cover_subtitle": f"{comp} · Solución Llave en Mano para {total_ports} Nodos de Red",
-        "summary_headline": f"Infraestructura de telecomunicaciones de alta fidelidad para {total_ports} enlaces y {tray_m} m de charola troncal.",
+        "cover_subtitle": f"{comp} · Solución Llave en Mano para {total_ports} Nodos de Red ({pref_brand})",
+        "summary_headline": f"Infraestructura de telecomunicaciones de alta fidelidad para {total_ports} enlaces y {tray_m} m de charola troncal {t_brand}.",
         "pillar_1_title": "Canalización Normativa TIA-569",
-        "pillar_1_desc": f"{tray_m} m de escalerilla tipo malla con factor de llenado <40%, bajantes waterfall y soportes cada 1.5 m.",
-        "pillar_2_title": "Cableado y Certificación TIA-568",
-        "pillar_2_desc": f"{total_ports} enlaces Cat 6 con jacks Mini-Com, patch panels y certificación Fluke Networks punto a punto.",
+        "pillar_1_desc": f"{tray_m} m de escalerilla tipo malla {t_brand} con factor de llenado <40%, bajantes waterfall y soportes cada 1.5 m.",
+        "pillar_2_title": f"Cableado y Conectividad {pref_brand}",
+        "pillar_2_desc": f"{total_ports} enlaces certificados punto a punto con equipo Fluke Networks DSX-8000.",
         "current_situation": [
             "Infraestructura actual saturada o desordenada sin capacidad de crecimiento.",
             "Riesgo de atenuación y fallas intermitentes por falta de certificación física.",
             "Canalizaciones improvisadas que no cumplen con radios mínimos de curvatura."
         ],
         "proposed_solution": [
-            f"Tendido troncal ordenado de {tray_m} m de escalerilla tipo malla.",
-            f"Instalación y peinado de {total_ports} enlaces de alta densidad.",
+            f"Tendido troncal ordenado de {tray_m} m de escalerilla tipo malla {t_brand}.",
+            f"Instalación y peinado de {total_ports} enlaces {pref_brand} de alta densidad.",
             "Entrega de memoria técnica y certificación digital Fluke Networks."
         ]
     }
@@ -657,7 +1098,7 @@ def convert_scs_bom_to_mtnet_proposal(
         "metadata": {
             "company": comp,
             "project": proj,
-            "scope": f"Suministro, Canalización, Cableado y Certificación ({total_ports} Nodos)",
+            "scope": f"Suministro, Canalización, Cableado y Certificación ({total_ports} Nodos {pref_brand})",
             "delivery_weeks": metadata.get("delivery_weeks", "4-6 semanas"),
             "currency": metadata.get("currency", "USD"),
             "dof_rate": float(metadata.get("dof_rate", 18.54)),
