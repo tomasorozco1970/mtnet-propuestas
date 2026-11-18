@@ -694,47 +694,78 @@ function evaluateTravelRow(r) {
   return cu * p * d;
 }
 
-function recalculate() {
-  syncStateFromUI();
+let lastCalculated = null;
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function parseFormattedMoney(str) {
+  if (typeof str === "number") return str;
+  const cleaned = String(str || "").replace(/[^0-9.\-]/g, "");
+  const v = parseFloat(cleaned);
+  return isNaN(v) ? 0.0 : v;
+}
+
+function unformatMoneyInput(el, rawVal) {
+  const num = parseFloat(rawVal || 0);
+  el.value = num !== 0 ? String(num) : "";
+  el.select();
+}
+
+function recalculate(syncFromUi = true) {
+  if (syncFromUi) {
+    syncStateFromUI(false);
+  }
   const calc = computeClientProposal(appState);
+  lastCalculated = calc;
   renderSummary(calc);
   renderItemsTable(calc.items);
   renderTravelTable(calc.travelRows, calc);
   renderDofUI(calc);
 }
 
-function syncStateFromUI() {
+function syncStateFromUI(triggerRecalc = true) {
   if (!appState.manual_category_costs) {
     appState.manual_category_costs = defaultManualCategoryCosts();
   }
   const m = appState.metadata;
-  m.quote_id = document.getElementById("meta-quote-id")?.value || "SCJ2926-A01";
-  m.company = document.getElementById("meta-company")?.value || "";
-  m.project = document.getElementById("meta-project")?.value || "";
-  m.scope = document.getElementById("meta-scope")?.value || "";
-  m.delivery_weeks = document.getElementById("meta-delivery-weeks")?.value || "4-6 semanas";
-  m.validity_days = parseInt(document.getElementById("meta-validity")?.value || 15);
-  m.credit_days = parseInt(document.getElementById("meta-credit")?.value || 30);
-  m.created_by = document.getElementById("meta-author")?.value || "Tomas Orozco";
-  m.author_email = document.getElementById("meta-email")?.value || "torozco@mtnet.com.mx";
+  if (document.getElementById("meta-quote-id")) m.quote_id = document.getElementById("meta-quote-id").value;
+  if (document.getElementById("meta-company")) m.company = document.getElementById("meta-company").value;
+  if (document.getElementById("meta-project")) m.project = document.getElementById("meta-project").value;
+  if (document.getElementById("meta-scope")) m.scope = document.getElementById("meta-scope").value;
+  if (document.getElementById("meta-delivery-weeks")) m.delivery_weeks = document.getElementById("meta-delivery-weeks").value;
+  if (document.getElementById("meta-validity")) m.validity_days = parseInt(document.getElementById("meta-validity").value || 15);
+  if (document.getElementById("meta-credit")) m.credit_days = parseInt(document.getElementById("meta-credit").value || 30);
+  if (document.getElementById("meta-author")) m.created_by = document.getElementById("meta-author").value;
+  if (document.getElementById("meta-email")) m.author_email = document.getElementById("meta-email").value;
 
   const curCtrl = appState.currency_control;
-  curCtrl.dof_rate = parseFloat(document.getElementById("ctrl-dof-rate")?.value || 18.54);
-  curCtrl.protection_days = parseInt(document.getElementById("ctrl-prot-days")?.value || 90);
-  curCtrl.projected_months = parseFloat(document.getElementById("ctrl-proj-months")?.value || 3);
+  if (document.getElementById("ctrl-dof-rate")) curCtrl.dof_rate = parseFloat(document.getElementById("ctrl-dof-rate").value || 18.54);
+  if (document.getElementById("ctrl-prot-days")) curCtrl.protection_days = parseInt(document.getElementById("ctrl-prot-days").value || 90);
+  if (document.getElementById("ctrl-proj-months")) curCtrl.projected_months = parseFloat(document.getElementById("ctrl-proj-months").value || 3);
 
   const gpCfg = appState.gp_config;
-  gpCfg.Material = parseFloat(document.getElementById("gp-mat")?.value || 20) / 100;
-  gpCfg["MT Service"] = parseFloat(document.getElementById("gp-serv")?.value || 40) / 100;
-  gpCfg["Inst. Specialized"] = parseFloat(document.getElementById("gp-spec")?.value || 25) / 100;
-  gpCfg["Inst. Conduit"] = parseFloat(document.getElementById("gp-cond")?.value || 25) / 100;
-  gpCfg["Inst. SCS"] = parseFloat(document.getElementById("gp-scs")?.value || 50) / 100;
-  gpCfg["Travel Expenses"] = parseFloat(document.getElementById("gp-trav")?.value || 30) / 100;
-  gpCfg["Additional Expenses"] = parseFloat(document.getElementById("gp-add")?.value || 20) / 100;
-  gpCfg.general_discount = parseFloat(document.getElementById("gp-disc")?.value || 0) / 100;
+  if (document.getElementById("gp-mat")) gpCfg.Material = parseFloat(document.getElementById("gp-mat").value || 20) / 100;
+  if (document.getElementById("gp-serv")) gpCfg["MT Service"] = parseFloat(document.getElementById("gp-serv").value || 40) / 100;
+  if (document.getElementById("gp-spec")) gpCfg["Inst. Specialized"] = parseFloat(document.getElementById("gp-spec").value || 25) / 100;
+  if (document.getElementById("gp-cond")) gpCfg["Inst. Conduit"] = parseFloat(document.getElementById("gp-cond").value || 25) / 100;
+  if (document.getElementById("gp-scs")) gpCfg["Inst. SCS"] = parseFloat(document.getElementById("gp-scs").value || 50) / 100;
+  if (document.getElementById("gp-trav")) gpCfg["Travel Expenses"] = parseFloat(document.getElementById("gp-trav").value || 30) / 100;
+  if (document.getElementById("gp-add")) gpCfg["Additional Expenses"] = parseFloat(document.getElementById("gp-add").value || 20) / 100;
+  if (document.getElementById("gp-disc")) gpCfg.general_discount = parseFloat(document.getElementById("gp-disc").value || 0) / 100;
 
-  gpCfg.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv")?.value || 52);
-  gpCfg.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud")?.value || 78);
+  if (document.getElementById("rate-mt-serv")) gpCfg.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 52);
+  if (document.getElementById("rate-mt-cloud")) gpCfg.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 78);
+
+  if (triggerRecalc) {
+    recalculate(false);
+  }
 }
 
 function populateUIFromState() {
@@ -772,7 +803,7 @@ function populateUIFromState() {
 // Renderizado de la Tabla 1 (Partidas de la Cotización con Celdas Editables)
 // ---------------------------------------------------------------------------
 function renderItemsTable(calculatedItems) {
-  const items = calculatedItems || appState.items || [];
+  const items = calculatedItems || (lastCalculated && lastCalculated.items) || appState.items || [];
   const tbody = document.getElementById("items-tbody");
   if (!tbody) return;
   tbody.innerHTML = "";
@@ -780,70 +811,224 @@ function renderItemsTable(calculatedItems) {
   const hideZero = document.getElementById("chk-hide-zero")?.checked;
   const currency = appState.metadata.currency || "USD";
 
+  const costTypes = [
+    "Material",
+    "MT Service",
+    "Inst. Specialized",
+    "Inst. Conduit",
+    "Inst. SCS",
+    "Travel Expenses",
+    "Additional Expenses",
+  ];
+
   items.forEach((it, idx) => {
     if (hideZero && parseFloat(it.qty || 0) === 0) return;
 
     const tr = document.createElement("tr");
     tr.id = `item-tr-${idx}`;
+    if (parseFloat(it.qty || 0) <= 0) tr.className = "zero-qty-row";
 
-    const unitPriceFormatted = formatCurrency(it.unit_price || 0, currency);
-    const amountFormatted = formatCurrency(it.amount || 0, currency);
+    const optsHtml = costTypes
+      .map((ct) => `<option value="${ct}" ${it.cost_type === ct ? "selected" : ""}>${ct}</option>`)
+      .join("");
 
-    const costUsdVal = it.total_unit_cost_usd !== undefined ? it.total_unit_cost_usd : it.base_cost_usd;
-    const costMxnVal = it.total_unit_cost_mxn !== undefined ? it.total_unit_cost_mxn : it.base_cost_mxn;
+    const subMxnCount = (it.sub_costs_mxn || []).length;
+    const subMxnBadgeText =
+      subMxnCount > 1
+        ? `∑ ${subMxnCount} costos (${it.base_cost_mxn_formula || ''})`
+        : `+ Sub-costo / Adic.`;
 
-    const cUsdDisp = formatCurrency(costUsdVal, "USD");
-    const cMxnDisp = formatCurrency(costMxnVal, "MXN");
+    const subUsdCount = (it.sub_costs_usd || []).length;
+    const subUsdBadgeText =
+      subUsdCount > 1
+        ? `∑ ${subUsdCount} costos (${it.base_cost_usd_formula || ''})`
+        : `+ Sub-costo / Adic.`;
 
-    const realGpPct = ((it.real_gp || 0) * 100).toFixed(1) + "%";
+    const gpPctVal = ((it.real_gp !== undefined ? it.real_gp : 0.20) * 100).toFixed(1);
 
     tr.innerHTML = `
-      <td style="text-align:center;font-weight:700;color:var(--mt-navy);">${it.code}</td>
-      <td>
-        <input type="text" class="cell-input" value="${it.vendor || ''}" onchange="updateItemField(${idx}, 'vendor', this.value)" style="width:60px;" />
+      <td style="font-weight:700;text-align:center;color:var(--mt-navy);">${it.code || `1.${idx + 1}`}</td>
+      <td><input type="text" value="${escapeHtml(it.vendor || '')}" onchange="updateItemField(${idx}, 'vendor', this.value)" /></td>
+      <td><textarea rows="1" onchange="updateItemField(${idx}, 'description', this.value)">${escapeHtml(it.description || '')}</textarea></td>
+      <td><input type="text" value="${escapeHtml(it.part_number || '')}" style="font-family:monospace;font-weight:700;color:#0369A1;" onchange="updateItemField(${idx}, 'part_number', this.value)" /></td>
+      <td><input type="number" step="1" style="text-align:center;font-weight:700;" value="${it.qty}" oninput="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" /></td>
+      <td><input type="text" style="text-align:center;" value="${escapeHtml(it.unit || 'pza')}" onchange="updateItemField(${idx}, 'unit', this.value)" /></td>
+      <td class="cell-computed cell-price">${formatCurrency(it.unit_price || 0, currency)}</td>
+      <td class="cell-computed cell-amount">${formatCurrency(it.amount || 0, currency)}</td>
+      <td style="background:#F8FAFC;">
+        <select onchange="updateItemField(${idx}, 'cost_type', this.value)">${optsHtml}</select>
       </td>
-      <td>
-        <input type="text" class="cell-input" value="${it.description || ''}" onchange="updateItemField(${idx}, 'description', this.value)" style="width:100%;" />
+      <td style="background:#F8FAFC;">
+        <input type="text" class="money-input" value="${formatCurrency(it.base_cost_usd || 0, 'USD')}"
+          onfocus="unformatMoneyInput(this, ${it.base_cost_usd || 0})"
+          onblur="updateBaseCostUsdDirect(${idx}, parseFormattedMoney(this.value))" />
+        <div style="text-align:right;">
+          <span class="subcost-pill" onclick="toggleSubCostDrawer(${idx}, 'USD')" title="Sumar costos adicionales o componentes en USD (Columna O del Excel)">
+            ${escapeHtml(subUsdBadgeText)}
+          </span>
+        </div>
       </td>
-      <td>
-        <input type="text" class="cell-input" value="${it.part_number || ''}" onchange="updateItemField(${idx}, 'part_number', this.value)" style="width:75px;font-family:monospace;font-weight:700;color:#0369A1;" />
+      <td style="background:#F8FAFC;">
+        <input type="text" class="money-input" value="${formatCurrency(it.base_cost_mxn || 0, 'MXN')}"
+          onfocus="unformatMoneyInput(this, ${it.base_cost_mxn || 0})"
+          onblur="updateBaseCostMxnDirect(${idx}, parseFormattedMoney(this.value))" />
+        <div style="text-align:right;">
+          <span class="subcost-pill" onclick="toggleSubCostDrawer(${idx}, 'MXN')" title="Sumar costos adicionales o componentes en MXN (Columna P del Excel)">
+            ${escapeHtml(subMxnBadgeText)}
+          </span>
+        </div>
       </td>
-      <td style="text-align:center;">
-        <input type="number" min="0" step="1" class="cell-input" value="${it.qty}" onchange="updateItemField(${idx}, 'qty', this.value)" style="width:44px;text-align:center;font-weight:700;" />
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a USD (con fórmula de protección N12 si viene de MXN)">${formatCurrency(it.total_unit_cost_usd || it.base_cost_usd || 0, 'USD')}</td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a MN (con fórmula de protección N11 si viene de USD)">${formatCurrency(it.total_unit_cost_mxn || it.base_cost_mxn || 0, 'MXN')}</td>
+      <td class="cell-computed" style="background:#F8FAFC;text-align:right;">
+        <div style="display:inline-flex;align-items:center;gap:1px;justify-content:flex-end;">
+          <input type="number" step="0.5" class="cell-input" style="width:48px;padding:2px 3px;text-align:right;font-weight:700;color:#002781;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;background:#FFFFFF;" 
+                 value="${gpPctVal}" 
+                 oninput="updateItemGpDirect(${idx}, this.value)" 
+                 title="Modificar margen GP directo de esta partida" />
+          <span style="font-weight:700;color:#002781;font-size:11px;">%</span>
+        </div>
       </td>
-      <td style="text-align:center;">
-        <input type="text" class="cell-input" value="${it.unit || 'pza'}" onchange="updateItemField(${idx}, 'unit', this.value)" style="width:36px;text-align:center;" />
-      </td>
-      <td style="text-align:right;font-family:monospace;font-weight:700;">${unitPriceFormatted}</td>
-      <td style="text-align:right;font-family:monospace;font-weight:700;color:var(--mt-blue);">${amountFormatted}</td>
-      <td>
-        <select class="cell-input" onchange="updateItemField(${idx}, 'cost_type', this.value)" style="width:90px;font-size:11px;">
-          <option value="Material" ${it.cost_type === 'Material' ? 'selected' : ''}>Material</option>
-          <option value="Inst. Conduit" ${it.cost_type === 'Inst. Conduit' ? 'selected' : ''}>Inst. Conduit</option>
-          <option value="Inst. SCS" ${it.cost_type === 'Inst. SCS' ? 'selected' : ''}>Inst. SCS</option>
-          <option value="Inst. Specialized" ${it.cost_type === 'Inst. Specialized' ? 'selected' : ''}>Inst. Specialized</option>
-          <option value="MT Service" ${it.cost_type === 'MT Service' ? 'selected' : ''}>MT Service</option>
-          <option value="Travel Expenses" ${it.cost_type === 'Travel Expenses' ? 'selected' : ''}>Travel Exp.</option>
-        </select>
-      </td>
-      <td style="text-align:right;">
-        <input type="number" step="0.01" min="0" class="cell-input" value="${it.base_cost_usd}" onchange="updateItemField(${idx}, 'base_cost_usd', this.value)" style="width:85px;text-align:right;font-family:monospace;" />
-      </td>
-      <td style="text-align:right;">
-        <input type="number" step="0.01" min="0" class="cell-input" value="${it.base_cost_mxn}" onchange="updateItemField(${idx}, 'base_cost_mxn', this.value)" style="width:85px;text-align:right;font-family:monospace;" />
-      </td>
-      <td style="text-align:right;font-family:monospace;font-size:11px;color:#475569;">${cUsdDisp}</td>
-      <td style="text-align:right;font-family:monospace;font-size:11px;color:#475569;">${cMxnDisp}</td>
-      <td style="text-align:right;font-family:monospace;font-weight:700;color:#059669;">${realGpPct}</td>
-      <td style="text-align:center;">
-        <button onclick="deleteItemRow(${idx})" title="Eliminar partida" style="background:none;border:none;cursor:pointer;color:#94A3B8;padding:0;">🗑️</button>
+      <td style="text-align:center;background:#F8FAFC;">
+        <button class="btn btn-danger-ghost" onclick="removeItem(${idx})" title="Eliminar partida">✕</button>
       </td>
     `;
     tbody.appendChild(tr);
+
+    // Sub-cost drawer desplegable
+    const activeDrawerCurr = openSubCostRows[idx];
+    if (activeDrawerCurr) {
+      const isUsdDrawer = activeDrawerCurr === "USD";
+      const listField = isUsdDrawer ? "sub_costs_usd" : "sub_costs_mxn";
+      const baseVal = isUsdDrawer ? it.base_cost_usd : it.base_cost_mxn;
+      const formulaVal = isUsdDrawer ? it.base_cost_usd_formula : it.base_cost_mxn_formula;
+      const colLetter = isUsdDrawer ? "O" : "P";
+
+      const subTr = document.createElement("tr");
+      const subList = appState.items[idx][listField] || [{ label: "Costo Principal", amount: baseVal }];
+      const subRowsHtml = subList
+        .map(
+          (sc, scIdx) => `
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--mt-blue);">#${scIdx + 1}</span>
+            <input type="text" class="form-control" style="max-width:260px;padding:3px 7px;font-size:11.5px;" value="${escapeHtml(sc.label)}" placeholder="Concepto (ej. Conector, Flete, Accesorio)" onchange="updateSubCost(${idx}, ${scIdx}, 'label', this.value, '${activeDrawerCurr}')" />
+            <input type="text" class="form-control money-input" style="max-width:135px;padding:3px 7px;font-size:11.5px;" value="${formatCurrency(sc.amount, activeDrawerCurr)}"
+              onfocus="unformatMoneyInput(this, ${sc.amount})"
+              onblur="updateSubCost(${idx}, ${scIdx}, 'amount', parseFormattedMoney(this.value), '${activeDrawerCurr}')" />
+            <span style="font-size:11px;font-weight:700;color:var(--mt-deep-blue);">${activeDrawerCurr}</span>
+            <button class="btn btn-danger-ghost btn-xs" onclick="removeSubCost(${idx}, ${scIdx}, '${activeDrawerCurr}')">Eliminar</button>
+          </div>
+        `
+        )
+        .join("");
+
+      subTr.innerHTML = `
+        <td colspan="15" style="background:#F0F6FF;padding:8px 14px;">
+          <div class="subcost-drawer">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:12px;color:var(--mt-deep-blue);">
+                ∑ Desglose de Sumatoria de Costos en ${activeDrawerCurr} para Partida ${it.code || `1.${idx+1}`} (Total: ${formatCurrency(baseVal, activeDrawerCurr)} · Celda ${colLetter} Excel: <code>${formulaVal || "=" + baseVal}</code>)
+              </strong>
+              <div>
+                <button class="btn btn-secondary btn-xs" onclick="addSubCost(${idx}, '${activeDrawerCurr}')">+ Agregar Componente / Accesorio</button>
+                <button class="btn btn-secondary btn-xs" onclick="toggleSubCostDrawer(${idx}, '${activeDrawerCurr}')">Cerrar ✕</button>
+              </div>
+            </div>
+            ${subRowsHtml}
+          </div>
+        </td>
+      `;
+      tbody.appendChild(subTr);
+    }
   });
 
   // Actualizar selector de partidas destino para extras
   updateExtraTargetDropdown();
+}
+
+function updateItemGpDirect(idx, val) {
+  const it = appState.items[idx];
+  if (!it) return;
+  const num = parseFloat(val);
+  if (isNaN(num)) return;
+  const targetGp = num / 100.0;
+  const cType = it.cost_type || "Material";
+  const catGp = (appState.gp_config && appState.gp_config[cType] !== undefined)
+    ? appState.gp_config[cType]
+    : 0.20;
+  it.gp_var = targetGp - catGp;
+  recalculate(false);
+}
+
+function toggleSubCostDrawer(idx, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[idx][listField] || !appState.items[idx][listField].length) {
+    appState.items[idx][listField] = [
+      { label: "Costo Base", amount: parseFloat(appState.items[idx][baseField] || 0) },
+    ];
+  }
+  openSubCostRows[idx] = openSubCostRows[idx] === c ? null : c;
+  recalculate(false);
+}
+
+function addSubCost(idx, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[idx][listField]) {
+    appState.items[idx][listField] = [
+      { label: "Costo Base", amount: parseFloat(appState.items[idx][baseField] || 0) },
+    ];
+  }
+  appState.items[idx][listField].push({
+    label: "Accesorio / Costo adicional",
+    amount: c === "USD" ? 50.0 : 500.0,
+  });
+  const total = appState.items[idx][listField].reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  appState.items[idx][baseField] = Math.round(total * 100) / 100;
+  recalculate(false);
+}
+
+function updateSubCost(itemIdx, scIdx, field, val, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[itemIdx] || !appState.items[itemIdx][listField] || !appState.items[itemIdx][listField][scIdx]) return;
+  appState.items[itemIdx][listField][scIdx][field] = val;
+  const total = appState.items[itemIdx][listField].reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  appState.items[itemIdx][baseField] = Math.round(total * 100) / 100;
+  recalculate(false);
+}
+
+function removeSubCost(itemIdx, scIdx, curr = "MXN") {
+  const c = curr === "USD" ? "USD" : "MXN";
+  const listField = c === "USD" ? "sub_costs_usd" : "sub_costs_mxn";
+  const baseField = c === "USD" ? "base_cost_usd" : "base_cost_mxn";
+
+  if (!appState.items[itemIdx] || !appState.items[itemIdx][listField]) return;
+  appState.items[itemIdx][listField].splice(scIdx, 1);
+  const total = appState.items[itemIdx][listField].reduce((a, b) => a + parseFloat(b.amount || 0), 0);
+  appState.items[itemIdx][baseField] = Math.round(total * 100) / 100;
+  recalculate(false);
+}
+
+function updateBaseCostUsdDirect(idx, val) {
+  appState.items[idx].base_cost_usd = val;
+  appState.items[idx].sub_costs_usd = [{ label: "Costo Base USD", amount: val }];
+  appState.items[idx].base_cost_usd_formula = null;
+  recalculate(false);
+}
+
+function updateBaseCostMxnDirect(idx, val) {
+  appState.items[idx].base_cost_mxn = val;
+  appState.items[idx].sub_costs_mxn = [{ label: "Costo Base MXN", amount: val }];
+  appState.items[idx].base_cost_mxn_formula = null;
+  recalculate(false);
 }
 
 function updateItemField(idx, field, val) {
@@ -853,15 +1038,20 @@ function updateItemField(idx, field, val) {
     } else {
       appState.items[idx][field] = val;
     }
+    recalculate(false);
+  }
+}
+
+function removeItem(idx) {
+  if (confirm("¿Deseas eliminar esta partida de la cotización?")) {
+    appState.items.splice(idx, 1);
+    delete openSubCostRows[idx];
     recalculate();
   }
 }
 
 function deleteItemRow(idx) {
-  if (confirm("¿Deseas eliminar esta partida de la cotización?")) {
-    appState.items.splice(idx, 1);
-    recalculate();
-  }
+  removeItem(idx);
 }
 
 function addNewItem() {
@@ -878,6 +1068,7 @@ function addNewItem() {
     base_cost_usd: 0.0,
     base_cost_mxn: 0.0,
     sub_costs_mxn: [],
+    sub_costs_usd: [],
     gp_var: 0.0,
     cost_var: 0.0,
   });
@@ -888,6 +1079,7 @@ function addNewItem() {
 function clearAllItems() {
   if (confirm("¿Deseas limpiar todas las partidas de la cotización?")) {
     appState.items = [];
+    openSubCostRows = {};
     recalculate();
   }
 }
@@ -1108,7 +1300,7 @@ function updateExtraTargetDropdown() {
   appState.items.forEach((it, idx) => {
     const opt = document.createElement("option");
     opt.value = idx;
-    opt.textContent = `${it.code} - ${it.vendor} ${it.part_number || it.description.slice(0, 20)}`;
+    opt.textContent = `${it.code || `1.${idx+1}`} - ${it.vendor || ''} ${it.part_number || (it.description || '').slice(0, 20)}`;
     sel.appendChild(opt);
   });
 }
