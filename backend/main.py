@@ -398,15 +398,36 @@ def api_scs_match_quotes(body: Dict[str, Any]):
     """
     Cruza el BOM actual con múltiples cotizaciones de distribuidores (Syscom, Anixter, Luger, etc.)
     y actualiza los costos base unitarios con la mejor o última oferta de mayorista.
+    Además, guarda permanentemente las cotizaciones y SKUs en la Base de Conocimientos de SQLite.
     """
     bom_items = body.get("bom_items", [])
     supplier_quotes = body.get("supplier_quotes", [])
     updated_bom, summary = match_multiple_supplier_quotes(bom_items, supplier_quotes)
+
+    # Persistir en la base de conocimientos
+    try:
+        from db import save_knowledge_quote
+        for q in supplier_quotes:
+            s_name = str(q.get("supplier_name") or "Mayorista").strip()
+            f_name = str(q.get("filename") or "cotizacion").strip()
+            items_list = q.get("items") or []
+            if items_list:
+                save_knowledge_quote(s_name, f_name, items_list)
+    except Exception as exc:
+        print("Aviso: No se pudo persistir cotización en knowledge_quotes:", exc)
+
     return {
         "status": "ok",
         "bom_items": updated_bom,
         "quotes_summary": summary,
     }
+
+
+@app.get("/api/scs/catalog-skus")
+def api_get_catalog_skus(search: str = ""):
+    """Retorna los SKUs maestros y cotizados de la base de conocimientos."""
+    from db import list_knowledge_skus
+    return list_knowledge_skus(search)
 
 
 @app.post("/api/scs/export-to-proposal")

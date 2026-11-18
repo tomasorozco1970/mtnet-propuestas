@@ -190,3 +190,143 @@ def delete_project(project_id: str) -> bool:
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         conn.commit()
         return cur.rowcount > 0
+
+
+# ===========================================================================
+# Base de Conocimientos y Base Vectorial / SKUs de Fabricantes y Proveedores
+# ===========================================================================
+
+def init_knowledge_store() -> None:
+    """
+    Inicializa las tablas de catálogo maestro de SKUs y cotizaciones históricas
+    de mayoristas (Syscom, Anixter, Luger, Panduit, CommScope, Charofil).
+    """
+    init_db()
+    with _get_connection() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_skus (
+                part_number TEXT PRIMARY KEY,
+                brand TEXT NOT NULL,
+                category TEXT,
+                description TEXT NOT NULL,
+                unit TEXT DEFAULT 'pza',
+                cost_usd REAL DEFAULT 0.0,
+                cost_type TEXT DEFAULT 'Material',
+                standard TEXT,
+                source TEXT DEFAULT 'Catálogo Oficial MTnet',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_catalog_brand ON catalog_skus(brand)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_catalog_category ON catalog_skus(category)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_quotes (
+                id TEXT PRIMARY KEY,
+                supplier_name TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                items_count INTEGER DEFAULT 0,
+                items_json TEXT NOT NULL,
+                uploaded_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_quotes_supplier ON knowledge_quotes(supplier_name)")
+        conn.commit()
+
+        # Sembrar el catálogo oficial si la tabla está vacía
+        cnt = conn.execute("SELECT COUNT(*) as c FROM catalog_skus").fetchone()["c"]
+        if cnt == 0:
+            from scs_engine import DEFAULT_SCS_CATALOG
+            now_iso = datetime.now().isoformat()
+            for it in DEFAULT_SCS_CATALOG:
+                p_num = str(it.get("part_number", "")).strip()
+                if not p_num:
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO catalog_skus (
+                        part_number, brand, category, description, unit, cost_usd, cost_type, standard, source, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        p_num,
+                        str(it.get("brand") or "Panduit"),
+                        str(it.get("category") or "Material"),
+                        str(it.get("description") or ""),
+                        str(it.get("unit") or "pza"),
+                        float(it.get("cost_usd") or 0.0),
+                        str(it.get("cost_type") or "Material"),
+                        str(it.get("standard") or "ANSI/TIA-568.2-D"),
+                        "Catálogo Maestro SCS MTnet",
+                        now_iso,
+                    ),
+                )
+            conn.commit()
+
+
+def save_knowledge_quote(supplier_name: str, filename: str, items: List[Dict[str, Any]]) -> str:
+    """
+    Persiste una cotización de proveedor en la base de conocimientos y actualiza
+    los costos y descripciones en la base de SKUs.
+    """
+    init_knowledge_store()
+    quote_id = f"KQUOTE-{uuid.uuid4().hex[:8].upper()}"
+    now_iso = datetime.now().isoformat()
+    clean_items = [it for it in items if str(it.get("part_number") or it.get("sku") or "").strip()]
+
+    with _get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO knowledge_quotes (id, supplier_name, filename, items_count, items_json, uploaded_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (quote_id, supplier_name, filename, len(clean_items), json.dumps(clean_items, ensure_ascii=False), now_iso),
+        )
+
+        # Actualizar / enriquecer el catálogo de SKUs con las cotizaciones recibidas
+        for it in clean_items:
+            sku = str(it.get("part_number") or it.get("sku") or "").strip()
+            desc = str(it.get("description") or "").strip()
+            cost = float(it.get("unit_cost") or it.get("unit_price") or it.get("cost_usd") or 0.0)
+            brand = str(it.get("vendor") or it.get("brand") or supplier_name or "General").strip()
+
+            if sku and cost > 0:
+                conn.execute(
+                    """
+                    INSERT INTO catalog_skus (part_number, brand, category, description, unit, cost_usd, cost_type, standard, source, updated_at)
+                    VALUES (?, ?, 'Cotizado Proveedor', ?, 'pza', ?, 'Material', 'ANSI/TIA', ?, ?)
+                    ON CONFLICT(part_number) DO UPDATE SET
+                        cost_usd = excluded.cost_usd,
+                        description = CASE WHEN length(excluded.description) > length(catalog_skus.description) THEN excluded.description ELSE catalog_skus.description END,
+                        source = excluded.source,
+                        updated_at = excluded.updated_at
+                    """,
+                    (sku, brand, desc or sku, cost, f"Cotización {supplier_name} ({filename})", now_iso),
+                )
+        conn.commit()
+
+    return quote_id
+
+
+def list_knowledge_skus(search: str = "") -> List[Dict[str, Any]]:
+    """Consulta la base de conocimientos de SKUs de cableado con búsqueda rápida."""
+    init_knowledge_store()
+    with _get_connection() as conn:
+        if search:
+            pat = f"%{search.strip()}%"
+            rows = conn.execute(
+                """
+                SELECT * FROM catalog_skus
+                WHERE part_number LIKE ? OR description LIKE ? OR brand LIKE ?
+                ORDER BY brand ASC, part_number ASC
+                """,
+                (pat, pat, pat),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM catalog_skus ORDER BY brand ASC, part_number ASC").fetchall()
+    return [dict(r) for r in rows]
+
