@@ -94,13 +94,13 @@ def get_api_key() -> str:
 
 
 def text_model() -> str:
-    return _cfg("GEMINI_TEXT_MODEL", "gemini-3-flash-preview")
+    return _cfg("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
 
 
 def image_models() -> List[str]:
     raw = _cfg(
         "GEMINI_IMAGE_MODEL",
-        "nano-banana-pro-preview,gemini-3-pro-image-preview,gemini-3.1-flash-image-preview,gemini-nano-banana-2.1",
+        "nano-banana-pro-preview,gemini-nano-banana-2.1,gemini-3-pro-image-preview,gemini-3.1-flash-image-preview",
     )
     return [m.strip() for m in raw.split(",") if m.strip()]
 
