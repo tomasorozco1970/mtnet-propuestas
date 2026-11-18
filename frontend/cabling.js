@@ -1,9 +1,19 @@
 /**
  * MTnet Cabling Studio — Frontend Application Logic (cabling.js)
- * Manejo interactivo de Canvas 2D, sembrado de nodos, ruteo ortogonal TIA-569,
- * catálogo multi-marca (Panduit, Siemon, CommScope, Charofil, Cablofil),
- * carga de MÚLTIPLES cotizaciones de proveedores (Syscom, Anixter, Luger),
- * BOM 100% editable y panel financiero en vivo con fórmula oficial de márgenes GP MTnet.
+ * Combina:
+ * 1. Lienzo 2D con sembrado de IDF, nodos de red y columnas/obstáculos a 90°.
+ * 2. Tres Agentes de Ingeniería Especializada:
+ *    - Agente 1: Cobre TIA-568 (Panduit, Siemon, CommScope).
+ *    - Agente 2: Canalizaciones TIA-569 (Charofil, Cablofil).
+ *    - Agente 3: Fibra Óptica & Data Center TIA-942 (MPO CommScope Propel / Panduit PanMPO).
+ * 3. Matriz Financiera y Panel de Control IDÉNTICO a Infraestructura TI & Datacenter:
+ *    - Celdas editables directas con fórmulas y desglose de sub-costos (P30:P32).
+ *    - Constructor desplegable de viáticos, fletes y horas de ingeniería ($52/$78 USD).
+ *    - Resumen financiero K1:K11 con captura manual de costos directos.
+ *    - Ajuste en vivo de márgenes GP por producto (Materials, Conduit, SCS, Viáticos...).
+ *    - Parámetros DOF en tiempo real (T.C. N9, protección en días, meses proyectados, N11/N12).
+ *    - Subida de MÚLTIPLES cotizaciones de proveedores (Syscom, Anixter, Luger...) para cruzar SKUs y actualizar costos.
+ *    - Generación 1-click de los tres entregables oficiales MTnet (Excel .xlsm con macros vivas, Word y PPTX).
  */
 
 const API_BASE = window.location.protocol.startsWith("http")
@@ -13,7 +23,62 @@ const API_BASE = window.location.protocol.startsWith("http")
 let currentStep = 1;
 let currentTool = "select";
 
-let scsState = {
+let openSubCostRows = {};
+
+function defaultManualCategoryCosts() {
+  return {
+    "MT Service": 0.0,
+    "Inst. Specialized": 0.0,
+    "Inst. Conduit": 0.0,
+    "Inst. SCS": 0.0,
+    "Travel Expenses": 0.0,
+    "Additional Expenses": 0.0,
+  };
+}
+
+let appState = {
+  metadata: {
+    quote_id: "SCJ2926-A01",
+    company: "Poder Judicial del Estado",
+    project: "Cableado Estructurado, Escalerilla y Fibra MPO",
+    scope: "Suministro, canalización, conectorización y certificación",
+    created_by: "Tomas Orozco",
+    author_email: "torozco@mtnet.com.mx",
+    language: "Español",
+    currency: "USD",
+    validity_days: 15,
+    credit_days: 30,
+    delivery_weeks: "4-6 semanas",
+  },
+  currency_control: {
+    dof_rate: 18.54,
+    protection_days: 90,
+    projected_months: 3.0,
+  },
+  gp_config: {
+    Material: 0.20,
+    "MT Service": 0.40,
+    "Inst. Specialized": 0.25,
+    "Inst. Conduit": 0.25,
+    "Inst. SCS": 0.50,
+    "Travel Expenses": 0.30,
+    "Additional Expenses": 0.20,
+    general_discount: 0.0,
+    mt_service_rate_usd: 52.0,
+    mt_cloud_rate_usd: 78.0,
+  },
+  manual_category_costs: defaultManualCategoryCosts(),
+  travel_table: {
+    include_in_summary: false,
+    personas: 2,
+    dias: 5,
+    rows: [],
+  },
+  items: [],
+  supplier_quotes: [],
+};
+
+let scsDesignState = {
   params: {
     ceiling_height_m: 3.80,
     tray_height_m: 3.20,
@@ -22,13 +87,9 @@ let scsState = {
     cable_category: "Cat 6 UTP",
     preferred_brand: "Panduit",
     tray_brand: "Charofil",
+    include_fiber: true,
+    fiber_links_count: 2,
     scale_px_per_meter: 25.0,
-  },
-  metadata: {
-    company: "Poder Judicial del Estado",
-    project: "Cableado Estructurado y Escalerilla de Pasillos",
-    delivery_weeks: "4-6 semanas",
-    currency: "USD",
   },
   idf: { x: 120, y: 140, name: "IDF Cuarto de Telecomunicaciones" },
   nodes: [
@@ -46,10 +107,7 @@ let scsState = {
     { x: 340, y: 390, w: 40, h: 40, name: "Columna C4" },
     { x: 520, y: 390, w: 40, h: 40, name: "Columna C5" },
   ],
-  designResult: null,
-  currentBOM: [],
-  supplierQuotes: [],
-  activeQuotesBadges: [],
+  rawDesignResult: null,
 };
 
 // Canvas
@@ -65,6 +123,10 @@ document.addEventListener("DOMContentLoaded", () => {
     initCanvasEvents();
     drawPlan();
   }
+
+  // Inicializar estado del cotizador financiero
+  populateUIFromState();
+  recalculate();
 });
 
 function goToStep(step) {
@@ -84,10 +146,10 @@ function goToStep(step) {
       drawPlan();
     }, 50);
   } else if (step === 3) {
-    if (!scsState.designResult || scsState.currentBOM.length === 0) {
+    if (appState.items.length === 0) {
       calculateRoutingAndBOM();
     } else {
-      recalculateSCSFinancials();
+      recalculate();
     }
   }
 }
@@ -95,7 +157,7 @@ function goToStep(step) {
 function setTool(tool) {
   currentTool = tool;
   const tools = ["select", "idf", "node", "obstacle"];
-  tools.forEach(t => {
+  tools.forEach((t) => {
     const el = document.getElementById(`tool-${t}`);
     if (el) {
       if (t === tool) el.classList.add("active");
@@ -105,7 +167,7 @@ function setTool(tool) {
 }
 
 // ---------------------------------------------------------------------------
-// Canvas 2D: Dibujo y Sembrado de Nodos, IDF, Columnas y Escalerilla
+// Canvas 2D: Ruteo Ortogonal a 90° con Evasión de Columnas
 // ---------------------------------------------------------------------------
 function initCanvasEvents() {
   canvas.addEventListener("mousedown", (e) => {
@@ -114,50 +176,47 @@ function initCanvasEvents() {
     const y = e.clientY - rect.top;
 
     if (currentTool === "idf") {
-      scsState.idf = { x: Math.round(x), y: Math.round(y), name: "IDF Principal" };
+      scsDesignState.idf = { x: Math.round(x), y: Math.round(y), name: "IDF Principal" };
       drawPlan();
       setTool("select");
       return;
     }
 
     if (currentTool === "node") {
-      const nextNum = scsState.nodes.length + 1;
-      scsState.nodes.push({
-        id: `N-${nextNum < 10 ? '0' + nextNum : nextNum}`,
+      const nextNum = scsDesignState.nodes.length + 1;
+      scsDesignState.nodes.push({
+        id: `N-${nextNum < 10 ? "0" + nextNum : nextNum}`,
         x: Math.round(x),
         y: Math.round(y),
         ports: 2,
         type: "Datos + Voz",
-        area: "Área de Trabajo"
+        area: "Área de Trabajo",
       });
       drawPlan();
       return;
     }
 
     if (currentTool === "obstacle") {
-      const nextC = scsState.obstacles.length + 1;
-      scsState.obstacles.push({
+      const nextC = scsDesignState.obstacles.length + 1;
+      scsDesignState.obstacles.push({
         x: Math.round(x - 20),
         y: Math.round(y - 20),
         w: 40,
         h: 40,
-        name: `Columna C${nextC}`
+        name: `Columna C${nextC}`,
       });
       drawPlan();
       return;
     }
 
     if (currentTool === "select") {
-      // Checar si clicó en IDF
-      const dIdf = Math.hypot(scsState.idf.x - x, scsState.idf.y - y);
+      const dIdf = Math.hypot(scsDesignState.idf.x - x, scsDesignState.idf.y - y);
       if (dIdf < 18) {
         isDragging = true;
-        draggedItem = scsState.idf;
+        draggedItem = scsDesignState.idf;
         return;
       }
-
-      // Checar si clicó en algún nodo
-      for (let n of scsState.nodes) {
+      for (let n of scsDesignState.nodes) {
         if (Math.hypot(n.x - x, n.y - y) < 14) {
           isDragging = true;
           draggedItem = n;
@@ -190,10 +249,10 @@ function drawPlan() {
   ctx.fillStyle = "#0F172A";
   ctx.fillRect(0, 0, w, h);
 
-  // Grilla de ingeniería
+  // Grilla
   ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
   ctx.lineWidth = 1;
-  const gridStep = scsState.params.scale_px_per_meter || 25;
+  const gridStep = scsDesignState.params.scale_px_per_meter || 25;
   for (let x = 0; x < w; x += gridStep) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -207,7 +266,7 @@ function drawPlan() {
     ctx.stroke();
   }
 
-  // Muros perimetrales del plano base
+  // Muros perimetrales
   ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
   ctx.lineWidth = 4;
   ctx.strokeRect(60, 60, w - 120, h - 120);
@@ -221,8 +280,8 @@ function drawPlan() {
   ctx.lineTo(w - 60, 310);
   ctx.stroke();
 
-  // 1. Dibujar Obstáculos (Columnas y Muros de Carga prohibidos en Rojo)
-  for (let obs of scsState.obstacles) {
+  // Columnas prohibidas
+  for (let obs of scsDesignState.obstacles) {
     ctx.fillStyle = "rgba(239, 68, 68, 0.35)";
     ctx.strokeStyle = "#EF4444";
     ctx.lineWidth = 2;
@@ -241,14 +300,14 @@ function drawPlan() {
     ctx.fillText(obs.name || "Columna", obs.x + 2, obs.y - 4);
   }
 
-  // 2. Escalerilla Troncal a 90° en Azul Eléctrico y Cables en Verde Neón
-  if (scsState.designResult && scsState.designResult.routed_nodes) {
+  // Escalerilla a 90°
+  if (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) {
     ctx.strokeStyle = "#0057FE";
     ctx.lineWidth = 6;
     ctx.lineCap = "round";
     ctx.lineJoin = "miter";
 
-    for (let rn of scsState.designResult.routed_nodes) {
+    for (let rn of scsDesignState.rawDesignResult.routed_nodes) {
       const path = rn.path;
       if (path && path.length > 1) {
         ctx.beginPath();
@@ -262,7 +321,7 @@ function drawPlan() {
 
     ctx.strokeStyle = "rgba(16, 185, 129, 0.75)";
     ctx.lineWidth = 2;
-    for (let rn of scsState.designResult.routed_nodes) {
+    for (let rn of scsDesignState.rawDesignResult.routed_nodes) {
       const path = rn.path;
       if (path && path.length > 1) {
         ctx.beginPath();
@@ -275,10 +334,10 @@ function drawPlan() {
     }
   }
 
-  // 3. IDF / MDF
-  if (scsState.idf) {
-    const ix = scsState.idf.x;
-    const iy = scsState.idf.y;
+  // IDF
+  if (scsDesignState.idf) {
+    const ix = scsDesignState.idf.x;
+    const iy = scsDesignState.idf.y;
     ctx.fillStyle = "rgba(14, 165, 233, 0.3)";
     ctx.strokeStyle = "#38BDF8";
     ctx.lineWidth = 3;
@@ -294,11 +353,11 @@ function drawPlan() {
 
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "bold 11.5px 'Space Grotesk', sans-serif";
-    ctx.fillText(scsState.idf.name || "IDF", ix + 20, iy + 4);
+    ctx.fillText(scsDesignState.idf.name || "IDF", ix + 20, iy + 4);
   }
 
-  // 4. Nodos Sembrados
-  for (let n of scsState.nodes) {
+  // Nodos
+  for (let n of scsDesignState.nodes) {
     ctx.fillStyle = "#10B981";
     ctx.strokeStyle = "#FFFFFF";
     ctx.lineWidth = 2;
@@ -314,41 +373,44 @@ function drawPlan() {
 }
 
 function clearPlanItems() {
-  if (confirm("¿Deseas reiniciar los nodos sembrados al valor inicial de demostración?")) {
-    scsState.nodes = [];
-    scsState.designResult = null;
+  if (confirm("¿Deseas reiniciar los nodos sembrados al valor inicial demo?")) {
+    scsDesignState.nodes = [];
+    scsDesignState.rawDesignResult = null;
     drawPlan();
   }
 }
 
 // ---------------------------------------------------------------------------
-// Cálculo de Trayectorias y Generación Inicial de BOM
+// Cálculo Multi-Agente (Cobre TIA-568, Escalerilla TIA-569 y Fibra MPO TIA-942)
+// Inyecta el resultado directamente en appState.items del cotizador
 // ---------------------------------------------------------------------------
 async function calculateRoutingAndBOM() {
+  // Sincronizar datos del Paso 1
   const comp = document.getElementById("scs-company") ? document.getElementById("scs-company").value.trim() : "Cliente";
   const proj = document.getElementById("scs-project") ? document.getElementById("scs-project").value.trim() : "Cableado";
   const deliv = document.getElementById("scs-delivery-weeks") ? document.getElementById("scs-delivery-weeks").value.trim() : "4-6 semanas";
   const curr = document.getElementById("scs-currency") ? document.getElementById("scs-currency").value : "USD";
 
-  scsState.metadata.company = comp;
-  scsState.metadata.project = proj;
-  scsState.metadata.delivery_weeks = deliv;
-  scsState.metadata.currency = curr;
+  appState.metadata.company = comp;
+  appState.metadata.project = proj;
+  appState.metadata.delivery_weeks = deliv;
+  appState.metadata.currency = curr;
 
-  scsState.params.ceiling_height_m = parseFloat(document.getElementById("scs-ceiling-height")?.value || 3.8);
-  scsState.params.tray_height_m = parseFloat(document.getElementById("scs-tray-height")?.value || 3.2);
-  scsState.params.outlet_height_m = parseFloat(document.getElementById("scs-outlet-height")?.value || 0.45);
-  scsState.params.support_spacing_m = parseFloat(document.getElementById("scs-support-spacing")?.value || 1.5);
-  scsState.params.cable_category = document.getElementById("scs-cable-category")?.value || "Cat 6 UTP";
-  scsState.params.preferred_brand = document.getElementById("scs-brand")?.value || "Panduit";
-  scsState.params.tray_brand = document.getElementById("scs-tray-brand")?.value || "Charofil";
+  scsDesignState.params.ceiling_height_m = parseFloat(document.getElementById("scs-ceiling-height")?.value || 3.8);
+  scsDesignState.params.tray_height_m = parseFloat(document.getElementById("scs-tray-height")?.value || 3.2);
+  scsDesignState.params.outlet_height_m = parseFloat(document.getElementById("scs-outlet-height")?.value || 0.45);
+  scsDesignState.params.support_spacing_m = parseFloat(document.getElementById("scs-support-spacing")?.value || 1.5);
+  scsDesignState.params.cable_category = document.getElementById("scs-cable-category")?.value || "Cat 6 UTP";
+  scsDesignState.params.preferred_brand = document.getElementById("scs-brand")?.value || "Panduit";
+  scsDesignState.params.tray_brand = document.getElementById("scs-tray-brand")?.value || "Charofil";
+  scsDesignState.params.include_fiber = document.getElementById("scs-fiber-toggle") ? (document.getElementById("scs-fiber-toggle").value === "true") : true;
 
   try {
     const payload = {
-      params: scsState.params,
-      idf: scsState.idf,
-      nodes: scsState.nodes,
-      obstacles: scsState.obstacles,
+      params: scsDesignState.params,
+      idf: scsDesignState.idf,
+      nodes: scsDesignState.nodes,
+      obstacles: scsDesignState.obstacles,
     };
 
     const resp = await fetch(`${API_BASE}/api/scs/compute-design`, {
@@ -359,248 +421,814 @@ async function calculateRoutingAndBOM() {
 
     if (resp.ok) {
       const data = await resp.json();
-      scsState.designResult = data;
-      scsState.currentBOM = data.bom_items || [];
+      scsDesignState.rawDesignResult = data;
       drawPlan();
-      renderKPICards(data.summary);
-      renderBOMTable(scsState.currentBOM);
-      recalculateSCSFinancials();
+
+      // Transformar bom_items a items del cotizador financiero
+      const bomItems = data.bom_items || [];
+      appState.items = bomItems.map((b, idx) => ({
+        section: 1,
+        code: `1.${idx + 1}`,
+        vendor: b.vendor || "Panduit",
+        description: b.description || "",
+        part_number: b.part_number || "",
+        qty: parseFloat(b.qty || 1),
+        unit: b.unit || "pza",
+        cost_type: b.cost_type || "Material",
+        base_cost_usd: parseFloat(b.base_cost_usd || 0),
+        base_cost_mxn: 0.0,
+        sub_costs_mxn: [],
+        gp_var: 0.0,
+        cost_var: 0.0,
+      }));
+
+      // Población de campos en UI
+      populateUIFromState();
+      recalculate();
       updateBrandButtonsUI();
-      showToast(`¡Diseño TIA-568/569 calculado! ${data.summary.total_ports} puertos y ${data.summary.tray_meters}m de escalerilla.`);
+      goToStep(3);
+      showToast(`¡Agentes de ingeniería ejecutados con éxito! ${data.summary.total_ports} enlaces calculados.`);
     } else {
-      showToast("Error al calcular diseño de cableado.");
+      showToast("Error al ejecutar cálculo de cableado estructurado.");
     }
   } catch (err) {
     showToast("Error de conexión con el motor de cableado.");
   }
 }
 
-function renderKPICards(sum) {
-  if (!sum) return;
-  document.getElementById("kpi-nodes").textContent = sum.total_nodes || 0;
-  document.getElementById("kpi-ports").textContent = sum.total_ports || 0;
-  document.getElementById("kpi-tray-m").textContent = `${sum.tray_meters || 0} m`;
-  document.getElementById("kpi-supports").textContent = sum.supports_count || 0;
-  document.getElementById("kpi-boxes").textContent = `${sum.cable_boxes_305m || 0} cajas`;
-  document.getElementById("kpi-fill").textContent = `${sum.fill_ratio_percent || 0}%`;
-
-  const pendingBadge = document.getElementById("badge-pending-counter");
-  if (pendingBadge) {
-    const pCount = (scsState.currentBOM || []).filter(it => it.status && it.status.includes("PENDIENTE")).length;
-    pendingBadge.textContent = `${pCount} Pendientes`;
-    pendingBadge.style.background = pCount > 0 ? "#FEF3C7" : "#DCFCE7";
-    pendingBadge.style.color = pCount > 0 ? "#B45309" : "#15803D";
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Renderizado y Edición Dinámica del BOM (Paso 3)
-// ---------------------------------------------------------------------------
-function renderBOMTable(items) {
-  const tbody = document.getElementById("bom-table-body");
-  if (!tbody) return;
-  tbody.innerHTML = "";
-
-  (items || []).forEach((it, idx) => {
-    const tr = document.createElement("tr");
-    tr.style.borderBottom = "1px solid #E2E8F0";
-
-    const totalCost = (it.qty * it.base_cost_usd).toFixed(2);
-    const isPending = it.status && it.status.includes("PENDIENTE");
-    const isQuoted = it.quote_source && it.quote_source.length > 0;
-
-    let statusTag = `<span class="tag-defined">✓ Catálogo</span>`;
-    if (isQuoted) {
-      statusTag = `<span class="tag-quoted" title="${it.notes || ''}">🏷️ ${it.quote_source}</span>`;
-    } else if (isPending) {
-      statusTag = `<span class="tag-pending">⚠️ PENDIENTE</span>`;
-    }
-
-    tr.innerHTML = `
-      <td style="padding:6px 8px;font-family:monospace;font-weight:700;color:var(--mt-blue);">${it.code || 'SCS.' + (idx+1)}</td>
-      <td style="padding:4px 6px;">
-        <select class="bom-input-cell" onchange="updateRowBrand(${idx}, this.value)" style="font-weight:600;">
-          <option value="Panduit" ${it.vendor === 'Panduit' ? 'selected' : ''}>Panduit</option>
-          <option value="Siemon" ${it.vendor === 'Siemon' ? 'selected' : ''}>Siemon</option>
-          <option value="CommScope" ${it.vendor === 'CommScope' ? 'selected' : ''}>CommScope</option>
-          <option value="Charofil" ${it.vendor === 'Charofil' ? 'selected' : ''}>Charofil</option>
-          <option value="Cablofil" ${it.vendor === 'Cablofil' ? 'selected' : ''}>Cablofil</option>
-          <option value="B-Line" ${it.vendor === 'B-Line' ? 'selected' : ''}>B-Line</option>
-          <option value="MTnet Services" ${it.vendor === 'MTnet Services' ? 'selected' : ''}>MTnet Services</option>
-        </select>
-      </td>
-      <td style="padding:4px 6px;">
-        <input type="text" class="bom-input-cell" value="${it.part_number || ''}" onchange="updateRowSKU(${idx}, this.value)" style="font-family:monospace;font-weight:700;color:#0369A1;">
-      </td>
-      <td style="padding:4px 6px;">
-        <input type="text" class="bom-input-cell" value="${it.description || ''}" onchange="updateRowDesc(${idx}, this.value)" style="color:#334155;">
-      </td>
-      <td style="padding:4px 6px;text-align:center;">
-        <input type="number" step="0.5" min="0" class="bom-input-cell" value="${it.qty}" onchange="updateRowQty(${idx}, this.value)" style="text-align:center;font-weight:700;width:60px;">
-      </td>
-      <td style="padding:6px 8px;text-align:center;color:#64748B;">${it.unit || 'pza'}</td>
-      <td style="padding:4px 6px;">
-        <select class="bom-input-cell" onchange="updateRowCostType(${idx}, this.value)" style="font-size:11px;">
-          <option value="Material" ${it.cost_type === 'Material' ? 'selected' : ''}>Material (20% GP)</option>
-          <option value="Inst. Conduit" ${it.cost_type === 'Inst. Conduit' ? 'selected' : ''}>Inst. Conduit (25% GP)</option>
-          <option value="Inst. SCS" ${it.cost_type === 'Inst. SCS' ? 'selected' : ''}>Inst. SCS (50% GP)</option>
-          <option value="Inst. Specialized" ${it.cost_type === 'Inst. Specialized' ? 'selected' : ''}>Inst. Specialized (25% GP)</option>
-        </select>
-      </td>
-      <td style="padding:4px 6px;text-align:right;">
-        <input type="number" step="0.01" min="0" class="bom-input-cell" value="${it.base_cost_usd}" onchange="updateRowCost(${idx}, this.value)" style="text-align:right;font-family:monospace;font-weight:600;width:80px;">
-      </td>
-      <td style="padding:6px 8px;text-align:right;font-family:monospace;font-weight:700;color:#0F172A;" id="row-total-${idx}">$${parseFloat(totalCost).toLocaleString("en-US", {minimumFractionDigits: 2})}</td>
-      <td style="padding:6px 8px;text-align:center;">${statusTag}</td>
-      <td style="padding:4px;text-align:center;">
-        <button onclick="deleteBOMRow(${idx})" title="Eliminar Partida" style="background:none;border:none;cursor:pointer;color:#94A3B8;font-size:13px;padding:2px 4px;">🗑️</button>
-      </td>
-    `;
-    tbody.appendChild(tr);
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Handlers de Edición de Fila del BOM
-// ---------------------------------------------------------------------------
-function updateRowQty(idx, val) {
-  const num = parseFloat(val) || 0;
-  if (scsState.currentBOM[idx]) {
-    scsState.currentBOM[idx].qty = num;
-    updateRowTotalCell(idx);
-    recalculateSCSFinancials();
-  }
-}
-
-function updateRowCost(idx, val) {
-  const num = parseFloat(val) || 0;
-  if (scsState.currentBOM[idx]) {
-    scsState.currentBOM[idx].base_cost_usd = num;
-    if (scsState.currentBOM[idx].status && scsState.currentBOM[idx].status.includes("PENDIENTE") && num > 0) {
-      scsState.currentBOM[idx].status = "DEFINIDO";
-    }
-    updateRowTotalCell(idx);
-    recalculateSCSFinancials();
-  }
-}
-
-function updateRowBrand(idx, val) {
-  if (scsState.currentBOM[idx]) {
-    scsState.currentBOM[idx].vendor = val;
-    recalculateSCSFinancials();
-  }
-}
-
-function updateRowSKU(idx, val) {
-  if (scsState.currentBOM[idx]) {
-    scsState.currentBOM[idx].part_number = val.trim();
-    if (val.trim()) scsState.currentBOM[idx].status = "DEFINIDO";
-    recalculateSCSFinancials();
-  }
-}
-
-function updateRowDesc(idx, val) {
-  if (scsState.currentBOM[idx]) {
-    scsState.currentBOM[idx].description = val.trim();
-  }
-}
-
-function updateRowCostType(idx, val) {
-  if (scsState.currentBOM[idx]) {
-    scsState.currentBOM[idx].cost_type = val;
-    recalculateSCSFinancials();
-  }
-}
-
-function updateRowTotalCell(idx) {
-  const it = scsState.currentBOM[idx];
-  const el = document.getElementById(`row-total-${idx}`);
-  if (it && el) {
-    const tot = (it.qty * it.base_cost_usd);
-    el.textContent = `$${tot.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-  }
-}
-
-function deleteBOMRow(idx) {
-  if (confirm("¿Deseas eliminar esta partida del BOM?")) {
-    scsState.currentBOM.splice(idx, 1);
-    renderBOMTable(scsState.currentBOM);
-    recalculateSCSFinancials();
-  }
-}
-
-function addNewManualBOMRow() {
-  const nextNum = scsState.currentBOM.length + 1;
-  const newRow = {
-    section: 1,
-    code: `SCS.${nextNum < 10 ? '0' + nextNum : nextNum}`,
-    category: "Adicional",
-    vendor: scsState.params.preferred_brand || "Panduit",
-    part_number: "",
-    description: "Partida especial de cableado / accesorio",
-    qty: 1.0,
-    unit: "pza",
-    base_cost_usd: 0.0,
-    base_cost_mxn: 0.0,
-    cost_type: "Material",
-    status: "PENDIENTE POR DEFINIR / COTIZAR",
-    notes: "Partida manual agregada por el usuario",
-  };
-  scsState.currentBOM.push(newRow);
-  renderBOMTable(scsState.currentBOM);
-  recalculateSCSFinancials();
-  showToast("Nueva partida agregada al BOM.");
-}
-
-// ---------------------------------------------------------------------------
-// Conmutadores Globales de Marca (Panduit / Siemon / CommScope / Charofil / Cablofil)
-// ---------------------------------------------------------------------------
+// Conmutadores de Marca en Paso 3
 function switchBOMConnectivityBrand(brand) {
-  scsState.params.preferred_brand = brand;
-  updateBrandButtonsUI();
-  
-  // Re-calcular el diseño con la nueva marca preferida
+  scsDesignState.params.preferred_brand = brand;
+  const sel = document.getElementById("scs-brand");
+  if (sel) sel.value = brand;
   calculateRoutingAndBOM();
-  showToast(`Conectividad cambiada a ${brand}. Se actualizaron SKUs de cables, jacks, faceplates y patch panels.`);
+  showToast(`Conectividad cambiada a ${brand}. Se regeneraron SKUs de cobre y fibra.`);
 }
 
 function switchBOMTrayBrand(trayBrand) {
-  scsState.params.tray_brand = trayBrand;
-  updateBrandButtonsUI();
-  
-  // Re-calcular el diseño con la nueva charola
+  scsDesignState.params.tray_brand = trayBrand;
+  const sel = document.getElementById("scs-tray-brand");
+  if (sel) sel.value = trayBrand;
   calculateRoutingAndBOM();
-  showToast(`Canalización cambiada a ${trayBrand}. Se actualizaron tramos rectos, uniones mecánicas y waterfalls.`);
+  showToast(`Canalización cambiada a ${trayBrand}. Se regeneraron tramos de charola y bajantes.`);
 }
 
 function updateBrandButtonsUI() {
   const brands = ["panduit", "siemon", "commscope"];
-  brands.forEach(b => {
+  brands.forEach((b) => {
     const el = document.getElementById(`btn-brand-${b}`);
     if (el) {
-      if (b.toLowerCase() === scsState.params.preferred_brand.toLowerCase()) el.classList.add("active");
+      if (b.toLowerCase() === scsDesignState.params.preferred_brand.toLowerCase()) el.classList.add("active");
       else el.classList.remove("active");
     }
   });
 
   const trays = ["charofil", "cablofil"];
-  trays.forEach(t => {
+  trays.forEach((t) => {
     const el = document.getElementById(`btn-tray-${t}`);
     if (el) {
-      if (t.toLowerCase() === scsState.params.tray_brand.toLowerCase()) el.classList.add("active");
+      if (t.toLowerCase() === scsDesignState.params.tray_brand.toLowerCase()) el.classList.add("active");
       else el.classList.remove("active");
     }
   });
 }
 
 // ---------------------------------------------------------------------------
-// Carga y Cruce de MÚLTIPLES Cotizaciones de Proveedores (Syscom, Anixter, Luger...)
+// MOTOR FINANCIERO OFICIAL (IDÉNTICO A DATACENTER APP)
 // ---------------------------------------------------------------------------
-async function handleMultipleSupplierQuotesUpload(event) {
-  const files = event.target.files;
-  if (!files || files.length === 0) return;
+function excelRound(num, dec = 2) {
+  const factor = Math.pow(10, dec);
+  return Math.round((num + Number.EPSILON) * factor) / factor;
+}
 
-  showToast(`Procesando ${files.length} cotización(es) de proveedor...`);
+function computeClientProposal(state) {
+  const curCtrl = state.currency_control || {};
+  const dofRate = parseFloat(curCtrl.dof_rate || 18.54);
+  const protDays = parseFloat(curCtrl.protection_days || 90);
+  const projMonths = parseFloat(curCtrl.projected_months || 3.0);
+
+  const tcDllsMxn = excelRound(dofRate * Math.pow(1.01115, projMonths), 4);
+  const tcMxnDlls = excelRound(dofRate * Math.pow(0.991, projMonths), 4);
+
+  const currency = (state.metadata && state.metadata.currency) || "USD";
+  const gpCfg = state.gp_config || {};
+  const disc = parseFloat(gpCfg.general_discount || 0.0);
+
+  const gpMap = {
+    Material: parseFloat(gpCfg.Material ?? 0.20),
+    "MT Service": parseFloat(gpCfg["MT Service"] ?? 0.40),
+    "Inst. Specialized": parseFloat(gpCfg["Inst. Specialized"] ?? 0.25),
+    "Inst. Conduit": parseFloat(gpCfg["Inst. Conduit"] ?? 0.25),
+    "Inst. SCS": parseFloat(gpCfg["Inst. SCS"] ?? 0.50),
+    "Travel Expenses": parseFloat(gpCfg["Travel Expenses"] ?? 0.30),
+    "Additional Expenses": parseFloat(gpCfg["Additional Expenses"] ?? 0.20),
+  };
+
+  const itemCatCosts = {
+    Material: 0.0,
+    "MT Service": 0.0,
+    "Inst. Specialized": 0.0,
+    "Inst. Conduit": 0.0,
+    "Inst. SCS": 0.0,
+    "Travel Expenses": 0.0,
+    "Additional Expenses": 0.0,
+  };
+
+  let subtotalSale = 0.0;
+
+  const calcItems = (state.items || []).map((it, i) => {
+    const qty = parseFloat(it.qty || 0);
+    const subMxn = Array.isArray(it.sub_costs_mxn) ? it.sub_costs_mxn : [];
+    let baseMxn = parseFloat(it.base_cost_mxn || 0);
+    let mxnFormula = it.base_cost_mxn_formula || null;
+
+    if (subMxn.length > 1) {
+      baseMxn = subMxn.reduce((acc, sc) => acc + parseFloat(sc.amount || 0), 0);
+      const nonZero = subMxn.filter((sc) => parseFloat(sc.amount || 0) !== 0).map((sc) => parseFloat(sc.amount).toFixed(2));
+      mxnFormula = nonZero.length > 1 ? "=" + nonZero.join("+") : null;
+    }
+
+    const subUsd = Array.isArray(it.sub_costs_usd) ? it.sub_costs_usd : [];
+    let baseUsd = parseFloat(it.base_cost_usd || 0);
+    let usdFormula = it.base_cost_usd_formula || null;
+
+    if (subUsd.length > 1) {
+      baseUsd = subUsd.reduce((acc, sc) => acc + parseFloat(sc.amount || 0), 0);
+      const nonZeroU = subUsd.filter((sc) => parseFloat(sc.amount || 0) !== 0).map((sc) => parseFloat(sc.amount).toFixed(2));
+      usdFormula = nonZeroU.length > 1 ? "=" + nonZeroU.join("+") : null;
+    }
+
+    const gpVar = parseFloat(it.gp_var || 0);
+    const costVar = parseFloat(it.cost_var || 0);
+    const cType = gpMap[it.cost_type] !== undefined ? it.cost_type : "Material";
+
+    const unitCostUsd = (baseUsd + (tcMxnDlls ? baseMxn / tcMxnDlls : 0)) * (1 + costVar);
+    const unitCostMxn = (baseUsd * tcDllsMxn + baseMxn) * (1 + costVar);
+    const unitCost = currency === "USD" ? unitCostUsd : unitCostMxn;
+
+    const totalCost = unitCost * qty;
+    let denom = 1.0 - gpMap[cType] - gpVar;
+    if (denom <= 0.0001) denom = 0.01;
+
+    const unitPrice = excelRound(((1.0 - disc) * unitCost) / denom, 2);
+    const amount = Math.round(qty * unitPrice * 100) / 100;
+    const realGp = amount > 0 ? (amount - totalCost) / amount : 0;
+
+    itemCatCosts[cType] = (itemCatCosts[cType] || 0) + totalCost;
+    subtotalSale += amount;
+
+    return {
+      ...it,
+      code: `1.${i + 1}`,
+      qty,
+      cost_type: cType,
+      base_cost_usd: Math.round(baseUsd * 100) / 100,
+      base_cost_usd_formula: usdFormula,
+      base_cost_mxn: Math.round(baseMxn * 100) / 100,
+      base_cost_mxn_formula: mxnFormula,
+      gp_var: gpVar,
+      cost_var: costVar,
+      unit_cost: unitCost,
+      total_unit_cost_usd: Math.round(unitCostUsd * 100) / 100,
+      total_unit_cost_mxn: Math.round(unitCostMxn * 100) / 100,
+      total_cost: totalCost,
+      unit_price: unitPrice,
+      amount,
+      real_gp: realGp,
+    };
+  });
+
+  // Renglones de Viáticos y Gastos Adicionales
+  const trvRows = (state.travel_table && state.travel_table.rows) || [];
+  const reflectTop = Boolean(state.travel_table && state.travel_table.include_in_summary);
+
+  let totalViaticosMxn = 0;
+  let totalViaticosPropCost = 0;
+  let totalViaticosPropSale = 0;
+
+  const calcTravelRows = trvRows.map((r) => {
+    const rowOrig = evaluateTravelRow(r);
+    const rCurr = (r.currency || "MXN").toUpperCase();
+    const cType = gpMap[r.cost_type] !== undefined ? r.cost_type : "Travel Expenses";
+
+    const rowMxn = rCurr === "MXN" ? rowOrig : rowOrig * tcDllsMxn;
+    const rowPropCost =
+      currency === "USD"
+        ? rCurr === "USD"
+          ? rowOrig
+          : tcMxnDlls
+          ? rowOrig / tcMxnDlls
+          : 0
+        : rCurr === "USD"
+        ? rowOrig * tcDllsMxn
+        : rowOrig;
+
+    const cGp = gpMap[cType] ?? 0.30;
+    const denom = Math.max(0.01, 1.0 - cGp);
+    const rowPropSale = excelRound(((1.0 - disc) * rowPropCost) / denom, 2);
+
+    totalViaticosMxn += rowMxn;
+    totalViaticosPropCost += rowPropCost;
+    totalViaticosPropSale += rowPropSale;
+
+    if (reflectTop) {
+      itemCatCosts[cType] = (itemCatCosts[cType] || 0) + rowPropCost;
+    }
+
+    return {
+      ...r,
+      row_total_orig: rowOrig,
+      row_total_mxn: rowMxn,
+      row_prop_cost: rowPropCost,
+      row_prop_sale: rowPropSale,
+    };
+  });
+
+  // Costos manuales directos en Resumen Financiero
+  const manualCat = state.manual_category_costs || defaultManualCategoryCosts();
+  const catCosts = { ...itemCatCosts };
+
+  Object.keys(manualCat).forEach((k) => {
+    const mVal = parseFloat(manualCat[k] || 0);
+    if (mVal > 0) {
+      catCosts[k] = (catCosts[k] || 0) + mVal;
+    }
+  });
+
+  subtotalSale = Math.round(subtotalSale * 100) / 100;
+  const totalCost = Object.values(catCosts).reduce((a, b) => a + b, 0);
+  const profit = subtotalSale - totalCost;
+  const globalGp = subtotalSale > 0 ? profit / subtotalSale : 0;
+
+  return {
+    tcDllsMxn,
+    tcMxnDlls,
+    pctDllsMxn: (Math.pow(1.01115, projMonths) - 1) * 100,
+    pctMxnDlls: (1 / Math.pow(0.991, projMonths) - 1) * 100,
+    itemCatCosts,
+    catCosts,
+    totalCost,
+    subtotalSale,
+    profit,
+    globalGp,
+    iva: subtotalSale * 0.16,
+    totalWithIva: subtotalSale * 1.16,
+    totalViaticosMxn,
+    totalViaticosPropCost,
+    totalViaticosPropSale,
+    travelRows: calcTravelRows,
+    items: calcItems,
+  };
+}
+
+function evaluateTravelRow(r) {
+  const cu = parseFloat(r.unit_cost || 0);
+  const p = parseFloat(r.personas || 1);
+  const d = parseFloat(r.dias || 1);
+  const mult = r.multiplier || "cu*p*d";
+
+  if (mult === "cu*p*d") return cu * p * d;
+  if (mult === "cu*p") return cu * p;
+  if (mult === "cu*d") return cu * d;
+  if (mult === "cu") return cu;
+  return cu * p * d;
+}
+
+function recalculate() {
+  syncStateFromUI();
+  const calc = computeClientProposal(appState);
+  renderSummary(calc);
+  renderItemsTable(calc.items);
+  renderTravelTable(calc.travelRows, calc);
+  renderDofUI(calc);
+}
+
+function syncStateFromUI() {
+  if (!appState.manual_category_costs) {
+    appState.manual_category_costs = defaultManualCategoryCosts();
+  }
+  const m = appState.metadata;
+  m.quote_id = document.getElementById("meta-quote-id")?.value || "SCJ2926-A01";
+  m.company = document.getElementById("meta-company")?.value || "";
+  m.project = document.getElementById("meta-project")?.value || "";
+  m.scope = document.getElementById("meta-scope")?.value || "";
+  m.delivery_weeks = document.getElementById("meta-delivery-weeks")?.value || "4-6 semanas";
+  m.validity_days = parseInt(document.getElementById("meta-validity")?.value || 15);
+  m.credit_days = parseInt(document.getElementById("meta-credit")?.value || 30);
+  m.created_by = document.getElementById("meta-author")?.value || "Tomas Orozco";
+  m.author_email = document.getElementById("meta-email")?.value || "torozco@mtnet.com.mx";
+
+  const curCtrl = appState.currency_control;
+  curCtrl.dof_rate = parseFloat(document.getElementById("ctrl-dof-rate")?.value || 18.54);
+  curCtrl.protection_days = parseInt(document.getElementById("ctrl-prot-days")?.value || 90);
+  curCtrl.projected_months = parseFloat(document.getElementById("ctrl-proj-months")?.value || 3);
+
+  const gpCfg = appState.gp_config;
+  gpCfg.Material = parseFloat(document.getElementById("gp-mat")?.value || 20) / 100;
+  gpCfg["MT Service"] = parseFloat(document.getElementById("gp-serv")?.value || 40) / 100;
+  gpCfg["Inst. Specialized"] = parseFloat(document.getElementById("gp-spec")?.value || 25) / 100;
+  gpCfg["Inst. Conduit"] = parseFloat(document.getElementById("gp-cond")?.value || 25) / 100;
+  gpCfg["Inst. SCS"] = parseFloat(document.getElementById("gp-scs")?.value || 50) / 100;
+  gpCfg["Travel Expenses"] = parseFloat(document.getElementById("gp-trav")?.value || 30) / 100;
+  gpCfg["Additional Expenses"] = parseFloat(document.getElementById("gp-add")?.value || 20) / 100;
+  gpCfg.general_discount = parseFloat(document.getElementById("gp-disc")?.value || 0) / 100;
+
+  gpCfg.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv")?.value || 52);
+  gpCfg.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud")?.value || 78);
+}
+
+function populateUIFromState() {
+  const m = appState.metadata;
+  if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "SCJ2926-A01";
+  if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company || "";
+  if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project || "";
+  if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = m.scope || "";
+  if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = m.delivery_weeks || "4-6 semanas";
+  if (document.getElementById("meta-validity")) document.getElementById("meta-validity").value = m.validity_days || 15;
+  if (document.getElementById("meta-credit")) document.getElementById("meta-credit").value = m.credit_days || 30;
+  if (document.getElementById("meta-author")) document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
+  if (document.getElementById("meta-email")) document.getElementById("meta-email").value = m.author_email || "torozco@mtnet.com.mx";
+
+  const curCtrl = appState.currency_control;
+  if (document.getElementById("ctrl-dof-rate")) document.getElementById("ctrl-dof-rate").value = curCtrl.dof_rate || 18.54;
+  if (document.getElementById("ctrl-prot-days")) document.getElementById("ctrl-prot-days").value = curCtrl.protection_days || 90;
+  if (document.getElementById("ctrl-proj-months")) document.getElementById("ctrl-proj-months").value = curCtrl.projected_months || 3;
+
+  const gpCfg = appState.gp_config;
+  if (document.getElementById("gp-mat")) document.getElementById("gp-mat").value = Math.round((gpCfg.Material ?? 0.20) * 100);
+  if (document.getElementById("gp-serv")) document.getElementById("gp-serv").value = Math.round((gpCfg["MT Service"] ?? 0.40) * 100);
+  if (document.getElementById("gp-spec")) document.getElementById("gp-spec").value = Math.round((gpCfg["Inst. Specialized"] ?? 0.25) * 100);
+  if (document.getElementById("gp-cond")) document.getElementById("gp-cond").value = Math.round((gpCfg["Inst. Conduit"] ?? 0.25) * 100);
+  if (document.getElementById("gp-scs")) document.getElementById("gp-scs").value = Math.round((gpCfg["Inst. SCS"] ?? 0.50) * 100);
+  if (document.getElementById("gp-trav")) document.getElementById("gp-trav").value = Math.round((gpCfg["Travel Expenses"] ?? 0.30) * 100);
+  if (document.getElementById("gp-add")) document.getElementById("gp-add").value = Math.round((gpCfg["Additional Expenses"] ?? 0.20) * 100);
+  if (document.getElementById("gp-disc")) document.getElementById("gp-disc").value = Math.round((gpCfg.general_discount ?? 0.0) * 100);
+
+  if (document.getElementById("rate-mt-serv")) document.getElementById("rate-mt-serv").value = gpCfg.mt_service_rate_usd || 52;
+  if (document.getElementById("rate-mt-cloud")) document.getElementById("rate-mt-cloud").value = gpCfg.mt_cloud_rate_usd || 78;
+}
+
+// ---------------------------------------------------------------------------
+// Renderizado de la Tabla 1 (Partidas de la Cotización con Celdas Editables)
+// ---------------------------------------------------------------------------
+function renderItemsTable(calculatedItems) {
+  const items = calculatedItems || appState.items || [];
+  const tbody = document.getElementById("items-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  const hideZero = document.getElementById("chk-hide-zero")?.checked;
+  const currency = appState.metadata.currency || "USD";
+
+  items.forEach((it, idx) => {
+    if (hideZero && parseFloat(it.qty || 0) === 0) return;
+
+    const tr = document.createElement("tr");
+    tr.id = `item-tr-${idx}`;
+
+    const unitPriceFormatted = formatCurrency(it.unit_price || 0, currency);
+    const amountFormatted = formatCurrency(it.amount || 0, currency);
+
+    const costUsdVal = it.total_unit_cost_usd !== undefined ? it.total_unit_cost_usd : it.base_cost_usd;
+    const costMxnVal = it.total_unit_cost_mxn !== undefined ? it.total_unit_cost_mxn : it.base_cost_mxn;
+
+    const cUsdDisp = formatCurrency(costUsdVal, "USD");
+    const cMxnDisp = formatCurrency(costMxnVal, "MXN");
+
+    const realGpPct = ((it.real_gp || 0) * 100).toFixed(1) + "%";
+
+    tr.innerHTML = `
+      <td style="text-align:center;font-weight:700;color:var(--mt-navy);">${it.code}</td>
+      <td>
+        <input type="text" class="cell-input" value="${it.vendor || ''}" onchange="updateItemField(${idx}, 'vendor', this.value)" style="width:60px;" />
+      </td>
+      <td>
+        <input type="text" class="cell-input" value="${it.description || ''}" onchange="updateItemField(${idx}, 'description', this.value)" style="width:100%;" />
+      </td>
+      <td>
+        <input type="text" class="cell-input" value="${it.part_number || ''}" onchange="updateItemField(${idx}, 'part_number', this.value)" style="width:75px;font-family:monospace;font-weight:700;color:#0369A1;" />
+      </td>
+      <td style="text-align:center;">
+        <input type="number" min="0" step="1" class="cell-input" value="${it.qty}" onchange="updateItemField(${idx}, 'qty', this.value)" style="width:44px;text-align:center;font-weight:700;" />
+      </td>
+      <td style="text-align:center;">
+        <input type="text" class="cell-input" value="${it.unit || 'pza'}" onchange="updateItemField(${idx}, 'unit', this.value)" style="width:36px;text-align:center;" />
+      </td>
+      <td style="text-align:right;font-family:monospace;font-weight:700;">${unitPriceFormatted}</td>
+      <td style="text-align:right;font-family:monospace;font-weight:700;color:var(--mt-blue);">${amountFormatted}</td>
+      <td>
+        <select class="cell-input" onchange="updateItemField(${idx}, 'cost_type', this.value)" style="width:90px;font-size:11px;">
+          <option value="Material" ${it.cost_type === 'Material' ? 'selected' : ''}>Material</option>
+          <option value="Inst. Conduit" ${it.cost_type === 'Inst. Conduit' ? 'selected' : ''}>Inst. Conduit</option>
+          <option value="Inst. SCS" ${it.cost_type === 'Inst. SCS' ? 'selected' : ''}>Inst. SCS</option>
+          <option value="Inst. Specialized" ${it.cost_type === 'Inst. Specialized' ? 'selected' : ''}>Inst. Specialized</option>
+          <option value="MT Service" ${it.cost_type === 'MT Service' ? 'selected' : ''}>MT Service</option>
+          <option value="Travel Expenses" ${it.cost_type === 'Travel Expenses' ? 'selected' : ''}>Travel Exp.</option>
+        </select>
+      </td>
+      <td style="text-align:right;">
+        <input type="number" step="0.01" min="0" class="cell-input" value="${it.base_cost_usd}" onchange="updateItemField(${idx}, 'base_cost_usd', this.value)" style="width:85px;text-align:right;font-family:monospace;" />
+      </td>
+      <td style="text-align:right;">
+        <input type="number" step="0.01" min="0" class="cell-input" value="${it.base_cost_mxn}" onchange="updateItemField(${idx}, 'base_cost_mxn', this.value)" style="width:85px;text-align:right;font-family:monospace;" />
+      </td>
+      <td style="text-align:right;font-family:monospace;font-size:11px;color:#475569;">${cUsdDisp}</td>
+      <td style="text-align:right;font-family:monospace;font-size:11px;color:#475569;">${cMxnDisp}</td>
+      <td style="text-align:right;font-family:monospace;font-weight:700;color:#059669;">${realGpPct}</td>
+      <td style="text-align:center;">
+        <button onclick="deleteItemRow(${idx})" title="Eliminar partida" style="background:none;border:none;cursor:pointer;color:#94A3B8;padding:0;">🗑️</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  // Actualizar selector de partidas destino para extras
+  updateExtraTargetDropdown();
+}
+
+function updateItemField(idx, field, val) {
+  if (appState.items[idx]) {
+    if (field === "qty" || field === "base_cost_usd" || field === "base_cost_mxn") {
+      appState.items[idx][field] = parseFloat(val) || 0;
+    } else {
+      appState.items[idx][field] = val;
+    }
+    recalculate();
+  }
+}
+
+function deleteItemRow(idx) {
+  if (confirm("¿Deseas eliminar esta partida de la cotización?")) {
+    appState.items.splice(idx, 1);
+    recalculate();
+  }
+}
+
+function addNewItem() {
+  const nextNum = appState.items.length + 1;
+  appState.items.push({
+    section: 1,
+    code: `1.${nextNum}`,
+    vendor: scsDesignState.params.preferred_brand || "Panduit",
+    description: "Partida adicional de cableado / servicio",
+    part_number: "",
+    qty: 1,
+    unit: "pza",
+    cost_type: "Material",
+    base_cost_usd: 0.0,
+    base_cost_mxn: 0.0,
+    sub_costs_mxn: [],
+    gp_var: 0.0,
+    cost_var: 0.0,
+  });
+  recalculate();
+  showToast("Partida agregada a la cotización.");
+}
+
+function clearAllItems() {
+  if (confirm("¿Deseas limpiar todas las partidas de la cotización?")) {
+    appState.items = [];
+    recalculate();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Renderizado del Resumen Financiero Derecho (K1:K11 con Entradas Manuales)
+// ---------------------------------------------------------------------------
+function renderSummary(calc) {
+  const currency = appState.metadata.currency || "USD";
+  const catCosts = calc.catCosts || {};
+  const itemCosts = calc.itemCatCosts || {};
+
+  document.getElementById("sum-mat").textContent = formatCurrency(catCosts["Material"] || 0, currency);
+  document.getElementById("sub-lbl-serv").textContent = `Partidas: ${formatCurrency(itemCosts["MT Service"] || 0, currency)}`;
+  document.getElementById("sub-lbl-spec").textContent = `Partidas: ${formatCurrency(itemCosts["Inst. Specialized"] || 0, currency)}`;
+  document.getElementById("sub-lbl-cond").textContent = `Partidas: ${formatCurrency(itemCosts["Inst. Conduit"] || 0, currency)}`;
+  document.getElementById("sub-lbl-scs").textContent = `Partidas: ${formatCurrency(itemCosts["Inst. SCS"] || 0, currency)}`;
+  document.getElementById("sub-lbl-trav").textContent = `Partidas: ${formatCurrency(itemCosts["Travel Expenses"] || 0, currency)}`;
+  document.getElementById("sub-lbl-add").textContent = `Partidas: ${formatCurrency(itemCosts["Additional Expenses"] || 0, currency)}`;
+
+  const man = appState.manual_category_costs || defaultManualCategoryCosts();
+  if (document.activeElement !== document.getElementById("man-cat-serv")) document.getElementById("man-cat-serv").value = formatCurrency(man["MT Service"] || 0, currency);
+  if (document.activeElement !== document.getElementById("man-cat-spec")) document.getElementById("man-cat-spec").value = formatCurrency(man["Inst. Specialized"] || 0, currency);
+  if (document.activeElement !== document.getElementById("man-cat-cond")) document.getElementById("man-cat-cond").value = formatCurrency(man["Inst. Conduit"] || 0, currency);
+  if (document.activeElement !== document.getElementById("man-cat-scs")) document.getElementById("man-cat-scs").value = formatCurrency(man["Inst. SCS"] || 0, currency);
+  if (document.activeElement !== document.getElementById("man-cat-trav")) document.getElementById("man-cat-trav").value = formatCurrency(man["Travel Expenses"] || 0, currency);
+  if (document.activeElement !== document.getElementById("man-cat-add")) document.getElementById("man-cat-add").value = formatCurrency(man["Additional Expenses"] || 0, currency);
+
+  document.getElementById("sum-total-cost").textContent = formatCurrency(calc.totalCost || 0, currency);
+  document.getElementById("sum-sale").textContent = formatCurrency(calc.subtotalSale || 0, currency);
+  document.getElementById("sum-profit").textContent = formatCurrency(calc.profit || 0, currency);
+  document.getElementById("sum-iva").textContent = formatCurrency(calc.iva || 0, currency);
+  document.getElementById("sum-total-iva").textContent = formatCurrency(calc.totalWithIva || 0, currency);
+
+  const gpPct = ((calc.globalGp || 0) * 100).toFixed(1) + "%";
+  document.getElementById("sum-gp-pct").textContent = gpPct;
+  document.getElementById("lbl-subtotal-bar-amount").textContent = formatCurrency(calc.subtotalSale || 0, currency);
+  document.getElementById("badge-curr-summary").textContent = currency;
+}
+
+function unformatCatInput(input, catKey) {
+  const man = appState.manual_category_costs || {};
+  input.value = (man[catKey] || 0).toString();
+  input.select();
+}
+
+function commitCatInput(input, catKey) {
+  if (!appState.manual_category_costs) appState.manual_category_costs = defaultManualCategoryCosts();
+  const raw = input.value.replace(/[^0-9.\-]/g, "");
+  const num = parseFloat(raw) || 0;
+  appState.manual_category_costs[catKey] = Math.max(0, num);
+  recalculate();
+}
+
+// ---------------------------------------------------------------------------
+// Renderizado de la Tabla 2: Constructor de Viáticos y Horas de Ingeniería
+// ---------------------------------------------------------------------------
+function renderTravelTable(calcRows, calc) {
+  const tbody = document.getElementById("travel-rows-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  (calcRows || []).forEach((r, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>
+        <input type="text" class="cell-input" value="${r.concept || ''}" onchange="updateTravelField(${idx}, 'concept', this.value)" style="width:125px;" />
+      </td>
+      <td>
+        <input type="text" class="cell-input" value="${r.notes || ''}" onchange="updateTravelField(${idx}, 'notes', this.value)" style="width:140px;" />
+      </td>
+      <td>
+        <select class="cell-input" onchange="updateTravelField(${idx}, 'cost_type', this.value)" style="width:95px;font-size:11px;">
+          <option value="Travel Expenses" ${r.cost_type === 'Travel Expenses' ? 'selected' : ''}>Travel Exp.</option>
+          <option value="MT Service" ${r.cost_type === 'MT Service' ? 'selected' : ''}>MT Service</option>
+          <option value="Inst. Specialized" ${r.cost_type === 'Inst. Specialized' ? 'selected' : ''}>Inst. Specialized</option>
+          <option value="Additional Expenses" ${r.cost_type === 'Additional Expenses' ? 'selected' : ''}>Gastos Adic.</option>
+        </select>
+      </td>
+      <td style="text-align:right;">
+        <input type="number" step="0.01" min="0" class="cell-input" value="${r.unit_cost || 0}" onchange="updateTravelField(${idx}, 'unit_cost', this.value)" style="width:75px;text-align:right;font-family:monospace;" />
+      </td>
+      <td style="text-align:center;">
+        <select class="cell-input" onchange="updateTravelField(${idx}, 'currency', this.value)" style="width:48px;font-size:10.5px;">
+          <option value="MXN" ${(r.currency || 'MXN') === 'MXN' ? 'selected' : ''}>MXN</option>
+          <option value="USD" ${(r.currency || 'MXN') === 'USD' ? 'selected' : ''}>USD</option>
+        </select>
+      </td>
+      <td style="text-align:center;">
+        <input type="number" min="0" step="1" class="cell-input" value="${r.personas || 1}" onchange="updateTravelField(${idx}, 'personas', this.value)" style="width:42px;text-align:center;" />
+      </td>
+      <td style="text-align:center;">
+        <input type="number" min="0" step="1" class="cell-input" value="${r.dias || 1}" onchange="updateTravelField(${idx}, 'dias', this.value)" style="width:42px;text-align:center;" />
+      </td>
+      <td>
+        <select class="cell-input" onchange="updateTravelField(${idx}, 'multiplier', this.value)" style="width:105px;font-size:10.5px;">
+          <option value="cu*p*d" ${r.multiplier === 'cu*p*d' ? 'selected' : ''}>cu × pers × días</option>
+          <option value="cu*p" ${r.multiplier === 'cu*p' ? 'selected' : ''}>cu × pers</option>
+          <option value="cu*d" ${r.multiplier === 'cu*d' ? 'selected' : ''}>cu × días</option>
+          <option value="cu" ${r.multiplier === 'cu' ? 'selected' : ''}>cu fijo</option>
+        </select>
+      </td>
+      <td style="text-align:right;font-family:monospace;font-size:11.5px;">${formatCurrency(r.row_total_mxn || 0, 'MXN')}</td>
+      <td style="text-align:right;font-family:monospace;font-size:11.5px;color:var(--mt-corp-blue);">${formatCurrency(r.row_prop_cost || 0, appState.metadata.currency || 'USD')}</td>
+      <td style="text-align:right;font-family:monospace;font-size:11.5px;color:var(--mt-blue);font-weight:700;">${formatCurrency(r.row_prop_sale || 0, appState.metadata.currency || 'USD')}</td>
+      <td style="text-align:center;">
+        <button onclick="deleteTravelRow(${idx})" title="Eliminar renglón" style="background:none;border:none;cursor:pointer;color:#94A3B8;padding:0;">🗑️</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const curr = appState.metadata.currency || "USD";
+  document.getElementById("lbl-total-viaticos").textContent = formatCurrency(calc.totalViaticosMxn || 0, "MXN");
+  document.getElementById("lbl-viaticos-prop-cost").textContent = formatCurrency(calc.totalViaticosPropCost || 0, curr);
+  document.getElementById("lbl-viaticos-prop-sale").textContent = formatCurrency(calc.totalViaticosPropSale || 0, curr);
+}
+
+function updateTravelField(idx, field, val) {
+  const rows = appState.travel_table.rows;
+  if (rows[idx]) {
+    if (field === "unit_cost" || field === "personas" || field === "dias") {
+      rows[idx][field] = parseFloat(val) || 0;
+    } else {
+      rows[idx][field] = val;
+    }
+    recalculate();
+  }
+}
+
+function addTravelRow() {
+  if (!appState.travel_table) appState.travel_table = { rows: [] };
+  appState.travel_table.rows.push({
+    concept: "Hospedaje en sitio",
+    notes: "Hotel sede cuadrilla",
+    cost_type: "Travel Expenses",
+    unit_cost: 1200,
+    currency: "MXN",
+    personas: appState.travel_table.personas || 2,
+    dias: appState.travel_table.dias || 5,
+    multiplier: "cu*p*d",
+  });
+  recalculate();
+}
+
+function deleteTravelRow(idx) {
+  appState.travel_table.rows.splice(idx, 1);
+  recalculate();
+}
+
+function addQuickExtraRow(type) {
+  if (!appState.travel_table) appState.travel_table = { rows: [] };
+  const rateMt = appState.gp_config.mt_service_rate_usd || 52;
+  const rateCloud = appState.gp_config.mt_cloud_rate_usd || 78;
+
+  if (type === "MT Service") {
+    appState.travel_table.rows.push({
+      concept: "Horas Ing. MTnet",
+      notes: "Ingeniería en sitio",
+      cost_type: "MT Service",
+      unit_cost: rateMt,
+      currency: "USD",
+      personas: 1,
+      dias: 8,
+      multiplier: "cu*d",
+    });
+  } else if (type === "MT Cloud") {
+    appState.travel_table.rows.push({
+      concept: "Horas Ing. Cloud / Lead",
+      notes: "Consultoría de red y switch",
+      cost_type: "MT Service",
+      unit_cost: rateCloud,
+      currency: "USD",
+      personas: 1,
+      dias: 8,
+      multiplier: "cu*d",
+    });
+  } else {
+    appState.travel_table.rows.push({
+      concept: "Flete Asegurado",
+      notes: "Transportación terrestre de materiales",
+      cost_type: "Additional Expenses",
+      unit_cost: 4500,
+      currency: "MXN",
+      personas: 1,
+      dias: 1,
+      multiplier: "cu",
+    });
+  }
+  recalculate();
+}
+
+function toggleReflectTravelInTop() {
+  const chk = document.getElementById("chk-reflect-travel-top")?.checked;
+  if (!appState.travel_table) appState.travel_table = { rows: [] };
+  appState.travel_table.include_in_summary = chk;
+  recalculate();
+}
+
+function applyGlobalPersonasDias() {
+  const p = parseInt(document.getElementById("trv-global-personas")?.value || 0);
+  const d = parseInt(document.getElementById("trv-global-dias")?.value || 0);
+  appState.travel_table.personas = p;
+  appState.travel_table.dias = d;
+  if (p > 0 || d > 0) {
+    appState.travel_table.rows.forEach((r) => {
+      if (p > 0) r.personas = p;
+      if (d > 0) r.dias = d;
+    });
+  }
+  recalculate();
+}
+
+function updateExtraTargetDropdown() {
+  const sel = document.getElementById("sel-target-item-for-extras");
+  if (!sel) return;
+  sel.innerHTML = "";
+  appState.items.forEach((it, idx) => {
+    const opt = document.createElement("option");
+    opt.value = idx;
+    opt.textContent = `${it.code} - ${it.vendor} ${it.part_number || it.description.slice(0, 20)}`;
+    sel.appendChild(opt);
+  });
+}
+
+function sumExtrasIntoSelectedItem() {
+  const sel = document.getElementById("sel-target-item-for-extras");
+  const idx = parseInt(sel?.value || 0);
+  const target = appState.items[idx];
+  if (!target) return;
+
+  const calc = computeClientProposal(appState);
+  const extraCostProp = calc.totalViaticosPropCost || 0;
+  if (extraCostProp <= 0) {
+    showToast("No hay viáticos o extras para sumar.");
+    return;
+  }
+
+  const curr = appState.metadata.currency || "USD";
+  if (curr === "USD") {
+    target.base_cost_usd = Math.round((target.base_cost_usd + extraCostProp) * 100) / 100;
+  } else {
+    target.base_cost_mxn = Math.round((target.base_cost_mxn + calc.totalViaticosMxn) * 100) / 100;
+  }
+  appState.travel_table.rows = [];
+  recalculate();
+  showToast(`Viáticos sumados a la partida ${target.code}.`);
+}
+
+function pushTravelRowsToMainItems() {
+  const calc = computeClientProposal(appState);
+  const extraCostProp = calc.totalViaticosPropCost || 0;
+  if (extraCostProp <= 0) {
+    showToast("No hay viáticos para crear partida.");
+    return;
+  }
+
+  const curr = appState.metadata.currency || "USD";
+  const nextNum = appState.items.length + 1;
+  appState.items.push({
+    section: 1,
+    code: `1.${nextNum}`,
+    vendor: "MTnet Services",
+    description: "Servicios adicionales de viáticos, fletes y horas de ingeniería técnica",
+    part_number: "SERV-VIAT-01",
+    qty: 1,
+    unit: "serv",
+    cost_type: "Travel Expenses",
+    base_cost_usd: curr === "USD" ? extraCostProp : 0.0,
+    base_cost_mxn: curr === "MXN" ? calc.totalViaticosMxn : 0.0,
+    sub_costs_mxn: [],
+    gp_var: 0.0,
+    cost_var: 0.0,
+  });
+  appState.travel_table.rows = [];
+  recalculate();
+  showToast("Viáticos agregados como renglón oficial a la tabla de partidas.");
+}
+
+// ---------------------------------------------------------------------------
+// Parámetros Tipo de Cambio DOF
+// ---------------------------------------------------------------------------
+function renderDofUI(calc) {
+  document.getElementById("lbl-tc-dlls-mxn").textContent = `$${calc.tcDllsMxn.toFixed(4)}`;
+  document.getElementById("lbl-tc-mxn-dlls").textContent = `$${calc.tcMxnDlls.toFixed(4)}`;
+  document.getElementById("lbl-pct-dlls-mxn").textContent = `(+${calc.pctDllsMxn.toFixed(2)}%)`;
+  document.getElementById("lbl-pct-mxn-dlls").textContent = `(+${calc.pctMxnDlls.toFixed(2)}%)`;
+  document.getElementById("lbl-dof-source").textContent = `Actualizado: ${appState.currency_control.dof_rate.toFixed(4)} FIX · Activa N12`;
+}
+
+function onCurrencyOrDofChange() {
+  recalculate();
+}
+
+function onProtectionDaysChange() {
+  const days = parseInt(document.getElementById("ctrl-prot-days")?.value || 90);
+  const months = Math.max(1, Math.round(days / 30));
+  document.getElementById("ctrl-proj-months").value = months;
+  recalculate();
+}
+
+function onProjectedMonthsChange() {
+  const months = parseFloat(document.getElementById("ctrl-proj-months")?.value || 3);
+  document.getElementById("ctrl-prot-days").value = Math.round(months * 30);
+  recalculate();
+}
+
+async function fetchLiveDof() {
+  showToast("Consultando tipo de cambio DOF oficial...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/initial-data`);
+    if (resp.ok) {
+      const data = await resp.json();
+      const rate = data.currency_control?.dof_rate || 18.54;
+      document.getElementById("ctrl-dof-rate").value = rate;
+      recalculate();
+      showToast(`Tipo de cambio DOF actualizado: $${rate.toFixed(4)} MXN.`);
+    }
+  } catch (err) {
+    showToast("Error al consultar DOF en línea.");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Subida y Cruce de Múltiples Cotizaciones de Distribuidores (Syscom, Anixter, Luger...)
+// ---------------------------------------------------------------------------
+function toggleImporterPanel() {
+  const p = document.getElementById("importer-panel");
+  if (!p) return;
+  p.style.display = p.style.display === "none" ? "block" : "none";
+}
+
+async function importSupplierFile(replace = false) {
+  const input = document.getElementById("supplier-file-input");
+  const files = input?.files;
+  if (!files || files.length === 0) {
+    showToast("Selecciona al menos un archivo de cotización.");
+    return;
+  }
+
+  showToast(`Analizando ${files.length} cotización(es) de proveedor...`);
 
   const quotesParsed = [];
 
@@ -618,7 +1246,6 @@ async function handleMultipleSupplierQuotesUpload(event) {
 
       if (resp.ok) {
         const data = await resp.json();
-        // Determinar distribuidor a partir del nombre de archivo o texto
         let supplierName = "Distribuidor";
         const fnLower = file.name.toLowerCase();
         if (fnLower.includes("syscom")) supplierName = "Syscom";
@@ -635,36 +1262,35 @@ async function handleMultipleSupplierQuotesUpload(event) {
         });
       }
     } catch (err) {
-      console.warn("Error leyendo archivo de cotización:", file.name, err);
+      console.warn("Error leyendo archivo:", file.name, err);
     }
   }
 
   if (quotesParsed.length === 0) {
-    showToast("No se pudieron extraer partidas de los archivos cargados.");
+    showToast("No se encontraron partidas válidas en los archivos.");
     return;
   }
 
-  // Guardar en estado global
-  scsState.supplierQuotes.push(...quotesParsed);
+  // Guardar en el estado
+  appState.supplier_quotes.push(...quotesParsed);
 
-  // Enviar al backend para cruzar y sustituir en el BOM
+  // Enviar a cruzar con el BOM actual
   try {
     const matchResp = await fetch(`${API_BASE}/api/scs/match-quotes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        bom_items: scsState.currentBOM,
-        supplier_quotes: scsState.supplierQuotes,
+        bom_items: appState.items,
+        supplier_quotes: appState.supplier_quotes,
       }),
     });
 
     if (matchResp.ok) {
       const matchData = await matchResp.json();
-      scsState.currentBOM = matchData.bom_items || scsState.currentBOM;
-      renderBOMTable(scsState.currentBOM);
-      recalculateSCSFinancials();
+      appState.items = matchData.bom_items || appState.items;
+      recalculate();
       renderQuotesBadges(matchData.quotes_summary || []);
-      showToast(`¡Costos cruzados exitosamente! Se actualizaron precios del BOM.`);
+      showToast("¡Precios de cotizaciones aplicados exitosamente al BOM!");
     }
   } catch (err) {
     showToast("Error al cruzar cotizaciones con el BOM.");
@@ -672,234 +1298,36 @@ async function handleMultipleSupplierQuotesUpload(event) {
 }
 
 function renderQuotesBadges(summaryList) {
-  const container = document.getElementById("supplier-quotes-chips");
+  const container = document.getElementById("quotes-badge-list");
   if (!container) return;
   container.innerHTML = "";
-
-  // Badge base
-  const baseSpan = document.createElement("span");
-  baseSpan.className = "quote-badge-chip";
-  baseSpan.innerHTML = `<span>🏷️ Catálogo Base MTnet</span>`;
-  container.appendChild(baseSpan);
-
-  summaryList.forEach((s, idx) => {
+  summaryList.forEach((s) => {
     const chip = document.createElement("span");
-    chip.className = "quote-badge-chip";
-    chip.innerHTML = `
-      <span>🏷️ ${s.supplier}: ${s.matched_in_bom} partidas aplicadas (${s.filename})</span>
-      <button class="btn-del" onclick="removeSupplierQuote(${idx})" title="Quitar cotización">×</button>
-    `;
+    chip.className = "agent-pill";
+    chip.style.background = "#DCFCE7";
+    chip.style.color = "#15803D";
+    chip.style.borderColor = "#86EFAC";
+    chip.textContent = `✓ ${s.supplier}: ${s.matched_in_bom} partidas actualizadas (${s.filename})`;
     container.appendChild(chip);
   });
 }
 
-function removeSupplierQuote(idx) {
-  scsState.supplierQuotes.splice(idx, 1);
-  calculateRoutingAndBOM();
-  showToast("Cotización removida. Se restablecieron costos de catálogo.");
-}
-
 // ---------------------------------------------------------------------------
-// Recalculo Financiero en Tiempo Real (Clon del Motor de Datacenter MTnet)
-// Fórmulas oficiales de márgenes GP y coberturas cambiarias
-// ---------------------------------------------------------------------------
-function recalculateSCSFinancials() {
-  const items = scsState.currentBOM || [];
-
-  // Categorías y márgenes base oficiales MTnet:
-  // Material: 20% GP (Sale = Cost / 0.80)
-  // Inst. Conduit: 25% GP (Sale = Cost / 0.75)
-  // Inst. SCS: 50% GP (Sale = Cost / 0.50)
-  // Inst. Specialized: 25% GP (Sale = Cost / 0.75)
-  // Viáticos: 30% GP (Sale = Cost / 0.70)
-
-  let costMaterial = 0.0;
-  let saleMaterial = 0.0;
-
-  let costConduit = 0.0;
-  let saleConduit = 0.0;
-
-  let costSCS = 0.0;
-  let saleSCS = 0.0;
-
-  let costViaticos = 0.0;
-  let saleViaticos = 0.0;
-
-  for (let it of items) {
-    const c = (it.qty || 0) * (it.base_cost_usd || 0);
-    const ctype = it.cost_type || "Material";
-
-    if (ctype === "Material") {
-      costMaterial += c;
-      saleMaterial += (c / 0.80);
-    } else if (ctype === "Inst. Conduit") {
-      costConduit += c;
-      saleConduit += (c / 0.75);
-    } else if (ctype === "Inst. SCS") {
-      costSCS += c;
-      saleSCS += (c / 0.50);
-    } else if (ctype === "Inst. Specialized") {
-      costConduit += c;
-      saleConduit += (c / 0.75);
-    } else {
-      costMaterial += c;
-      saleMaterial += (c / 0.80);
-    }
-  }
-
-  // Viáticos e ingeniería adicional
-  const hrsMtnet = parseFloat(document.getElementById("scs-hrs-mtnet")?.value || 0);
-  const hrsCloud = parseFloat(document.getElementById("scs-hrs-cloud")?.value || 0);
-  const fletes = parseFloat(document.getElementById("scs-fletes")?.value || 0);
-  const viaticosSitio = parseFloat(document.getElementById("scs-viaticos")?.value || 0);
-
-  const costIngAdic = (hrsMtnet * 52.0) + (hrsCloud * 78.0);
-  const saleIngAdic = (hrsMtnet * 52.0 / 0.75) + (hrsCloud * 78.0 / 0.70); // Margen servicios
-
-  const costLogistica = fletes + viaticosSitio;
-  const saleLogistica = costLogistica > 0 ? (costLogistica / 0.70) : 0; // Margen 30% viáticos
-
-  costViaticos += (costIngAdic + costLogistica);
-  saleViaticos += (saleIngAdic + saleLogistica);
-
-  // Totales generales
-  const totalCost = costMaterial + costConduit + costSCS + costViaticos;
-  const subtotalSale = saleMaterial + saleConduit + saleSCS + saleViaticos;
-  const profit = subtotalSale - totalCost;
-  const globalGP = subtotalSale > 0 ? (profit / subtotalSale) * 100 : 0.0;
-  const iva = subtotalSale * 0.16;
-  const totalWithIva = subtotalSale + iva;
-
-  // Actualizar UI
-  const gpEl = document.getElementById("scs-live-gp");
-  if (gpEl) gpEl.textContent = `${globalGP.toFixed(1)}%`;
-
-  const statusEl = document.getElementById("scs-gp-status");
-  if (statusEl) {
-    if (globalGP >= 25.0) {
-      statusEl.innerHTML = `<span style="color:#DCFCE7;">✓ Margen Óptimo MTnet (&gt;25%)</span>`;
-    } else {
-      statusEl.innerHTML = `<span style="color:#FEF3C7;">⚠️ Margen por debajo de la meta</span>`;
-    }
-  }
-
-  const fmt = (n) => `$${n.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
-
-  if (document.getElementById("sum-cat-material")) {
-    document.getElementById("sum-cat-material").textContent = `${fmt(costMaterial)} (Vta: ${fmt(saleMaterial)})`;
-  }
-  if (document.getElementById("sum-cat-conduit")) {
-    document.getElementById("sum-cat-conduit").textContent = `${fmt(costConduit)} (Vta: ${fmt(saleConduit)})`;
-  }
-  if (document.getElementById("sum-cat-scs")) {
-    document.getElementById("sum-cat-scs").textContent = `${fmt(costSCS)} (Vta: ${fmt(saleSCS)})`;
-  }
-  if (document.getElementById("sum-cat-viaticos")) {
-    document.getElementById("sum-cat-viaticos").textContent = `${fmt(costViaticos)} (Vta: ${fmt(saleViaticos)})`;
-  }
-
-  if (document.getElementById("scs-total-cost")) document.getElementById("scs-total-cost").textContent = fmt(totalCost);
-  if (document.getElementById("scs-subtotal-sale")) document.getElementById("scs-subtotal-sale").textContent = fmt(subtotalSale);
-  if (document.getElementById("scs-profit")) document.getElementById("scs-profit").textContent = fmt(profit);
-  if (document.getElementById("scs-iva")) document.getElementById("scs-iva").textContent = fmt(iva);
-  if (document.getElementById("scs-total-with-iva")) document.getElementById("scs-total-with-iva").textContent = fmt(totalWithIva);
-}
-
-function toggleViaticosCard() {
-  const body = document.getElementById("viaticos-body");
-  const icon = document.getElementById("viaticos-toggle-icon");
-  if (!body) return;
-  if (body.style.display === "none") {
-    body.style.display = "grid";
-    if (icon) icon.textContent = "▼";
-  } else {
-    body.style.display = "none";
-    if (icon) icon.textContent = "▶";
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Exportación de Entregables Oficiales (Skills de Excel, Word y PPTX)
+// Exportación 1-Click con Reutilización 100% de Skills (Excel, Word, PPTX)
 // ---------------------------------------------------------------------------
 async function exportSCSProposal(fmt) {
-  if (!scsState.designResult || scsState.currentBOM.length === 0) {
+  syncStateFromUI();
+  if (appState.items.length === 0) {
     await calculateRoutingAndBOM();
   }
 
   showToast(`Generando ${fmt.toUpperCase()} con plantilla oficial y macros MTnet...`);
 
-  // Partidas adicionales de viáticos
-  const hrsMtnet = parseFloat(document.getElementById("scs-hrs-mtnet")?.value || 0);
-  const hrsCloud = parseFloat(document.getElementById("scs-hrs-cloud")?.value || 0);
-  const fletes = parseFloat(document.getElementById("scs-fletes")?.value || 0);
-  const viaticosSitio = parseFloat(document.getElementById("scs-viaticos")?.value || 0);
-
-  const additionalItems = [];
-  if (hrsMtnet > 0) {
-    additionalItems.push({
-      code: "MO-MT-01",
-      vendor: "MTnet Services",
-      description: `Horas de ingeniería e instalación certificada MTnet (${hrsMtnet} hrs)`,
-      part_number: "SERV-ING-MT",
-      qty: hrsMtnet,
-      unit: "hora",
-      cost_type: "Inst. Specialized",
-      base_cost_usd: 52.0,
-    });
-  }
-  if (hrsCloud > 0) {
-    additionalItems.push({
-      code: "MO-CL-01",
-      vendor: "MTnet Services",
-      description: `Horas de consultoría y project lead (${hrsCloud} hrs)`,
-      part_number: "SERV-ING-LEAD",
-      qty: hrsCloud,
-      unit: "hora",
-      cost_type: "Inst. Specialized",
-      base_cost_usd: 78.0,
-    });
-  }
-  if (fletes > 0) {
-    additionalItems.push({
-      code: "LOG-01",
-      vendor: "MTnet Logistics",
-      description: "Fletes terrestres, maniobras y traslado asegurado de materiales en sitio",
-      part_number: "FLET-SCS",
-      qty: 1,
-      unit: "serv",
-      cost_type: "Viáticos",
-      base_cost_usd: fletes,
-    });
-  }
-  if (viaticosSitio > 0) {
-    additionalItems.push({
-      code: "VIAT-01",
-      vendor: "MTnet Logistics",
-      description: "Gastos de viaje y viáticos de cuadrilla técnica (hospedaje, alimentos y traslados)",
-      part_number: "VIAT-SCS",
-      qty: 1,
-      unit: "serv",
-      cost_type: "Viáticos",
-      base_cost_usd: viaticosSitio,
-    });
-  }
-
-  scsState.metadata.additional_items = additionalItems;
-
   try {
-    const payload = {
-      scs_design: {
-        ...scsState.designResult,
-        bom_items: scsState.currentBOM,
-      },
-      metadata: scsState.metadata,
-      supplier_quotes: scsState.supplierQuotes,
-    };
-
-    const resp = await fetch(`${API_BASE}/api/scs/generate/${fmt}`, {
+    const resp = await fetch(`${API_BASE}/api/generate/${fmt}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(appState),
     });
 
     if (resp.ok) {
@@ -907,19 +1335,76 @@ async function exportSCSProposal(fmt) {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const compSafe = (scsState.metadata.company || "Cliente").replace(/\s+/g, "_");
-      a.download = `MTnet_Cableado_${compSafe}.${fmt === "bundle" ? "zip" : fmt === "excel" ? "xlsm" : fmt === "word" ? "docx" : "pptx"}`;
+      const compSafe = (appState.metadata.company || "Cliente").replace(/\s+/g, "_");
+      const ext = fmt === "bundle" ? "zip" : fmt === "excel" ? "xlsm" : fmt === "word" ? "docx" : "pptx";
+      a.download = `MTnet_Propuesta_${compSafe}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
       showToast("¡Descarga completada con éxito!");
     } else {
-      showToast("Error del servidor al generar entregable.");
+      showToast("Error al generar documento en el servidor.");
     }
   } catch (err) {
     showToast("Error de conexión al exportar.");
   }
+}
+
+// Utilidades
+function formatCurrency(val, curr = "USD") {
+  const num = parseFloat(val) || 0;
+  return num.toLocaleString("en-US", {
+    style: "currency",
+    currency: curr === "MXN" ? "MXN" : "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function autoCalculateQuoteId(force = false) {
+  const comp = appState.metadata.company || "SCJ";
+  const initials = comp.slice(0, 3).toUpperCase();
+  const d = new Date();
+  const yr = d.getFullYear().toString().slice(-2);
+  const mo = ("0" + (d.getMonth() + 1)).slice(-2);
+  const day = ("0" + d.getDate()).slice(-2);
+  const newId = `${initials}${yr}${mo}${day}-A01`;
+  document.getElementById("meta-quote-id").value = newId;
+  syncStateFromUI();
+}
+
+function bumpQuoteRevision(type) {
+  const el = document.getElementById("meta-quote-id");
+  if (!el) return;
+  const cur = el.value.trim();
+  const parts = cur.split("-");
+  if (parts.length === 2) {
+    let revLetter = parts[1][0] || "A";
+    let revNum = parseInt(parts[1].slice(1)) || 1;
+    if (type === "minor") {
+      revNum++;
+      el.value = `${parts[0]}-${revLetter}${revNum < 10 ? "0" + revNum : revNum}`;
+    } else {
+      revLetter = String.fromCharCode(revLetter.charCodeAt(0) + 1);
+      el.value = `${parts[0]}-${revLetter}01`;
+    }
+    syncStateFromUI();
+  }
+}
+
+function handleCompanyChange() {
+  syncStateFromUI();
+}
+
+function handleManualQuoteIdChange() {
+  syncStateFromUI();
+}
+
+function handleDeliveryWeeksChange(val) {
+  if (document.getElementById("trv-delivery-weeks")) document.getElementById("trv-delivery-weeks").value = val;
+  if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = val;
+  syncStateFromUI();
 }
 
 function handlePlanUpload(event) {

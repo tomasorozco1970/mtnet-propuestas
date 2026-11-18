@@ -523,6 +523,118 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
         "cost_type": "Inst. Specialized",
         "standard": "ANSI/TIA-569",
     },
+
+    # ==================== AGENTE 3: FIBRA ÓPTICA Y DATA CENTER DE ALTA DENSIDAD (COMMSCOPE PROPEL MPO & PANDUIT) ====================
+    {
+        "category": "Fibra Troncal MPO",
+        "brand": "CommScope",
+        "part_number": "F3XMPMXAD",
+        "description": "Cable Troncal pre-conectorizado MPO-12 hembra a MPO-12 hembra CommScope SYSTIMAX InstaPATCH 360, 12 fibras OM4 LazrSPEED 550, forro Plenum, 30 m.",
+        "unit": "tramo 30m",
+        "cost_usd": 385.00,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D / TIA-942",
+    },
+    {
+        "category": "Cassettes MPO",
+        "brand": "CommScope",
+        "part_number": "760251120",
+        "description": "Módulo Cassette CommScope Propel ULL (Ultra-Low Loss), 12 fibras MPO-12 a 6 LC Dúplex multimodo OM4, polaridad método B.",
+        "unit": "pza",
+        "cost_usd": 145.00,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D / TIA-942",
+    },
+    {
+        "category": "Cassettes MPO",
+        "brand": "CommScope",
+        "part_number": "760251124",
+        "description": "Módulo Cassette CommScope Propel ULL (Ultra-Low Loss), 24 fibras MPO-24 a 12 LC Dúplex multimodo OM4, polaridad método B.",
+        "unit": "pza",
+        "cost_usd": 265.00,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D / TIA-942",
+    },
+    {
+        "category": "Distribuidores de Fibra",
+        "brand": "CommScope",
+        "part_number": "760251111",
+        "description": "Distribuidor / Panel óptico deslizable CommScope Propel de 1U de rack para alta densidad en Data Center, capacidad 4 módulos Propel (48 fibras LC).",
+        "unit": "pza",
+        "cost_usd": 210.00,
+        "cost_type": "Material",
+        "standard": "EIA-310 / TIA-942",
+    },
+    {
+        "category": "Distribuidores de Fibra",
+        "brand": "CommScope",
+        "part_number": "760251112",
+        "description": "Distribuidor / Panel óptico deslizable CommScope Propel de 2U de rack para Data Center, capacidad 8 módulos Propel (96 fibras LC).",
+        "unit": "pza",
+        "cost_usd": 320.00,
+        "cost_type": "Material",
+        "standard": "EIA-310 / TIA-942",
+    },
+    {
+        "category": "Patch Cords Fibra",
+        "brand": "CommScope",
+        "part_number": "FEZ2P2P42",
+        "description": "Jumper de fibra óptica LC a LC dúplex CommScope LazrSPEED OM4, forro LSZH/Plenum, longitud 2.0 metros.",
+        "unit": "pza",
+        "cost_usd": 18.50,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D",
+    },
+    {
+        "category": "Fibra Troncal MPO",
+        "brand": "Panduit",
+        "part_number": "FMW-12-OM4",
+        "description": "Cable Troncal pre-conectorizado PanMPO Panduit, 12 fibras OM4 Plenum, longitud 30 m.",
+        "unit": "tramo 30m",
+        "cost_usd": 370.00,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D / TIA-942",
+    },
+    {
+        "category": "Cassettes MPO",
+        "brand": "Panduit",
+        "part_number": "FQCXO-12-10AS",
+        "description": "Módulo Cassette QuickNet Panduit, 12 fibras MPO a 6 LC Dúplex OM4, pérdida estándar.",
+        "unit": "pza",
+        "cost_usd": 140.00,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D / TIA-942",
+    },
+    {
+        "category": "Distribuidores de Fibra",
+        "brand": "Panduit",
+        "part_number": "FCE1U",
+        "description": "Distribuidor / Enclosure de fibra óptica Panduit QuickNet de 1U de rack para 4 cassettes MPO.",
+        "unit": "pza",
+        "cost_usd": 195.00,
+        "cost_type": "Material",
+        "standard": "EIA-310 / TIA-942",
+    },
+    {
+        "category": "Patch Cords Fibra",
+        "brand": "Panduit",
+        "part_number": "FX2ERLNSNSNM002",
+        "description": "Jumper de fibra óptica LC a LC dúplex Panduit OM4, longitud 2.0 metros.",
+        "unit": "pza",
+        "cost_usd": 17.50,
+        "cost_type": "Material",
+        "standard": "TIA-568.3-D",
+    },
+    {
+        "category": "Mano de Obra Certificada",
+        "brand": "MTnet Services",
+        "part_number": "MO-FO-MPO",
+        "description": "Tendido de troncal MPO, montaje de paneles de fibra, inserción de módulos, microscopía digital y certificación reflectométrica OTDR Fluke Networks.",
+        "unit": "enlace",
+        "cost_usd": 65.00,
+        "cost_type": "Inst. Specialized",
+        "standard": "ANSI/TIA-568.3-D",
+    },
 ]
 
 
@@ -853,6 +965,44 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     # E. Mano de Obra Especializada MTnet
     _add_bom_item("Mano de Obra SCS", "MTnet Services", "MO-SCS-CAT6", f"Tendido, peinado, conectorización, etiquetado normativo y certificación Fluke Networks de {total_ports} enlaces.", total_ports, "nodo", 28.00, "Inst. SCS")
     _add_bom_item("Mano de Obra Canalización", "MTnet Services", "MO-CAN-ESC", f"Instalación de {round(unique_tray_meters, 1)} metros de charola con soportes a losa, curvas y uniones.", round(unique_tray_meters, 1), "metro", 12.00, "Inst. Specialized")
+
+    # F. Agente 3: Fibra Óptica & Conectividad Data Center de Alta Densidad (TIA-942 & CommScope Propel MPO)
+    include_fiber = bool(params.get("include_fiber", True))
+    fiber_links_count = int(params.get("fiber_links_count", 2))
+    if include_fiber and fiber_links_count > 0:
+        fiber_brand = preferred_brand if preferred_brand in ("CommScope", "Panduit") else "CommScope"
+        if fiber_brand == "CommScope":
+            mpo_trunk_sku = "F3XMPMXAD"
+            mpo_trunk_desc = "Cable Troncal MPO-12 CommScope SYSTIMAX InstaPATCH 360, 12 fibras OM4 LazrSPEED 550, plenum 30 m (Data Center Backbone)."
+            mpo_trunk_cost = 385.00
+            mpo_cass_sku = "760251120"
+            mpo_cass_desc = "Módulo Cassette CommScope Propel ULL (Ultra-Low Loss), 12 fibras MPO-12 a 6 LC Dúplex OM4 polaridad B."
+            mpo_cass_cost = 145.00
+            mpo_panel_sku = "760251111"
+            mpo_panel_desc = "Distribuidor / Panel óptico deslizable CommScope Propel 1U para 4 cassettes MPO (48 fibras LC)."
+            mpo_panel_cost = 210.00
+            jumper_sku = "FEZ2P2P42"
+            jumper_desc = "Jumper de fibra óptica LC-LC dúplex CommScope LazrSPEED OM4, 2.0 m."
+            jumper_cost = 18.50
+        else: # Panduit
+            mpo_trunk_sku = "FMW-12-OM4"
+            mpo_trunk_desc = "Cable Troncal pre-conectorizado PanMPO Panduit, 12 fibras OM4 Plenum, 30 m (Data Center Backbone)."
+            mpo_trunk_cost = 370.00
+            mpo_cass_sku = "FQCXO-12-10AS"
+            mpo_cass_desc = "Módulo Cassette Panduit QuickNet MPO-12 a 6 LC Dúplex OM4, baja pérdida."
+            mpo_cass_cost = 140.00
+            mpo_panel_sku = "FCE1U"
+            mpo_panel_desc = "Distribuidor / Enclosure de fibra óptica Panduit QuickNet 1U para 4 cassettes MPO."
+            mpo_panel_cost = 195.00
+            jumper_sku = "FX2ERLNSNSNM002"
+            jumper_desc = "Jumper dúplex de fibra óptica LC-LC Panduit OM4, 2.0 m."
+            jumper_cost = 17.50
+
+        _add_bom_item("Backbone Fibra MPO", fiber_brand, mpo_trunk_sku, mpo_trunk_desc, fiber_links_count, "tramo 30m", mpo_trunk_cost, "Material", notes="Enlace troncal MPO de alta velocidad para interconexión de Racks / Data Center.")
+        _add_bom_item("Cassettes MPO", fiber_brand, mpo_cass_sku, mpo_cass_desc, fiber_links_count * 2, "pza", mpo_cass_cost, "Material", notes="Transición de alta densidad MPO-12 a 6 LC Dúplex.")
+        _add_bom_item("Distribuidores Fibra 1U", fiber_brand, mpo_panel_sku, mpo_panel_desc, max(1, fiber_links_count), "pza", mpo_panel_cost, "Material", notes="Distribuidor óptico deslizable de 1U de rack.")
+        _add_bom_item("Patch Cords Fibra LC", fiber_brand, jumper_sku, jumper_desc, fiber_links_count * 4, "pza", jumper_cost, "Material", notes="Jumpers LC-LC para conexión de transceivers SFP+.")
+        _add_bom_item("Mano de Obra Fibra MPO", "MTnet Services", "MO-FO-MPO", f"Tendido de troncales MPO, peinado, microscopía digital y certificación reflectométrica OTDR Fluke Networks de {fiber_links_count} enlaces.", fiber_links_count, "enlace", 65.00, "Inst. Specialized", notes="Certificación Tier 1 y Tier 2 con Fluke Networks.")
 
     pending_items = [it for it in bom_items if it.get("status") != "DEFINIDO"]
 

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MTnet Cabling Studio — Diseño y Cotización de Cableado Estructurado (SCS / TIA-568 & TIA-569)</title>
+  <title>MTnet Cabling Studio — Diseño y Cotización de Cableado Estructurado (SCS / TIA-568, TIA-569 & TIA-942)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v9" onerror="this.href='styles.css?v=20261118_v9'">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v10" onerror="this.href='styles.css?v=20261118_v10'">
   <style>
     .scs-step-nav {
       display: flex;
@@ -88,13 +88,13 @@
       color: #334155;
       border: 1px solid #CBD5E1;
       border-radius: 6px;
-      padding: 6px 12px;
-      font-size: 12px;
+      padding: 5px 11px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       transition: all 0.15s ease;
     }
     .brand-switch-btn:hover {
@@ -106,99 +106,17 @@
       border-color: var(--mt-blue);
       box-shadow: 0 2px 6px rgba(0,87,254,0.25);
     }
-    .kpi-scs-card {
-      background: #FFFFFF;
-      border: 1px solid #CBD5E1;
-      border-radius: 8px;
-      padding: 12px 14px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
-    }
-    .kpi-scs-card .val {
-      font-family: var(--font-heading);
-      font-size: 20px;
-      font-weight: 700;
-      color: var(--mt-deep-blue);
-      line-height: 1.2;
-    }
-    .kpi-scs-card .lbl {
-      font-size: 11px;
-      color: #64748B;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-top: 4px;
-    }
-    .tag-pending {
-      background: #FEF3C7;
-      color: #B45309;
-      border: 1px solid #FCD34D;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 10px;
-      font-weight: 700;
-      display: inline-block;
-      white-space: nowrap;
-    }
-    .tag-defined {
-      background: #DCFCE7;
-      color: #15803D;
-      border: 1px solid #86EFAC;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 10px;
-      font-weight: 700;
-      display: inline-block;
-      white-space: nowrap;
-    }
-    .tag-quoted {
-      background: #EFF6FF;
-      color: #0369A1;
-      border: 1px solid #93C5FD;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 10px;
-      font-weight: 700;
-      display: inline-block;
-      white-space: nowrap;
-    }
-    .bom-input-cell {
-      width: 100%;
-      border: 1px solid transparent;
-      background: transparent;
-      padding: 4px 6px;
-      font-size: 11.5px;
-      font-family: inherit;
-      border-radius: 4px;
-      box-sizing: border-box;
-      transition: all 0.15s ease;
-    }
-    .bom-input-cell:hover, .bom-input-cell:focus {
-      border-color: var(--mt-blue);
-      background: #FFFFFF;
-      outline: none;
-    }
-    .quote-badge-chip {
-      background: #EFF6FF;
-      border: 1px solid #BFDBFE;
-      color: #1E40AF;
-      border-radius: 20px;
-      padding: 4px 10px;
-      font-size: 11px;
-      font-weight: 600;
+    .agent-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-    }
-    .quote-badge-chip .btn-del {
-      background: none;
-      border: none;
-      color: #94A3B8;
-      cursor: pointer;
-      font-weight: bold;
-      padding: 0;
-      line-height: 1;
-    }
-    .quote-badge-chip .btn-del:hover {
-      color: #EF4444;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #EFF6FF;
+      color: var(--mt-blue);
+      border: 1px solid #BFDBFE;
     }
   </style>
 </head>
@@ -214,16 +132,16 @@
       <div>
         <div style="font-family:var(--font-heading);font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
           <span>🔌</span> MTnet Cabling Studio
-          <span style="font-size:11px;background:#059669;color:#FFFFFF;padding:2px 8px;border-radius:12px;font-weight:600;">TIA-568 & TIA-569</span>
+          <span style="font-size:11px;background:#059669;color:#FFFFFF;padding:2px 8px;border-radius:12px;font-weight:600;">TIA-568 · TIA-569 · TIA-942</span>
         </div>
-        <div style="font-size:11px;color:#94A3B8;">Diseño de escalerilla, ruteo ortogonal, cruce de cotizaciones de proveedores y cotizador financiero</div>
+        <div style="font-size:11px;color:#94A3B8;">Multi-Agente de Cableado, Escalerilla, Fibra Óptica MPO y Matriz Financiera Idéntica MTnet</div>
       </div>
     </div>
 
     <!-- BOTÓN DE RETORNO AL MÓDULO 1 -->
     <div style="display:flex;align-items:center;gap:12px;">
       <a href="/datacenter" style="text-decoration:none;background:linear-gradient(135deg, #0057FE, #0284C7);color:#FFFFFF;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,87,254,0.3);">
-        <span>🏢</span> Ir a Infraestructura & Datacenter ➔
+        <span>🏢</span> Ir a Infraestructura TI & Datacenter ➔
       </a>
     </div>
   </header>
@@ -234,10 +152,10 @@
       <span class="num">1</span> Paso 1: Parámetros & Plano
     </button>
     <button class="scs-step-btn" onclick="goToStep(2)" id="step-btn-2">
-      <span class="num">2</span> Paso 2: Plano 2D & Ruteo TIA-569
+      <span class="num">2</span> Paso 2: Plano 2D & Ruteo Multi-Agente
     </button>
     <button class="scs-step-btn" onclick="goToStep(3)" id="step-btn-3">
-      <span class="num">3</span> Paso 3: BOM & Cotizador Financiero (Clon)
+      <span class="num">3</span> Paso 3: Cotizador Financiero & BOM (Exacto Datacenter)
     </button>
     <button class="scs-step-btn" onclick="goToStep(4)" id="step-btn-4">
       <span class="num">4</span> Paso 4: Entregables Oficiales MTnet
@@ -245,9 +163,9 @@
   </nav>
 
   <!-- CONTENIDO PRINCIPAL -->
-  <main style="padding:20px 24px;flex:1;max-width:1480px;margin:0 auto;width:calc(100% - 48px);box-sizing:border-box;">
+  <main style="padding:16px 20px;flex:1;max-width:1600px;margin:0 auto;width:calc(100% - 40px);box-sizing:border-box;">
 
-    <!-- ==================== PASO 1 ==================== -->
+    <!-- ==================== PASO 1: PARÁMETROS & PLANO ==================== -->
     <section id="step-content-1">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
         
@@ -263,7 +181,7 @@
             </div>
             <div>
               <label style="font-size:11.5px;font-weight:700;color:#475569;">Nombre del Proyecto:</label>
-              <input type="text" id="scs-project" class="form-control" value="Cableado Estructurado y Escalerilla de Pasillos" placeholder="Ej. Cableado de Red Piso 4..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <input type="text" id="scs-project" class="form-control" value="Cableado Estructurado, Escalerilla y Fibra MPO" placeholder="Ej. Cableado de Red Piso 4..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
               <div>
@@ -281,10 +199,10 @@
           </div>
         </div>
 
-        <!-- TARJETA B: PARÁMETROS NORMATIVOS TIA-568 / TIA-569 -->
+        <!-- TARJETA B: PARÁMETROS NORMATIVOS MULTI-AGENTE -->
         <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
           <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 16px;display:flex;align-items:center;gap:8px;">
-            <span>📐</span> Parámetros Técnicos de Instalación
+            <span>📐</span> Parámetros Técnicos Multi-Agente (TIA-568 / TIA-569 / TIA-942)
           </h3>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
             <div>
@@ -304,7 +222,7 @@
               <input type="number" id="scs-support-spacing" value="1.50" step="0.1" min="1.0" max="2.0" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;" title="Norma TIA-569: cada 1.2 a 1.5 metros">
             </div>
             <div>
-              <label style="font-size:11.5px;font-weight:700;color:#475569;">Categoría de Cable:</label>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Categoría de Cobre:</label>
               <select id="scs-cable-category" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
                 <option value="Cat 6 UTP" selected>Cat 6 UTP (23 AWG)</option>
                 <option value="Cat 6A F/UTP">Cat 6A F/UTP Blindado (10GbE)</option>
@@ -321,8 +239,15 @@
             <div>
               <label style="font-size:11.5px;font-weight:700;color:#475569;">Marca de Escalerilla / Charola:</label>
               <select id="scs-tray-brand" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
-                <option value="Charofil" selected>Charofil (Malla Electrozincada MG-50)</option>
+                <option value="Charofil" selected>Charofil (Malla MG-50 EZ)</option>
                 <option value="Cablofil">Cablofil - Legrand (Malla CF54)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Backbone Fibra Óptica Data Center:</label>
+              <select id="scs-fiber-toggle" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                <option value="true" selected>✓ Sí, incluir MPO Propel / PanMPO</option>
+                <option value="false">Solo Cobre (Sin Fibra MPO)</option>
               </select>
             </div>
           </div>
@@ -351,7 +276,7 @@
       </div>
     </section>
 
-    <!-- ==================== PASO 2 ==================== -->
+    <!-- ==================== PASO 2: PLANO 2D & RUTEO MULTI-AGENTE ==================== -->
     <section id="step-content-2" style="display:none;">
       
       <!-- TOOLBAR Y ACCIONES DEL LIENZO -->
@@ -367,263 +292,540 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <button class="btn btn-outline btn-xs" onclick="clearPlanItems()" style="padding:6px 12px;font-size:11.5px;">Reiniciar Plano</button>
           <button class="btn btn-primary btn-xs" onclick="calculateRoutingAndBOM()" style="padding:6px 16px;font-size:12px;font-weight:700;background:linear-gradient(135deg, #059669, #0D9488);">
-            ⚡ Rutar Escalerilla & Calcular BOM
+            ⚡ Ejecutar Agentes de Ingeniería & Llenar Cotizador
           </button>
         </div>
       </div>
 
       <!-- LIENZO INTERACTIVO (CANVAS 2D) -->
       <div class="canvas-container" style="height:600px;position:relative;">
-        <canvas id="plan-canvas" width="1430" height="600"></canvas>
+        <canvas id="plan-canvas" width="1540" height="600"></canvas>
         <div style="position:absolute;bottom:12px;left:14px;background:rgba(15,23,42,0.85);backdrop-filter:blur(6px);color:#94A3B8;padding:6px 12px;border-radius:6px;font-size:11px;border:1px solid rgba(255,255,255,0.1);">
-          Leyenda: <span style="color:#38BDF8;font-weight:700;">● IDF Principal</span> | <span style="color:#34D399;font-weight:700;">● Nodos de Red</span> | <span style="color:#F87171;font-weight:700;">■ Columnas (Evasión)</span> | <span style="color:#60A5FA;font-weight:700;">━ Escalerilla Troncal a 90°</span>
+          Leyenda: <span style="color:#38BDF8;font-weight:700;">● IDF Principal</span> | <span style="color:#34D399;font-weight:700;">● Nodos de Red</span> | <span style="color:#F87171;font-weight:700;">■ Columnas (Evasión 90°)</span> | <span style="color:#60A5FA;font-weight:700;">━ Escalerilla Troncal</span>
         </div>
       </div>
 
       <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;">
         <button class="btn btn-outline" onclick="goToStep(1)">⬅ Volver a Parámetros</button>
         <button class="btn btn-primary" onclick="goToStep(3)" style="padding:10px 22px;font-size:13px;font-weight:700;">
-          <span>Ir a BOM & Cotizador Financiero</span> ➔
+          <span>Ir a Cotizador Financiero & BOM</span> ➔
         </button>
       </div>
     </section>
 
-    <!-- ==================== PASO 3: BOM & COTIZADOR FINANCIERO CLON ==================== -->
+    <!-- ==================== PASO 3: COTIZADOR FINANCIERO Y BOM (IDÉNTICO A DATACENTER) ==================== -->
     <section id="step-content-3" style="display:none;">
       
-      <!-- KPIS DE DISEÑO TIA-568 / TIA-569 -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;margin-bottom:18px;">
-        <div class="kpi-scs-card">
-          <div class="val" id="kpi-nodes">0</div>
-          <div class="lbl">Nodos / Puntos de Red</div>
+      <!-- HEADER MULTI-AGENTE Y SELECTOR RÁPIDO DE MARCAS -->
+      <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:12px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">Agentes de Ingeniería:</span>
+          <span class="agent-pill">👷 Agente 1: Cobre TIA-568</span>
+          <span class="agent-pill">📐 Agente 2: Canalizaciones TIA-569</span>
+          <span class="agent-pill" style="background:#FEF3C7;color:#B45309;border-color:#FCD34D;">⚡ Agente 3: Fibra MPO Data Center</span>
         </div>
-        <div class="kpi-scs-card">
-          <div class="val" id="kpi-ports">0</div>
-          <div class="lbl">Puertos RJ45 Totales</div>
-        </div>
-        <div class="kpi-scs-card">
-          <div class="val" id="kpi-tray-m">0 m</div>
-          <div class="lbl">Canalización Troncal</div>
-        </div>
-        <div class="kpi-scs-card">
-          <div class="val" id="kpi-supports">0</div>
-          <div class="lbl">Soportes Trapecio (1.5m)</div>
-        </div>
-        <div class="kpi-scs-card">
-          <div class="val" id="kpi-boxes">0 cajas</div>
-          <div class="lbl">Cable UTP (Cajas 305m)</div>
-        </div>
-        <div class="kpi-scs-card">
-          <div class="val" id="kpi-fill">0%</div>
-          <div class="lbl">Llenado Charola (&lt;40%)</div>
+
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">Marca Cobre:</span>
+            <button class="brand-switch-btn active" id="btn-brand-panduit" onclick="switchBOMConnectivityBrand('Panduit')">Panduit</button>
+            <button class="brand-switch-btn" id="btn-brand-siemon" onclick="switchBOMConnectivityBrand('Siemon')">Siemon</button>
+            <button class="brand-switch-btn" id="btn-brand-commscope" onclick="switchBOMConnectivityBrand('CommScope')">CommScope</button>
+          </div>
+          <div style="width:1px;height:20px;background:#CBD5E1;"></div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">Escalerilla:</span>
+            <button class="brand-switch-btn active" id="btn-tray-charofil" onclick="switchBOMTrayBrand('Charofil')">Charofil</button>
+            <button class="brand-switch-btn" id="btn-tray-cablofil" onclick="switchBOMTrayBrand('Cablofil')">Cablofil</button>
+          </div>
         </div>
       </div>
 
-      <!-- WORKSPACE DE 2 COLUMNAS: BOM & FINANZAS (CLON DATACENTER) -->
-      <div style="display:flex;gap:20px;align-items:flex-start;">
+      <!-- WORKSPACE CON LA ESTRUCTURA EXACTA DE APP-LAYOUT (CLON DE DATACENTER) -->
+      <div class="app-layout">
         
-        <!-- COLUMNA IZQUIERDA: CONTROLES DE MARCA, MÚLTIPLES COTIZACIONES Y BOM EDITABLE -->
-        <div style="flex:1 1 68%;min-width:0;display:flex;flex-direction:column;gap:16px;">
+        <!-- COLUMNA IZQUIERDA: DATOS GENERALES, TABLA 1 (PARTIDAS) Y TABLA 2 (VIÁTICOS) -->
+        <div class="left-col-stack">
           
-          <!-- BARRA DE ACCIÓN: CONMUTADOR DE MARCAS & SUBIDA DE MÚLTIPLES COTIZACIONES -->
-          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:14px 18px;border:1px solid #CBD5E1;">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-              
-              <!-- CONMUTADOR GLOBAL DE MARCAS -->
-              <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">Conectividad:</span>
-                  <button class="brand-switch-btn active" id="btn-brand-panduit" onclick="switchBOMConnectivityBrand('Panduit')">Panduit</button>
-                  <button class="brand-switch-btn" id="btn-brand-siemon" onclick="switchBOMConnectivityBrand('Siemon')">Siemon</button>
-                  <button class="brand-switch-btn" id="btn-brand-commscope" onclick="switchBOMConnectivityBrand('CommScope')">CommScope</button>
-                </div>
-                <div style="width:1px;height:20px;background:#CBD5E1;"></div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">Escalerilla:</span>
-                  <button class="brand-switch-btn active" id="btn-tray-charofil" onclick="switchBOMTrayBrand('Charofil')">Charofil</button>
-                  <button class="brand-switch-btn" id="btn-tray-cablofil" onclick="switchBOMTrayBrand('Cablofil')">Cablofil</button>
-                </div>
-              </div>
-
-              <!-- BOTÓN SUBIR MÚLTIPLES COTIZACIONES (SYSCOM, ANIXTER, LUGER) -->
-              <div style="display:flex;align-items:center;gap:8px;">
-                <input type="file" id="scs-supplier-files-step3" multiple accept=".pdf,.xlsx,.xlsm,.csv,.docx" style="display:none;" onchange="handleMultipleSupplierQuotesUpload(event)">
-                <button class="btn btn-outline" onclick="document.getElementById('scs-supplier-files-step3').click()" style="padding:6px 12px;font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
-                  <span>📁</span> Subir Cotizaciones (Syscom, Anixter, Luger...)
-                </button>
-              </div>
-
+          <!-- FICHA DE DATOS GENERALES -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📋 Datos Generales de la Propuesta (Se actualizan en automático al analizar o dictar)</div>
             </div>
-
-            <!-- CHIPS / BADGES DE COTIZACIONES CARGADAS -->
-            <div id="supplier-quotes-chips" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;font-size:11.5px;">
-              <span class="quote-badge-chip">
-                <span>🏷️ Catálogo Oficial Base MTnet</span>
-              </span>
+            <div class="card-body">
+              <div class="form-grid-4">
+                <div class="form-group">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+                    <label style="margin:0;">Folio Cotización (H12)</label>
+                    <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoCalculateQuoteId(true)">⚡ Auto-calcular</span>
+                  </div>
+                  <div style="display:flex;gap:4px;">
+                    <input type="text" id="meta-quote-id" class="form-control" value="SCJ2926-A01" oninput="handleManualQuoteIdChange()" style="font-weight:700;letter-spacing:0.5px;" />
+                    <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('minor')">+Rev</button>
+                    <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('major')">+Ver</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Empresa / Cliente (C12)</label>
+                  <input type="text" id="meta-company" class="form-control" value="Poder Judicial del Estado" oninput="handleCompanyChange()" />
+                </div>
+                <div class="form-group">
+                  <label>Proyecto (C16)</label>
+                  <input type="text" id="meta-project" class="form-control" value="Cableado Estructurado, Escalerilla y Fibra MPO" oninput="syncStateFromUI()" />
+                </div>
+                <div class="form-group">
+                  <label>Alcance (C17)</label>
+                  <input type="text" id="meta-scope" class="form-control" value="Suministro, canalización, conectorización y certificación" oninput="syncStateFromUI()" />
+                </div>
+                <div class="form-group">
+                  <label>⏱️ Tiempo de Entrega (Semanas)</label>
+                  <input type="text" id="meta-delivery-weeks" class="form-control" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+                </div>
+                <div class="form-group">
+                  <label>Validez Oferta (Días - N4)</label>
+                  <input type="number" id="meta-validity" class="form-control" value="15" oninput="syncStateFromUI()" />
+                </div>
+                <div class="form-group">
+                  <label>Plazo Crédito (Días - N5)</label>
+                  <input type="number" id="meta-credit" class="form-control" value="30" oninput="syncStateFromUI()" />
+                </div>
+                <div class="form-group">
+                  <label>Creado por / Ejecutivo (H14)</label>
+                  <input type="text" id="meta-author" class="form-control" value="Tomas Orozco" oninput="syncStateFromUI()" />
+                </div>
+                <div class="form-group">
+                  <label>Correo Ejecutivo (H15)</label>
+                  <input type="text" id="meta-email" class="form-control" value="torozco@mtnet.com.mx" oninput="syncStateFromUI()" />
+                </div>
+              </div>
             </div>
           </div>
 
-          <!-- TABLA BOM TOTALMENTE EDITABLE -->
-          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:18px;border:1px solid #CBD5E1;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-              <div>
-                <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0;">
-                  📦 Bill of Materials (BOM) — Partidas, SKUs y Costos Editables
-                </h3>
-                <div style="font-size:11.5px;color:#64748B;margin-top:2px;">
-                  Puedes editar directamente cantidades, SKUs, marcas y precios unitarios.
-                </div>
+          <!-- TABLA 1: PARTIDAS DE LA COTIZACIÓN (CON SUBIDA DE MÚLTIPLES COTIZACIONES DE PROVEEDORES) -->
+          <div class="card">
+            <div class="card-header blue-header">
+              <div class="card-title">
+                🧮 Partidas de la Cotización (Con Sumatoria de Costos Adicionales como en P30:P32)
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <button class="btn btn-outline btn-xs" onclick="addNewManualBOMRow()" style="padding:4px 10px;font-size:11px;font-weight:700;">
-                  ➕ Agregar Partida Manual
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <label style="font-size:11.5px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input type="checkbox" id="chk-hide-zero" onchange="renderItemsTable()" />
+                  Ocultar Cant = 0
+                </label>
+                <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;" onclick="toggleImporterPanel()">
+                  📥 Agregar Cotizaciones de Proveedores (Syscom, Anixter, Luger...)
                 </button>
-                <span id="badge-pending-counter" style="background:#DCFCE7;color:#15803D;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:700;">
-                  0 Pendientes
-                </span>
+                <button class="btn btn-outline-light btn-xs" onclick="addNewItem()">+ Agregar Partida</button>
+                <button class="btn btn-outline-light btn-xs" onclick="clearAllItems()">Limpiar</button>
               </div>
             </div>
 
-            <div style="overflow-x:auto;">
-              <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+            <!-- PANEL DE SUBIDA DE COTIZACIONES DE MAYORISTAS -->
+            <div id="importer-panel" style="display:none;background:#F0F6FF;padding:12px 15px;border-bottom:2px solid #93C5FD;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <strong style="font-size:12.5px;color:var(--mt-deep-blue);">
+                    🤖 Analizador de Cotizaciones de Distribuidores (Syscom, Anixter, Luger, Mayoristas en PDF, Excel o CSV)
+                  </strong>
+                  <div style="font-size:11px;color:var(--mt-slate);">
+                    Sube cotizaciones para cruzar SKUs y sustituir automáticamente costos base en el BOM oficial.
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button class="btn btn-secondary btn-xs" onclick="toggleImporterPanel()">Cerrar ✕</button>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <input type="file" id="supplier-file-input" multiple class="form-control" style="max-width:440px;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
+                <button class="btn btn-primary btn-xs" style="padding:6px 12px;" onclick="importSupplierFile(false)">
+                  🤖 Analizar Cotizaciones y Actualizar Precios en BOM
+                </button>
+              </div>
+              <div id="quotes-badge-list" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;"></div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="mt-table">
                 <thead>
-                  <tr style="background:#F1F5F9;color:#334155;border-bottom:2px solid #CBD5E1;text-align:left;">
-                    <th style="padding:6px 8px;width:60px;">Cód.</th>
-                    <th style="padding:6px 8px;width:110px;">Marca</th>
-                    <th style="padding:6px 8px;width:130px;">SKU / N° Parte</th>
-                    <th style="padding:6px 8px;">Descripción Técnica</th>
-                    <th style="padding:6px 8px;width:65px;text-align:center;">Cant.</th>
-                    <th style="padding:6px 8px;width:65px;text-align:center;">Unidad</th>
-                    <th style="padding:6px 8px;width:120px;">Tipo Costo</th>
-                    <th style="padding:6px 8px;width:95px;text-align:right;">P. Unit (USD)</th>
-                    <th style="padding:6px 8px;width:95px;text-align:right;">Total (USD)</th>
-                    <th style="padding:6px 8px;width:130px;text-align:center;">Fuente / Estatus</th>
-                    <th style="padding:6px 8px;width:35px;text-align:center;"></th>
+                  <tr>
+                    <th id="th-col-idx" style="width:32px;text-align:center;">#</th>
+                    <th id="th-col-vendor" style="width:65px;">Marca</th>
+                    <th id="th-col-desc" style="width:200px;">Descripción / Especificaciones</th>
+                    <th id="th-col-sku" style="width:80px;">Núm. Parte</th>
+                    <th id="th-col-qty" style="width:42px;text-align:center;">Cant.</th>
+                    <th id="th-col-unit" style="width:40px;text-align:center;">Unid.</th>
+                    <th id="th-col-price" style="width:86px;text-align:right;">P. Unit. (USD)</th>
+                    <th id="th-col-amount" style="width:94px;text-align:right;">Monto (USD)</th>
+                    <th id="th-col-ctype" class="cost-col-hdr" style="width:92px;">Tipo Costo (J)</th>
+                    <th id="th-col-cusd" class="cost-col-hdr" style="width:98px;text-align:right;">Costo USD + ∑</th>
+                    <th id="th-col-cmxn" class="cost-col-hdr" style="width:98px;text-align:right;">Costo MXN + ∑</th>
+                    <th id="th-col-tot-usd" class="cost-col-hdr" style="width:82px;text-align:right;">Costo Total USD</th>
+                    <th id="th-col-tot-mxn" class="cost-col-hdr" style="width:86px;text-align:right;">Costo Total MN</th>
+                    <th id="th-col-gp" class="cost-col-hdr" style="width:48px;text-align:right;">GP (K)</th>
+                    <th class="cost-col-hdr" style="width:22px;"></th>
                   </tr>
                 </thead>
-                <tbody id="bom-table-body">
-                  <!-- Renderizado dinámico con inputs editables -->
-                </tbody>
+                <tbody id="items-tbody"></tbody>
               </table>
+            </div>
+
+            <div class="subtotal-bar">
+              <div>
+                <span id="lbl-subtotal-bar-title">Subtotal (USD)</span>
+                <span style="font-size:11.5px;font-weight:400;opacity:0.88;margin-left:8px;">(Precios antes de 16% de IVA)</span>
+              </div>
+              <div id="lbl-subtotal-bar-amount">$0.00</div>
             </div>
           </div>
 
-          <!-- CONSTRUCTOR DE VIÁTICOS Y HORAS DE INGENIERÍA (CLON DATACENTER) -->
-          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:16px 18px;border:1px solid #CBD5E1;">
-            <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;" onclick="toggleViaticosCard()">
-              <h4 style="font-family:var(--font-heading);font-size:14px;color:var(--mt-deep-blue);margin:0;display:flex;align-items:center;gap:8px;">
-                <span>🚚</span> Viáticos, Logística y Horas de Ingeniería Adicionales
-              </h4>
-              <span id="viaticos-toggle-icon" style="color:#64748B;font-weight:bold;">▼</span>
+          <!-- TABLA 2: CONSTRUCTOR DESPLEGABLE DE VIÁTICOS Y HORAS DE INGENIERÍA (CLON DATACENTER) -->
+          <div class="card">
+            <div class="card-header deep-blue-header">
+              <div class="card-title">
+                ✈️ Constructor Desplegable de Viáticos, Horas de Ingeniería y Gastos Adicionales (S1:T14 → Summary K2:K8)
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <label style="font-size:11.5px;background:rgba(255,255,255,0.16);padding:3px 9px;border-radius:6px;display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;">
+                  <input type="checkbox" id="chk-reflect-travel-top" onchange="toggleReflectTravelInTop()" />
+                  Reflejar directo en Resumen Financiero (K2:K8)
+                </label>
+                <button class="btn btn-outline-light btn-xs" onclick="addTravelRow()">+ Agregar Renglón Desplegable</button>
+              </div>
             </div>
-            
-            <div id="viaticos-body" style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;">
-              <div>
-                <label style="font-size:11px;font-weight:700;color:#475569;">Horas Ing. MTnet ($52 USD/h):</label>
-                <input type="number" id="scs-hrs-mtnet" value="0" min="0" step="1" onchange="recalculateSCSFinancials()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+
+            <div class="card-body">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--mt-surface-alt);padding:7px 11px;border-radius:8px;margin-bottom:8px;">
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">👥 Personas que viajan (T8):</label>
+                    <input type="number" min="0" step="1" id="trv-global-personas" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
+                  </div>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">📅 Días de comisión (T13):</label>
+                    <input type="number" min="0" step="1" id="trv-global-dias" class="form-control" style="width:54px;padding:3px 6px;font-weight:700;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" />
+                  </div>
+                  <div style="display:flex;align-items:center;gap:5px;">
+                    <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">⏱️ Entrega (semanas):</label>
+                    <input type="text" id="trv-delivery-weeks" class="form-control" style="width:115px;padding:3px 6px;font-weight:700;font-size:11.5px;text-align:center;" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+                  </div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($52 USD)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($78 USD)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('Gasto Adicional')">+ Gasto Adicional / Flete</button>
+                </div>
               </div>
-              <div>
-                <label style="font-size:11px;font-weight:700;color:#475569;">Horas Ing. Lead / Cloud ($78 USD/h):</label>
-                <input type="number" id="scs-hrs-cloud" value="0" min="0" step="1" onchange="recalculateSCSFinancials()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+
+              <div class="table-responsive">
+                <table class="mt-table">
+                  <thead>
+                    <tr>
+                      <th style="width:134px;">Concepto (Desplegable)</th>
+                      <th style="width:148px;">Detalle / Notas del Gasto</th>
+                      <th style="width:100px;">Categoría (J2:J7)</th>
+                      <th style="width:82px;text-align:right;">Costo Unit.</th>
+                      <th style="width:50px;text-align:center;">Mon.</th>
+                      <th style="width:48px;text-align:center;">Pers/Cant</th>
+                      <th style="width:48px;text-align:center;">Días/Hrs</th>
+                      <th style="width:110px;">Multiplicador</th>
+                      <th style="width:84px;text-align:right;">Total (MXN)</th>
+                      <th style="width:86px;text-align:right;">Costo Prop.</th>
+                      <th style="width:88px;text-align:right;">Venta c/GP</th>
+                      <th style="width:24px;"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="travel-rows-tbody"></tbody>
+                </table>
               </div>
-              <div>
-                <label style="font-size:11px;font-weight:700;color:#475569;">Fletes y Maniobras (USD):</label>
-                <input type="number" id="scs-fletes" value="0" min="0" step="10" onchange="recalculateSCSFinancials()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
-              </div>
-              <div>
-                <label style="font-size:11px;font-weight:700;color:#475569;">Viáticos en Sitio (Hospedaje/Comidas):</label>
-                <input type="number" id="scs-viaticos" value="0" min="0" step="10" onchange="recalculateSCSFinancials()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+
+              <div style="margin-top:9px;padding:9px 12px;background:#F8FAFC;border:1px solid var(--mt-border);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.8px;">
+                  <div>
+                    <span style="color:var(--mt-slate);">Total Viáticos/Extras (T14):</span>
+                    <strong id="lbl-total-viaticos" style="font-family:var(--font-heading);color:var(--mt-navy);margin-left:4px;">$0.00 MXN</strong>
+                  </div>
+                  <div>
+                    <span style="color:var(--mt-slate);">Costo Convertido:</span>
+                    <strong id="lbl-viaticos-prop-cost" style="font-family:var(--font-heading);color:var(--mt-corp-blue);margin-left:4px;">$0.00 USD</strong>
+                  </div>
+                  <div>
+                    <span style="color:var(--mt-slate);">Venta c/GP:</span>
+                    <strong id="lbl-viaticos-prop-sale" style="font-family:var(--font-heading);color:var(--mt-blue);margin-left:4px;">$0.00 USD</strong>
+                  </div>
+                </div>
+
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span style="font-size:11px;font-weight:700;color:var(--mt-navy);">Aplicar en Cotización:</span>
+                  <select id="sel-target-item-for-extras" class="form-control" style="width:165px;padding:3px 6px;font-size:11.5px;"></select>
+                  <button class="btn btn-secondary btn-xs" onclick="sumExtrasIntoSelectedItem()">
+                    ➕ Sumar a esa Partida
+                  </button>
+                  <button class="btn btn-primary btn-xs" onclick="pushTravelRowsToMainItems()">
+                    ⬆ Crear como Partida Nueva
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
         </div>
 
-        <!-- COLUMNA DERECHA: PANEL FINANCIERO RESUMEN Y ENTREGABLES 1-CLICK -->
-        <div style="flex:0 0 32%;min-width:340px;position:sticky;top:20px;display:flex;flex-direction:column;gap:16px;">
-          
-          <!-- TARJETA VERDE: LIVE GROSS PROFIT (K11) -->
-          <div style="background:linear-gradient(135deg, #059669, #047857);color:#FFFFFF;border-radius:10px;padding:16px;box-shadow:0 4px 12px rgba(5,150,105,0.25);">
-            <div style="font-size:11px;text-transform:uppercase;letter-spacing:1px;font-weight:700;opacity:0.9;">
-              Margen de Utilidad Bruta (GP Global K11)
+        <!-- COLUMNA DERECHA: RESUMEN FINANCIERO (J1:K11), MÁRGENES GP, GENERAL COSTS Y DOF -->
+        <div class="right-col-stack">
+
+          <!-- 1. RESUMEN FINANCIERO (J1:K11) CON CAMPOS EDITABLES EN CADA CATEGORÍA -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header">
+              <div class="card-title">📈 Resumen Financiero (J1:K11)</div>
+              <span class="badge-tag badge-excel" id="badge-curr-summary">USD</span>
             </div>
-            <div style="font-family:var(--font-heading);font-size:36px;font-weight:700;line-height:1.1;margin:6px 0;" id="scs-live-gp">
-              0.0%
-            </div>
-            <div style="font-size:11.5px;opacity:0.95;display:flex;align-items:center;gap:6px;" id="scs-gp-status">
-              <span>✓ Margen calculado conforme a reglas MTnet</span>
+            <div class="card-body">
+              <p style="font-size:10.8px;color:var(--mt-slate);margin:0 4px 6px;">
+                Suma automáticamente las partidas por <code>Tipo Costo (J)</code> o captura un monto directo en cualquier rubro:
+              </p>
+              <div class="kpi-list">
+                <div class="kpi-row">
+                  <span>Material (K2 = T35)</span>
+                  <strong id="sum-mat">$0.00</strong>
+                </div>
+
+                <div class="kpi-row-edit">
+                  <div>
+                    <div>MT Service (K3)</div>
+                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-serv">Partidas: $0.00</div>
+                  </div>
+                  <input type="text" id="man-cat-serv" class="kpi-cat-input" value="$0.00"
+                    onfocus="unformatCatInput(this, 'MT Service')"
+                    onblur="commitCatInput(this, 'MT Service')"
+                    title="Capturar monto adicional directo de MT Service" />
+                </div>
+
+                <div class="kpi-row-edit">
+                  <div>
+                    <div>Inst. Specialized (K4)</div>
+                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-spec">Partidas: $0.00</div>
+                  </div>
+                  <input type="text" id="man-cat-spec" class="kpi-cat-input" value="$0.00"
+                    onfocus="unformatCatInput(this, 'Inst. Specialized')"
+                    onblur="commitCatInput(this, 'Inst. Specialized')"
+                    title="Capturar monto directo de Instalaciones Especiales" />
+                </div>
+
+                <div class="kpi-row-edit">
+                  <div>
+                    <div>Inst. Conduit (K5)</div>
+                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-cond">Partidas: $0.00</div>
+                  </div>
+                  <input type="text" id="man-cat-cond" class="kpi-cat-input" value="$0.00"
+                    onfocus="unformatCatInput(this, 'Inst. Conduit')"
+                    onblur="commitCatInput(this, 'Inst. Conduit')"
+                    title="Capturar monto directo de Instalación Tubería Conduit" />
+                </div>
+
+                <div class="kpi-row-edit">
+                  <div>
+                    <div>Inst. SCS (K6)</div>
+                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-scs">Partidas: $0.00</div>
+                  </div>
+                  <input type="text" id="man-cat-scs" class="kpi-cat-input" value="$0.00"
+                    onfocus="unformatCatInput(this, 'Inst. SCS')"
+                    onblur="commitCatInput(this, 'Inst. SCS')"
+                    title="Capturar monto directo de Instalación Cableado Estructurado SCS" />
+                </div>
+
+                <div class="kpi-row-edit">
+                  <div>
+                    <div>Travel Expenses (K7)</div>
+                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-trav">Partidas: $0.00</div>
+                  </div>
+                  <input type="text" id="man-cat-trav" class="kpi-cat-input" value="$0.00"
+                    onfocus="unformatCatInput(this, 'Travel Expenses')"
+                    onblur="commitCatInput(this, 'Travel Expenses')"
+                    title="Capturar monto directo de Viáticos / Travel Expenses" />
+                </div>
+
+                <div class="kpi-row-edit" style="background:#EFF6FF;border:1px dashed #93C5FD;">
+                  <div>
+                    <div style="font-weight:700;color:var(--mt-deep-blue);">+ Gastos Adicionales</div>
+                    <div style="font-size:9.8px;color:var(--mt-slate);" id="sub-lbl-add">Fletes, fianzas, extras</div>
+                  </div>
+                  <input type="text" id="man-cat-add" class="kpi-cat-input" value="$0.00"
+                    onfocus="unformatCatInput(this, 'Additional Expenses')"
+                    onblur="commitCatInput(this, 'Additional Expenses')"
+                    title="Capturar monto directo de Gastos Adicionales" />
+                </div>
+
+                <div class="kpi-row" style="border-top:2px solid var(--mt-border);font-weight:700;">
+                  <span>Costo Total (K8 = ∑ Costos)</span>
+                  <strong id="sum-total-cost" style="color:var(--mt-corp-blue);">$0.00</strong>
+                </div>
+                <div class="kpi-row highlight-sale">
+                  <span>Subtotal Venta (K9 = I34)</span>
+                  <span id="sum-sale">$0.00</span>
+                </div>
+                <div class="kpi-row highlight-profit">
+                  <span>Utilidad Bruta (K10)</span>
+                  <span id="sum-profit">$0.00</span>
+                </div>
+                <div class="kpi-row" style="font-size:11.5px;color:var(--mt-slate);">
+                  <span>IVA (16% informativo)</span>
+                  <span id="sum-iva">$0.00</span>
+                </div>
+                <div class="kpi-row" style="font-size:12px;font-weight:700;">
+                  <span>Total con IVA (16%)</span>
+                  <span id="sum-total-iva">$0.00</span>
+                </div>
+              </div>
+
+              <div class="kpi-gp-banner">
+                <div>
+                  <div class="gp-title">GP Global (K11)</div>
+                  <div style="font-size:10.5px;opacity:0.85;">= Profit / Sale</div>
+                </div>
+                <div class="gp-val" id="sum-gp-pct">0.0%</div>
+              </div>
             </div>
           </div>
 
-          <!-- TARJETA DE RESUMEN DE COSTOS & VENTA POR CATEGORÍA -->
-          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:16px;border:1px solid #CBD5E1;">
-            <h4 style="font-family:var(--font-heading);font-size:13.5px;color:var(--mt-deep-blue);margin:0 0 12px;border-bottom:1px solid #E2E8F0;padding-bottom:8px;">
-              Resumen de Costos y Venta por Categoría
-            </h4>
-
-            <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:#64748B;">Materiales (GP 20%):</span>
-                <span style="font-weight:700;font-family:monospace;" id="sum-cat-material">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:#64748B;">M.O. Escalerilla (GP 25%):</span>
-                <span style="font-weight:700;font-family:monospace;" id="sum-cat-conduit">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:#64748B;">M.O. Cableado SCS (GP 50%):</span>
-                <span style="font-weight:700;font-family:monospace;" id="sum-cat-scs">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:#64748B;">Viáticos & Fletes (GP 30%):</span>
-                <span style="font-weight:700;font-family:monospace;" id="sum-cat-viaticos">$0.00</span>
-              </div>
+          <!-- 2. MÁRGENES GP POR PRODUCTO (J14:K21) -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header">
+              <div class="card-title">⚙️ Márgenes GP por Producto (J14:K21)</div>
             </div>
+            <div class="card-body">
+              <div class="gp-grid">
+                <label title="Costo de Materiales">Materials GP (K15)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-mat" class="form-control" value="20" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
 
-            <div style="height:1px;background:#CBD5E1;margin:12px 0;"></div>
+                <label title="Costo de horas de Ingeniería MTnet">MT Serv. GP (K16)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-serv" class="form-control" value="40" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
 
-            <!-- TOTALES OFICIALES -->
-            <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:#64748B;font-weight:600;">Costo Total Proyecto:</span>
-                <span style="font-weight:700;font-family:monospace;color:#475569;" id="scs-total-cost">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:var(--mt-deep-blue);font-weight:700;">Subtotal Venta:</span>
-                <span style="font-weight:700;font-family:monospace;color:var(--mt-blue);font-size:14px;" id="scs-subtotal-sale">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;">
-                <span style="color:#059669;font-weight:700;">Utilidad Bruta (Profit):</span>
-                <span style="font-weight:700;font-family:monospace;color:#059669;" id="scs-profit">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;color:#64748B;font-size:11.5px;">
-                <span>IVA Trasladado (16%):</span>
-                <span style="font-family:monospace;" id="scs-iva">$0.00</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;border-top:1px dashed #CBD5E1;padding-top:6px;font-weight:700;font-size:13px;">
-                <span>Total con IVA:</span>
-                <span style="font-family:monospace;color:var(--mt-deep-blue);" id="scs-total-with-iva">$0.00</span>
+                <label title="Instaladores especializados">Specialized Inst. GP (K17)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-spec" class="form-control" value="25" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
+
+                <label title="Instaladores de tubería">Conduit Inst. GP (K18)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-cond" class="form-control" value="25" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
+
+                <label title="Instaladores de cableado estructurado">SCS Inst. GP (K19)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-scs" class="form-control" value="50" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
+
+                <label title="Costo de viáticos MTnet">Travel Expenses GP (K20)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-trav" class="form-control" value="30" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
+
+                <label title="Margen para Gastos Adicionales">Gastos Adic. GP</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-add" class="form-control" value="20" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
+
+                <label style="color:var(--mt-danger);font-weight:700;">Desc. General (K21)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="gp-disc" class="form-control" value="0" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">%</span>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- GENERACIÓN OFICIAL 1-CLICK DE ENTREGABLES (REUTILIZACIÓN 100% DE SKILLS) -->
-          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:16px;border:1px solid #CBD5E1;">
-            <h4 style="font-family:var(--font-heading);font-size:13.5px;color:var(--mt-deep-blue);margin:0 0 10px;">
-              🚀 Generar Entregables Oficiales MTnet
-            </h4>
-            <p style="font-size:11px;color:#64748B;margin:0 0 12px;line-height:1.4;">
-              Genera la cotización Excel con macros vivas (SCJ2926-A01), la propuesta Word membretada y el PowerPoint corporativo.
-            </p>
+          <!-- 3. TARIFAS GENERAL COSTS (S1:T3) -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header">
+              <div class="card-title">🛠️ General Costs · Tarifas Ing. (S1:T3)</div>
+            </div>
+            <div class="card-body">
+              <div class="gp-grid">
+                <label>MT Service Cost (T2)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="rate-mt-serv" class="form-control" value="52" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">USD</span>
+                </div>
 
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <button class="btn btn-primary" onclick="exportSCSProposal('bundle')" style="padding:12px;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg, #0057FE, #0284C7);">
-                <span>📦 Descargar Paquete Completo (ZIP)</span>
+                <label>MT Service Cloud (T3)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" id="rate-mt-cloud" class="form-control" value="78" oninput="syncStateFromUI()" />
+                  <span class="gp-unit-lbl">USD</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. PARÁMETROS TIPO DE CAMBIO DOF Y COBERTURA (M7:N12) -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header blue-header">
+              <div class="card-title">💱 Parámetros Tipo de Cambio DOF (M7:N12)</div>
+              <button class="btn btn-outline-light btn-xs" onclick="fetchLiveDof()" title="Actualizar DOF">
+                ↻ DOF Hoy
               </button>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
-                <button class="btn btn-outline" onclick="exportSCSProposal('excel')" style="padding:6px;font-size:11px;font-weight:700;color:#16A34A;border-color:#86EFAC;">📗 Excel</button>
-                <button class="btn btn-outline" onclick="exportSCSProposal('word')" style="padding:6px;font-size:11px;font-weight:700;color:#0057FE;border-color:#93C5FD;">📘 Word</button>
-                <button class="btn btn-outline" onclick="exportSCSProposal('pptx')" style="padding:6px;font-size:11px;font-weight:700;color:#E11D48;border-color:#FDA4AF;">📙 PPTX</button>
+            </div>
+            <div class="card-body">
+              <div class="gp-grid">
+                <label>T.Cambio DOF (N9)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="0.0001" id="ctrl-dof-rate" class="form-control" style="width:92px;" value="18.54" oninput="onCurrencyOrDofChange()" />
+                </div>
+
+                <label>Protección (Días)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="1" min="0" id="ctrl-prot-days" class="form-control" value="90" oninput="onProtectionDaysChange()" />
+                  <span class="gp-unit-lbl">días</span>
+                </div>
+
+                <label>Proyectado a (N10)</label>
+                <div class="gp-input-wrap">
+                  <input type="number" step="0.25" min="0" id="ctrl-proj-months" class="form-control" value="3" oninput="onProjectedMonthsChange()" />
+                  <span class="gp-unit-lbl">mes</span>
+                </div>
+              </div>
+
+              <div class="kpi-list" style="margin-top:8px;border-top:1px solid var(--mt-border);padding-top:8px;">
+                <div class="kpi-row">
+                  <span>DLLS → MXN (N11) <small id="lbl-pct-dlls-mxn" style="color:var(--mt-slate);">(+3.38%)</small></span>
+                  <strong id="lbl-tc-dlls-mxn" style="font-family:var(--font-heading);color:var(--mt-blue);">$19.1671</strong>
+                </div>
+                <div class="kpi-row">
+                  <span>MXN → DLLS (N12) <small id="lbl-pct-mxn-dlls" style="color:var(--mt-slate);">(+2.75%)</small></span>
+                  <strong id="lbl-tc-mxn-dlls" style="font-family:var(--font-heading);color:var(--mt-success);">$18.0439</strong>
+                </div>
+                <div style="font-size:10.5px;color:var(--mt-slate);text-align:right;padding:2px 4px;" id="lbl-dof-source">
+                  Actualizado: 18.5400 FIX · <span id="lbl-active-direction">Activa N12</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. GENERACIÓN OFICIAL 1-CLICK DE ENTREGABLES MTNET -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header deep-blue-header">
+              <div class="card-title">🚀 Generar Entregables Oficiales MTnet</div>
+            </div>
+            <div class="card-body">
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <button class="btn btn-primary" onclick="exportSCSProposal('bundle')" style="padding:12px;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg, #0057FE, #0284C7);">
+                  <span>📦 Descargar Paquete Completo (ZIP)</span>
+                </button>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                  <button class="btn btn-outline" onclick="exportSCSProposal('excel')" style="padding:6px;font-size:11px;font-weight:700;color:#16A34A;border-color:#86EFAC;">📗 Excel</button>
+                  <button class="btn btn-outline" onclick="exportSCSProposal('word')" style="padding:6px;font-size:11px;font-weight:700;color:#0057FE;border-color:#93C5FD;">📘 Word</button>
+                  <button class="btn btn-outline" onclick="exportSCSProposal('pptx')" style="padding:6px;font-size:11px;font-weight:700;color:#E11D48;border-color:#FDA4AF;">📙 PPTX</button>
+                </div>
               </div>
             </div>
           </div>
@@ -644,25 +846,26 @@
     <section id="step-content-4" style="display:none;">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
         
-        <!-- RESUMEN TÉCNICO Y DE GARANTÍA -->
         <div class="card" style="background:#FFFFFF;border-radius:10px;padding:22px;border:1px solid #CBD5E1;">
           <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 12px;display:flex;align-items:center;gap:8px;">
-            <span>📑</span> Especificaciones de la Solución SCS Llave en Mano
+            <span>📑</span> Especificaciones de la Solución SCS y Fibra MPO Llave en Mano
           </h3>
           <div style="font-size:12px;color:#475569;line-height:1.6;display:flex;flex-direction:column;gap:10px;">
             <div>
-              <strong>Normativas Aplicadas:</strong> ANSI/TIA-568.2-D (Cableado Balanceado de Par Trenzado), ANSI/TIA-569-E (Rutas y Espacios de Telecomunicaciones) y ANSI/TIA-607-D (Puesta a Tierra).
+              <strong>Normativas Aplicadas:</strong> ANSI/TIA-568.2-D (Cobre balanceado), ANSI/TIA-569-E (Rutas y canalizaciones de escalerilla), ANSI/TIA-568.3-D (Fibra óptica) y ANSI/TIA-942-B (Data Center de alta densidad).
             </div>
             <div>
               <strong>Metodología de Instalación:</strong> Tendido ortogonal por escalerilla tipo malla con factor de llenado normativo inferior al 40%, soportes a losa cada 1.5 metros, bajadas waterfall y peinado en rack con organizadores de 2U.
             </div>
             <div>
-              <strong>Pruebas y Certificación:</strong> Certificación del 100% de los enlaces con equipo Fluke Networks DSX-8000 entregando memoria técnica y reportes digitales.
+              <strong>Backbone de Fibra Óptica:</strong> Troncales pre-conectorizados MPO-12 / MPO-24 CommScope Propel ULL o Panduit PanMPO con cassettes MPO a LC dúplex y paneles deslizables de 1U.
+            </div>
+            <div>
+              <strong>Pruebas y Certificación:</strong> Certificación del 100% de los enlaces con equipo Fluke Networks DSX-8000 y CertiFiber Pro entregando memoria técnica y reportes digitales.
             </div>
           </div>
         </div>
 
-        <!-- GENERACIÓN DE ENTREGABLES CON SKILLS OFICIALES -->
         <div class="card" style="background:#FFFFFF;border-radius:10px;padding:22px;border:1px solid #CBD5E1;display:flex;flex-direction:column;justify-content:space-between;">
           <div>
             <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 12px;display:flex;align-items:center;gap:8px;">
@@ -699,12 +902,12 @@
       </div>
 
       <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
-        <button class="btn btn-outline" onclick="goToStep(3)">⬅ Volver al BOM & Cotizador</button>
+        <button class="btn btn-outline" onclick="goToStep(3)">⬅ Volver al Cotizador Financiero</button>
       </div>
     </section>
 
   </main>
 
-  <script src="/assets/cabling.js?v=20261118_v2"></script>
+  <script src="/assets/cabling.js?v=20261118_v10"></script>
 </body>
 </html>
