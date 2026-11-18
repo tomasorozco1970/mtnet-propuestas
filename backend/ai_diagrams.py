@@ -818,6 +818,17 @@ def run_pipeline(payload: Dict[str, Any], mode: str, progress: ProgressCb) -> Di
     return {"png": png, "summary": summary}
 
 
+def generate_ai_diagram_bytes(payload: Dict[str, Any], mode: str = "conceptual") -> Tuple[bytes, Dict[str, Any]]:
+    """Genera síncronamente el diagrama con IA y devuelve (png_bytes, summary)."""
+    mode = (mode or "conceptual").lower().strip()
+    if mode == "block":
+        mode = "technical"
+    if mode not in VALID_MODES:
+        mode = "conceptual"
+    result = run_pipeline(payload, mode, lambda *args, **kwargs: None)
+    return result["png"], result["summary"]
+
+
 # ---------------------------------------------------------------------------
 # Trabajos en segundo plano (progreso consultable por la interfaz)
 # ---------------------------------------------------------------------------

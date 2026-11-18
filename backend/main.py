@@ -11,7 +11,7 @@ import os
 import zipfile
 from typing import Dict, Any, Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +20,7 @@ from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_
 from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_annex_content, deduce_annexes_from_proposal
 from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
 from diagrams import generate_architecture_diagram
-from ai_diagrams import AIDiagramError, ai_status, get_job, start_job
+from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -86,6 +86,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_no_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/assets") or path.endswith((".html", ".js", ".css")):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 
 @app.get("/api/health")
@@ -174,13 +185,30 @@ def api_deduce_annex(body: Dict[str, Any]):
 @app.post("/api/generate-diagram-image")
 def api_generate_diagram_image(body: Dict[str, Any]):
     """
-    Genera bajo demanda un diagrama técnico de bloques o un render hiperrealista 3D de rack
-    de centro de datos empresarial, devolviendo la imagen codificada en base64 (Data URL).
+    Genera bajo demanda el diagrama de arquitectura usando IA (Gemini 3.8 Flash + Nano Banana Pro)
+    o el generador dinámico, devolviendo la imagen codificada en base64 (Data URL).
     """
     payload = body.get("payload", body)
     mode = str(body.get("mode", "conceptual")).lower().strip()
     if mode not in ("hyperrealistic", "technical", "block", "conceptual", "layered"):
         mode = "conceptual"
+
+    # Si hay clave de IA configurada, generar con la IA real
+    if get_api_key():
+        try:
+            png_bytes, summary = generate_ai_diagram_bytes(payload, mode=mode)
+            b64_str = base64.b64encode(png_bytes).decode("utf-8")
+            data_url = f"data:image/png;base64,{b64_str}"
+            return {
+                "status": "ok",
+                "mode": mode,
+                "image_data_url": data_url,
+                "size_bytes": len(png_bytes),
+                "summary": summary,
+            }
+        except Exception as exc:
+            print(f"[api_generate_diagram_image] Falló generación con IA, usando fallback: {exc}")
+
     try:
         img_bytes = generate_architecture_diagram(payload, mode=mode)
         b64_str = base64.b64encode(img_bytes).decode("utf-8")
