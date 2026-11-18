@@ -399,267 +399,287 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
 # =============================================================================
 def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> bytes:
     """
-    Renderiza el diagrama hiperrealista con acabado FOTORREALISTA de hardware físico oficial de Dell
-    (biseles 3D cromados facetados, logos metálicos, jaulas de puertos metálicas, monitores fotográficos)
-    montado sobre las 5 capas con franjas pastel suaves y la caja de Leyenda de Conexiones idéntica a la referencia.
+    Renderiza el diagrama hiperrealista utilizando recortes y stencils fotográficos reales de hardware oficial Dell
+    (switches S5244F, servidores PowerEdge con bisel cromado 3D de panal y logo Dell en relieve, PowerStore 2U,
+    appliances PowerProtect DM5510/DD6410, monitores e iconos de red corporativa).
+    Idéntico a la referencia técnica oficial aprobada.
     """
     meta = payload.get("metadata", {})
-    company = meta.get("company", "Poder Judicial del Estado de Nuevo León")
-    project = meta.get("project", "Infraestructura IA On-Premise")
+    company = meta.get("company", "Gobierno del Estado")
+    project = meta.get("project", "Infraestructura Empresarial y Cómputo")
 
-    W, H = 1800, 1050
+    W, H = 1800, 1150
     img = Image.new("RGB", (W, H), color="#FFFFFF")
     draw = ImageDraw.Draw(img)
 
-    f_band_title = _get_font(15, bold=True)
-    f_card_title = _get_font(12, bold=True)
-    f_body = _get_font(10, bold=False)
-    f_bold = _get_font(10, bold=True)
-    f_micro = _get_font(9, mono=True)
-
-    left_margin = 210
-    content_w = 1260
-    right_margin_x = left_margin + content_w + 20
+    f_band_title = _get_font(18, bold=True)
+    f_card_title = _get_font(14, bold=True)
+    f_body = _get_font(11, bold=False)
+    f_bold = _get_font(11, bold=True)
+    f_micro = _get_font(10, bold=False)
 
     # 5 Franjas pastel horizontales
     bands = [
-        {"y": 10, "h": 125, "bg": "#F8FAFC", "border": "#E2E8F0", "title": "Usuarios y\nAdministración", "color": "#1E3A8A"},
-        {"y": 140, "h": 175, "bg": "#E6F7F2", "border": "#A7F3D0", "title": "Capa de Red\n(25/100 GbE)", "color": "#065F46"},
-        {"y": 320, "h": 255, "bg": "#E0F2FE", "border": "#BAE6FD", "title": "Capa de Cómputo\n(Servidor IA)", "color": "#0369A1"},
-        {"y": 580, "h": 205, "bg": "#FEF3C7", "border": "#FDE68A", "title": "Capa de\nAlmacenamiento\nPrimario NVMe", "color": "#92400E"},
-        {"y": 790, "h": 250, "bg": "#F3E8FF", "border": "#E9D5FF", "title": "Capa de Software\n& Pipeline RAG\n(Air-Gapped)", "color": "#6B21A8"},
+        (0, 140, "#F5F9FD", "#E2ECF7", "Usuarios y\nAdministración", "#0F2952"),
+        (140, 310, "#EAF7F1", "#D1F0E1", "Capa de Red\n(25/100 GbE)", "#064E3B"),
+        (310, 680, "#EAF4FE", "#CFE4FA", "Capa de Cómputo\n(Servidores Dell PowerEdge)", "#0B3B70"),
+        (680, 890, "#FEF8EA", "#FCEEC7", "Capa de\nAlmacenamiento\nPrimario", "#8A3B00"),
+        (890, H, "#F6F2FE", "#E7DCFB", "Capa de Respaldo\nPowerProtect / IA", "#4A1D80"),
     ]
 
-    for b in bands:
-        by, bh = b["y"], b["h"]
-        draw.rectangle([(0, by), (W, by + bh)], fill=b["bg"], outline=b["border"], width=1)
-        ty = by + bh // 2 - 16
-        draw.text((32, ty), b["title"], font=f_band_title, fill=b["color"])
+    for y1, y2, bg, border, title, col in bands:
+        draw.rectangle([(0, y1), (W, y2)], fill=bg, outline=border, width=1)
+        draw.line([(0, y2), (W, y2)], fill="#FFFFFF", width=2)
+        draw.text((28, y1 + (y2 - y1)//2 - 18), title, font=f_band_title, fill=col, spacing=6)
 
-    # LEYENDA DE CONEXIONES (Esquina Superior Derecha)
-    leg_x, leg_y, leg_w, leg_h = W - 310, 16, 290, 155
-    draw.rounded_rectangle([(leg_x + 4, leg_y + 4), (leg_x + leg_w + 4, leg_y + leg_h + 4)], radius=8, fill="#CBD5E1")
-    draw.rounded_rectangle([(leg_x, leg_y), (leg_x + leg_w, leg_y + leg_h)], radius=8, fill="#0F172A", outline="#1E293B", width=2)
-    draw.text((leg_x + 16, leg_y + 12), "Leyenda de Conexiones", font=_get_font(12, bold=True), fill="#FFFFFF")
+    stencils_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "stencils")
+
+    def load_scaled_stencil(filename: str, scale_factor: float) -> Image.Image:
+        p = os.path.join(stencils_dir, filename)
+        if not os.path.exists(p):
+            # Fallback a recorte local o canvas si faltara
+            return Image.new("RGBA", (int(200*scale_factor), int(50*scale_factor)), (50, 50, 50, 255))
+        st = Image.open(p).convert("RGBA")
+        nw = int(st.width * scale_factor)
+        nh = int(st.height * scale_factor)
+        return st.resize((nw, nh), Image.Resampling.LANCZOS)
+
+    sw_s = load_scaled_stencil("dell_switch_s5244f.png", 1.85)
+    srv_s = load_scaled_stencil("dell_server_poweredge.png", 1.95)
+    store_s = load_scaled_stencil("dell_storage_powerstore.png", 1.85)
+    pp1_s = load_scaled_stencil("dell_powerprotect_dm5510.png", 1.80)
+    pp2_s = load_scaled_stencil("dell_powerprotect_dd6410.png", 1.80)
+    mon_s = load_scaled_stencil("pc_monitor.png", 1.70)
+    cloud_s = load_scaled_stencil("lan_cloud.png", 1.80)
+
+    # ==========================================
+    # CAPA 1: USUARIOS Y ADMINISTRACIÓN
+    # ==========================================
+    m1_x, m1_y = 360, 20
+    img.paste(mon_s, (m1_x, m1_y), mon_s)
+    draw.text((m1_x - 10, m1_y + mon_s.height + 4), "Administración (Hyper-V / iDRAC)", font=f_micro, fill="#1E293B")
+
+    cl_x, cl_y = 700, 26
+    img.paste(cloud_s, (cl_x, cl_y), cloud_s)
+    draw.text((cl_x - 10, cl_y + cloud_s.height + 4), "Red Corporativa LAN", font=f_bold, fill="#0F2952")
+
+    m2_x, m2_y = 1040, 20
+    img.paste(mon_s, (m2_x, m2_y), mon_s)
+    draw.text((m2_x, m2_y + mon_s.height + 4), "Usuarios / Aplicaciones", font=f_micro, fill="#1E293B")
+
+    # ==========================================
+    # CAPA 2: CAPA DE RED (25/100 GbE)
+    # ==========================================
+    sw1_x, sw2_x = 310, 830
+    sw_y = 175
+
+    img.paste(sw_s, (sw1_x, sw_y), sw_s)
+    draw.text((sw1_x + 80, sw_y + sw_s.height + 6), "Dell S5244F-ON (Switch 1)", font=f_bold, fill="#0F172A")
+
+    img.paste(sw_s, (sw2_x, sw_y), sw_s)
+    draw.text((sw2_x + 80, sw_y + sw_s.height + 6), "Dell S5244F-ON (Switch 2)", font=f_bold, fill="#0F172A")
+
+    # Trunk 100 GbE ISL
+    trunk_x1, trunk_x2 = sw1_x + sw_s.width - 20, sw2_x + 20
+    trunk_cy = sw_y + sw_s.height // 2
+    draw.rectangle([(trunk_x1 + 30, trunk_cy - 16), (trunk_x2 - 30, trunk_cy + 16)], fill="#EDE9FE", outline="#8B5CF6", width=2)
+    draw.text(((trunk_x1 + trunk_x2)//2 - 40, trunk_cy - 12), "2 x 100 GbE", font=f_bold, fill="#6D28D9")
+    draw.text(((trunk_x1 + trunk_x2)//2 - 60, trunk_cy + 4), "(ISL - Alta Disponibilidad)", font=_get_font(9), fill="#4C1D95")
+    draw.line([(trunk_x1, trunk_cy), (trunk_x1 + 30, trunk_cy)], fill="#8B5CF6", width=3)
+    draw.line([(trunk_x2 - 30, trunk_cy), (trunk_x2, trunk_cy)], fill="#8B5CF6", width=3)
+
+    # ==========================================
+    # CAPA 3: CÓMPUTO (3 NODOS SERVIDORES DELL)
+    # ==========================================
+    node_w = srv_s.width + 10
+    node_xs = [285, 680, 1075]
+    card_h = 320
+    c3_y = 335
+
+    # Deducir modelo o usar estándar Dell PowerEdge
+    items = payload.get("items", [])
+    srv_desc = "Dell PowerEdge R670"
+    for it in items:
+        desc = it.get("description", "")
+        if "PowerEdge" in desc or "XE7745" in desc or "R470" in desc or "R670" in desc:
+            srv_desc = it.get("part_number", "") or "Dell PowerEdge Enterprise"
+            break
+
+    specs_list = [
+        ["Nodo 1", srv_desc, [
+            "• 2 x Intel Xeon / AMD EPYC",
+            "• 1 TB RAM (16 x 64 GB ECC)",
+            "• Windows Server / Linux Ent.",
+            "• 2 x 25 GbE SFP28",
+            "• BOSS-N1 (RAID 1)",
+            "• iDRAC 10 Enterprise"
+        ]],
+        ["Nodo 2", srv_desc, [
+            "• 2 x Intel Xeon / AMD EPYC",
+            "• 1 TB RAM (16 x 64 GB ECC)",
+            "• Windows Server / Linux Ent.",
+            "• 2 x 25 GbE SFP28",
+            "• BOSS-N1 (RAID 1)",
+            "• iDRAC 10 Enterprise"
+        ]],
+        ["Nodo 3", srv_desc, [
+            "• 2 x Intel Xeon / AMD EPYC",
+            "• 1 TB RAM (16 x 64 GB ECC)",
+            "• Windows Server / Linux Ent.",
+            "• 2 x 25 GbE SFP28",
+            "• BOSS-N1 (RAID 1)",
+            "• iDRAC 10 Enterprise"
+        ]]
+    ]
+
+    for idx, nx in enumerate(node_xs):
+        n_id, n_model, n_bullets = specs_list[idx]
+        draw.rounded_rectangle([(nx + 4, c3_y + 4), (nx + node_w + 4, c3_y + card_h + 4)], radius=10, fill="#DCE7F5")
+        draw.rounded_rectangle([(nx, c3_y), (nx + node_w, c3_y + card_h)], radius=10, fill="#FFFFFF", outline="#BFDBFE", width=2)
+
+        draw.rounded_rectangle([(nx, c3_y), (nx + node_w, c3_y + 54)], radius=10, fill="#1D4ED8")
+        draw.text((nx + node_w//2 - 30, c3_y + 8), n_id, font=f_bold, fill="#FFFFFF")
+        draw.text((nx + node_w//2 - 60, c3_y + 28), n_model[:22], font=f_body, fill="#DBEAFE")
+
+        bezel_y = c3_y + 60
+        img.paste(srv_s, (nx + 5, bezel_y), srv_s)
+
+        by = bezel_y + srv_s.height + 12
+        for b in n_bullets:
+            draw.text((nx + 18, by), b, font=f_body, fill="#334155")
+            by += 22
+
+    # ==========================================
+    # CAPA 4: ALMACENAMIENTO (DELL POWERSTORE)
+    # ==========================================
+    c4_y = 715
+    store_x = (W - store_s.width) // 2 - 40
+
+    pill_w = 340
+    pill_x = store_x + (store_s.width - pill_w) // 2
+    draw.rounded_rectangle([(pill_x, c4_y - 28), (pill_x + pill_w, c4_y + 4)], radius=16, fill="#F59E0B")
+    draw.text((pill_x + 75, c4_y - 20), "Dell PowerStore 1200T", font=f_card_title, fill="#FFFFFF")
+
+    img.paste(store_s, (store_x, c4_y + 10), store_s)
+
+    # ==========================================
+    # CAPA 5: RESPALDO (POWERPROTECT)
+    # ==========================================
+    c5_y = 935
+    pp_w = pp1_s.width
+    pp1_x = 340
+    pp2_x = 880
+
+    draw.rounded_rectangle([(pp1_x, c5_y - 26), (pp1_x + pp_w, c5_y + 4)], radius=14, fill="#7C3AED")
+    draw.text((pp1_x + pp_w//2 - 75, c5_y - 20), "PowerProtect DM5510", font=f_bold, fill="#FFFFFF")
+    img.paste(pp1_s, (pp1_x, c5_y + 10), pp1_s)
+
+    draw.rounded_rectangle([(pp2_x, c5_y - 26), (pp2_x + pp_w, c5_y + 4)], radius=14, fill="#7C3AED")
+    draw.text((pp2_x + pp_w//2 - 75, c5_y - 20), "PowerProtect DD6410", font=f_bold, fill="#FFFFFF")
+    img.paste(pp2_s, (pp2_x, c5_y + 10), pp2_s)
+
+    dm_bullets = [
+        "• Administración de respaldos",
+        "• Políticas y programación",
+        "• Gestión de Hyper-V / VMs",
+        "• Recuperación y restauración"
+    ]
+    dd_bullets = [
+        "• Almacenamiento deduplicado",
+        "• Capacidad extendida de protección",
+        "• 2 x módulos 4 x 25 GbE",
+        "• Integración nativa con DM5510"
+    ]
+    by1 = c5_y + pp1_s.height + 16
+    for b in dm_bullets:
+        draw.text((pp1_x + 20, by1), b, font=f_body, fill="#334155")
+        by1 += 18
+
+    by2 = c5_y + pp2_s.height + 16
+    for b in dd_bullets:
+        draw.text((pp2_x + 20, by2), b, font=f_body, fill="#334155")
+        by2 += 18
+
+    arr_y = c5_y + pp1_s.height // 2 + 10
+    for dx in range(pp1_x + pp_w + 10, pp2_x - 10, 10):
+        draw.line([(dx, arr_y), (dx + 5, arr_y)], fill="#64748B", width=3)
+    draw.text(((pp1_x + pp_w + pp2_x)//2 - 50, arr_y - 18), "Flujo de respaldos", font=f_micro, fill="#475569")
+
+    # ==========================================
+    # LEYENDA DE CONEXIONES Y ESTADÍSTICAS (COLUMNA DERECHA)
+    # ==========================================
+    leg_x = 1500
+    leg_w = 275
+
+    leg_y = 15
+    draw.rounded_rectangle([(leg_x + 3, leg_y + 3), (leg_x + leg_w + 3, leg_y + 163)], radius=8, fill="#CBD5E1")
+    draw.rounded_rectangle([(leg_x, leg_y), (leg_x + leg_w, leg_y + 160)], radius=8, fill="#0B2555", outline="#1E3A8A", width=2)
+    draw.text((leg_x + 16, leg_y + 12), "Leyenda de Conexiones", font=f_card_title, fill="#FFFFFF")
 
     legend_items = [
-        ("#2563EB", False, "25 GbE (Datos y Cómputo)"),
-        ("#8B5CF6", False, "100 GbE (Interconexión / VLT)"),
-        ("#10B981", False, "Gestión (1 GbE iDRAC OOB)"),
-        ("#DC2626", False, "Almacenamiento (Bus NVMe Directo)"),
-        ("#64748B", True, "Flujo de Inferencia / RAG Judicial"),
+        ("#1D4ED8", False, "25 GbE (Datos y Cómputo)"),
+        ("#8B5CF6", False, "100 GbE (Interconexión / ISL)"),
+        ("#059669", False, "Gestión (1 GbE iDRAC OOB)"),
+        ("#DC2626", False, "Almacenamiento (25 GbE / NVMe)"),
+        ("#64748B", True, "Flujo de respaldos / Réplica"),
     ]
-
-    ly = leg_y + 38
-    for l_color, is_dashed, l_text in legend_items:
-        if is_dashed:
-            for dx in range(leg_x + 16, leg_x + 56, 8):
-                draw.line([(dx, ly + 5), (dx + 4, ly + 5)], fill=l_color, width=3)
+    ly = leg_y + 42
+    for col, is_d, label in legend_items:
+        if is_d:
+            for dx in range(leg_x + 16, leg_x + 60, 8):
+                draw.line([(dx, ly + 5), (dx + 4, ly + 5)], fill=col, width=3)
         else:
-            draw.line([(leg_x + 16, ly + 5), (leg_x + 56, ly + 5)], fill=l_color, width=3)
-        draw.text((leg_x + 68, ly - 1), l_text, font=f_body, fill="#F1F5F9")
+            draw.line([(leg_x + 16, ly + 5), (leg_x + 60, ly + 5)], fill=col, width=3)
+        draw.text((leg_x + 72, ly - 2), label, font=f_body, fill="#F1F5F9")
         ly += 22
 
-    # CAPA 1: USUARIOS Y ADMINISTRACIÓN CON MONITORES FOTOGRÁFICOS
-    c1_y = 20
-    # Monitor 1: Administración
-    m1_img = _draw_photorealistic_monitor(105, 88, screen_color=(2, 132, 199, 255))
-    t1_x = left_margin + 90
-    img.paste(m1_img, (t1_x, c1_y), m1_img)
-    draw.text((t1_x - 10, c1_y + 92), "Administración PJENL", font=f_bold, fill="#0F172A")
-    draw.text((t1_x + 2, c1_y + 107), "(Hyper-V / iDRAC)", font=f_micro, fill="#64748B")
+    c1_y = 440
+    draw.rounded_rectangle([(leg_x + 10, c1_y), (leg_x + leg_w - 10, c1_y + 70)], radius=12, fill="#DBEAFE", outline="#93C5FD", width=2)
+    draw.text((leg_x + 30, c1_y + 14), "4 x 25 GbE por servidor", font=f_bold, fill="#1E3A8A")
+    draw.text((leg_x + 65, c1_y + 38), "(2 por switch)", font=f_body, fill="#2563EB")
 
-    # Nube Central LAN
-    cloud_x = left_margin + 460
-    draw.rounded_rectangle([(cloud_x + 3, c1_y + 23), (cloud_x + 243, c1_y + 75)], radius=18, fill="#E2E8F0")
-    draw.rounded_rectangle([(cloud_x, c1_y + 20), (cloud_x + 240, c1_y + 72)], radius=18, fill="#FFFFFF", outline="#0284C7", width=2)
-    draw.text((cloud_x + 36, c1_y + 34), "Red Corporativa LAN", font=f_bold, fill="#0284C7")
-    draw.text((cloud_x + 62, c1_y + 50), "Campus PJENL", font=f_micro, fill="#64748B")
+    c2_y = 710
+    draw.rounded_rectangle([(leg_x, c2_y), (leg_x + leg_w, c2_y + 180)], radius=10, fill="#FEF3C7", outline="#FDE68A", width=2)
+    draw.rounded_rectangle([(leg_x + 12, c2_y + 10), (leg_x + leg_w - 12, c2_y + 42)], radius=8, fill="#FDE68A")
+    draw.text((leg_x + 30, c2_y + 16), "8 x 25 GbE total (4 por switch)", font=_get_font(11, bold=True), fill="#92400E")
 
-    # Monitor 2: Usuarios / Aplicaciones
-    m2_img = _draw_photorealistic_monitor(105, 88, screen_color=(16, 185, 129, 255))
-    t2_x = left_margin + 880
-    img.paste(m2_img, (t2_x, c1_y), m2_img)
-    draw.text((t2_x - 10, c1_y + 92), "Usuarios / Aplicaciones", font=f_bold, fill="#0F172A")
-    draw.text((t2_x + 6, c1_y + 107), "(APIs / Sentencias)", font=f_micro, fill="#64748B")
-
-    # CAPA 2: SWITCHES DELL S5248F-ON FOTORREALISTAS
-    c2_y = 158
-    sw_w, sw_h = 440, 68
-
-    # Switch 1 Cutout Fotográfico
-    sw1_x = left_margin + 60
-    sw1_img = _draw_photorealistic_switch(sw_w, sw_h)
-    # Sombra del switch
-    draw.rounded_rectangle([(sw1_x + 4, c2_y + 4), (sw1_x + sw_w + 4, c2_y + sw_h + 4)], radius=4, fill="#CBD5E1")
-    img.paste(sw1_img, (sw1_x, c2_y), sw1_img)
-    draw.text((sw1_x + 130, c2_y + sw_h + 6), "Dell S5248F-ON (Switch 1)", font=f_bold, fill="#0F172A")
-
-    # Switch 2 Cutout Fotográfico
-    sw2_x = left_margin + 600
-    sw2_img = _draw_photorealistic_switch(sw_w, sw_h)
-    draw.rounded_rectangle([(sw2_x + 4, c2_y + 4), (sw2_x + sw_w + 4, c2_y + sw_h + 4)], radius=4, fill="#CBD5E1")
-    img.paste(sw2_img, (sw2_x, c2_y), sw2_img)
-    draw.text((sw2_x + 130, c2_y + sw_h + 6), "Dell S5248F-ON (Switch 2)", font=f_bold, fill="#0F172A")
-
-    # Enlace VLT horizontal morado entre switches
-    vlt_start_x = sw1_x + sw_w
-    vlt_end_x = sw2_x
-    vlt_y = c2_y + 34
-    draw.line([(vlt_start_x, vlt_y), (vlt_end_x, vlt_y)], fill="#8B5CF6", width=4)
-    pill_vlt_w = 170
-    pill_vlt_x = vlt_start_x + (vlt_end_x - vlt_start_x - pill_vlt_w) // 2
-    draw.rounded_rectangle([(pill_vlt_x, vlt_y - 12), (pill_vlt_x + pill_vlt_w, vlt_y + 12)], radius=10, fill="#EDE9FE", outline="#8B5CF6", width=1)
-    draw.text((pill_vlt_x + 14, vlt_y - 6), "2 × 100 GbE (VLT Trunk)", font=_get_font(9, bold=True), fill="#6B21A8")
-
-    # Píldora lateral derecha
-    p_tor_x = right_margin_x
-    p_tor_y = c2_y + 16
-    draw.rounded_rectangle([(p_tor_x + 3, p_tor_y + 3), (p_tor_x + 240, p_tor_y + 46)], radius=8, fill="#CBD5E1")
-    draw.rounded_rectangle([(p_tor_x, p_tor_y), (p_tor_x + 238, p_tor_y + 44)], radius=8, fill="#E0F2FE", outline="#0284C7", width=1)
-    draw.text((p_tor_x + 16, p_tor_y + 8), "Alta Disponibilidad ToR", font=f_bold, fill="#0369A1")
-    draw.text((p_tor_x + 16, p_tor_y + 24), "Redundancia Activa L2/L3 Wire-Speed", font=f_micro, fill="#0284C7")
-
-    draw.line([(cloud_x + 60, c1_y + 72), (cloud_x + 60, c2_y), (sw1_x + 200, c2_y)], fill="#2563EB", width=2)
-    draw.line([(cloud_x + 180, c1_y + 72), (cloud_x + 180, c2_y), (sw2_x + 200, c2_y)], fill="#2563EB", width=2)
-    draw.line([(t1_x + 50, c1_y + 88), (t1_x + 50, c2_y + 34), (sw1_x, c2_y + 34)], fill="#10B981", width=2)
-
-    # CAPA 3: SERVIDOR DELL POWEREDGE XE7745 (CHASIS REAL FOTOGRÁFICO)
-    c3_y = 338
-    srv_card_w = 980
-    srv_card_h = 222
-    srv_card_x = left_margin + 60
-
-    # Sombra del contenedor
-    draw.rounded_rectangle([(srv_card_x + 4, c3_y + 4), (srv_card_x + srv_card_w + 4, c3_y + srv_card_h + 4)], radius=8, fill="#CBD5E1")
-    draw.rounded_rectangle([(srv_card_x, c3_y), (srv_card_x + srv_card_w, c3_y + srv_card_h)], radius=8, fill="#FFFFFF", outline="#0284C7", width=2)
-
-    # Píldora superior
-    pill_srv_w = 480
-    pill_srv_x = srv_card_x + (srv_card_w - pill_srv_w) // 2
-    draw.rounded_rectangle([(pill_srv_x, c3_y - 12), (pill_srv_x + pill_srv_w, c3_y + 14)], radius=12, fill="#0057FE", outline="#002781", width=1)
-    draw.text((pill_srv_x + 28, c3_y - 6), "Servidor IA Principal · Dell PowerEdge XE7745 (4U)", font=f_card_title, fill="#FFFFFF")
-
-    # Chasis Fotográfico Real Dell con rejilla panal 3D y emblema cromado
-    srv_bezel_w = srv_card_w - 40
-    srv_bezel_h = 76
-    srv_img = _draw_photorealistic_server_xe7745(srv_bezel_w, srv_bezel_h)
-    img.paste(srv_img, (srv_card_x + 20, c3_y + 24), srv_img)
-
-    # Viñetas
-    col1_x = srv_card_x + 35
-    col2_x = srv_card_x + 510
-    v_y = c3_y + 112
-
-    bullets_col1 = [
-        ("• 2 × Procesadores AMD EPYC 9655", " (192 Cores / 384 Hilos, 2.60 GHz, 384MB Cache)"),
-        ("• 768 GB RAM DDR5-6400 ECC", " (12 × 64 GB RDIMM Alta Velocidad)"),
-        ("• 4 × NVIDIA RTX PRO 6000 Server Edition", " (384 GB VRAM Consolidada GDDR7)"),
+    draw.text((leg_x + 16, c2_y + 52), "Configuración", font=f_bold, fill="#78350F")
+    store_bullets = [
+        "• 12 x SSD NVMe 1.92 TB",
+        "• Controladores duales activos",
+        "• 2 x módulos 4 x 25 GbE",
+        "• Almacenamiento para VMs",
+        "• Alta disponibilidad activa"
     ]
-    bullets_col2 = [
-        ("• 2 × 25 GbE SFP28 LACP Bonding", " (Conexión redundante activo-activo a Switches ToR)"),
-        ("• BOSS-N1 Controller RAID 1", " (2 × M.2 NVMe 480 GB para Sistema Operativo y Boot)"),
-        ("• iDRAC 10 Enterprise", " (Telemetría térmica, monitoreo remoto y soporte ProSupport 48M)"),
-    ]
+    sy = c2_y + 74
+    for b in store_bullets:
+        draw.text((leg_x + 16, sy), b, font=f_micro, fill="#78350F")
+        sy += 19
 
-    for b_bold, b_desc in bullets_col1:
-        draw.text((col1_x, v_y), b_bold, font=f_bold, fill="#0F172A")
-        draw.text((col1_x + draw.textlength(b_bold, font=f_bold), v_y), b_desc, font=f_body, fill="#334155")
-        v_y += 34
+    # ==========================================
+    # CABLES Y CONEXIONES ORTOGONALES
+    # ==========================================
+    for nx in node_xs:
+        cx = nx + node_w // 2
+        draw.line([(sw1_x + sw_s.width//2, sw_y + sw_s.height), (cx - 20, c3_y)], fill="#1D4ED8", width=3)
+        draw.line([(sw2_x + sw_s.width//2, sw_y + sw_s.height), (cx + 20, c3_y)], fill="#1D4ED8", width=3)
 
-    v_y = c3_y + 112
-    for b_bold, b_desc in bullets_col2:
-        draw.text((col2_x, v_y), b_bold, font=f_bold, fill="#0F172A")
-        draw.text((col2_x + draw.textlength(b_bold, font=f_bold), v_y), b_desc, font=f_body, fill="#334155")
-        v_y += 34
+    for nx in node_xs:
+        cx = nx + node_w // 2
+        draw.line([(cx, c3_y + card_h), (store_x + store_s.width//2, c4_y + 10)], fill="#DC2626", width=3)
 
-    # Píldora lateral derecha
-    p_comp_x = right_margin_x
-    p_comp_y = c3_y + 40
-    draw.rounded_rectangle([(p_comp_x + 3, p_comp_y + 3), (p_comp_x + 240, p_comp_y + 54)], radius=8, fill="#CBD5E1")
-    draw.rounded_rectangle([(p_comp_x, p_comp_y), (p_comp_x + 238, p_comp_y + 52)], radius=8, fill="#E0F2FE", outline="#0284C7", width=1)
-    draw.text((p_comp_x + 16, p_comp_y + 10), "4 × 25 GbE hacia Servidor", font=f_bold, fill="#0369A1")
-    draw.text((p_comp_x + 16, p_comp_y + 28), "2 enlaces redundantes por Switch", font=f_micro, fill="#0284C7")
+    draw.line([(m1_x + mon_s.width//2, m1_y + mon_s.height), (sw1_x + 40, sw_y)], fill="#059669", width=2)
+    draw.line([(m1_x + 20, m1_y + mon_s.height), (240, m1_y + mon_s.height)], fill="#059669", width=2)
+    draw.line([(240, m1_y + mon_s.height), (240, c4_y + 30)], fill="#059669", width=2)
+    draw.line([(240, c4_y + 30), (store_x, c4_y + 30)], fill="#059669", width=2)
 
-    draw.line([(sw1_x + 160, c2_y + sw_h), (sw1_x + 160, c3_y), (srv_card_x + 160, c3_y)], fill="#2563EB", width=3)
-    draw.line([(sw1_x + 220, c2_y + sw_h), (sw1_x + 220, c3_y), (srv_card_x + 220, c3_y)], fill="#2563EB", width=3)
-    draw.line([(sw2_x + 160, c2_y + sw_h), (sw2_x + 160, c3_y), (srv_card_x + srv_card_w - 220, c3_y)], fill="#2563EB", width=3)
-    draw.line([(sw2_x + 220, c2_y + sw_h), (sw2_x + 220, c3_y), (srv_card_x + srv_card_w - 160, c3_y)], fill="#2563EB", width=3)
-
-    # CAPA 4: ALMACENAMIENTO PRIMARIO (CHASIS POWERSTORE FOTOGRÁFICO)
-    c4_y = 595
-    st_card_w = 720
-    st_card_h = 175
-    st_card_x = left_margin + 190
-
-    draw.rounded_rectangle([(st_card_x + 4, c4_y + 4), (st_card_x + st_card_w + 4, c4_y + st_card_h + 4)], radius=8, fill="#CBD5E1")
-    draw.rounded_rectangle([(st_card_x, c4_y), (st_card_x + st_card_w, c4_y + st_card_h)], radius=8, fill="#FFFFFF", outline="#D97706", width=2)
-
-    pill_st_w = 440
-    pill_st_x = st_card_x + (st_card_w - pill_st_w) // 2
-    draw.rounded_rectangle([(pill_st_x, c4_y - 12), (pill_st_x + pill_st_w, c4_y + 14)], radius=12, fill="#F59E0B", outline="#B45309", width=1)
-    draw.text((pill_st_x + 24, c4_y - 6), "Matriz Direct-Attach NVMe E3.s Gen 5 (92.16 TB)", font=f_card_title, fill="#FFFFFF")
-
-    # Cutout PowerStore Fotográfico
-    pst_img = _draw_photorealistic_storage_powerstore(st_card_w - 40, 65)
-    img.paste(pst_img, (st_card_x + 20, c4_y + 24), pst_img)
-
-    draw.text((st_card_x + 35, c4_y + 98), "• 12 × SSD NVMe E3.s 7.68 TB Gen 5 Hot-Swap (Capacidad Bruta: 92.16 TB)", font=f_bold, fill="#0F172A")
-    draw.text((st_card_x + 35, c4_y + 120), "• Bus Directo PCIe 5.0 x4 (>14,000 MB/s por disco) sin cuellos de botella de red", font=f_body, fill="#334155")
-    draw.text((st_card_x + 35, c4_y + 142), "• Ingesta ultrarrápida para millones de sentencias jurídicas, base vectorial y pesos LLM", font=f_body, fill="#334155")
-
-    p_st_x = right_margin_x
-    p_st_y = c4_y + 10
-    draw.rounded_rectangle([(p_st_x + 3, p_st_y + 3), (p_st_x + 240, p_st_y + 130)], radius=8, fill="#CBD5E1")
-    draw.rounded_rectangle([(p_st_x, p_st_y), (p_st_x + 238, p_st_y + 128)], radius=8, fill="#FEF3C7", outline="#D97706", width=1)
-    draw.text((p_st_x + 16, p_st_y + 10), "Configuración Almacenamiento", font=f_bold, fill="#92400E")
-    draw.text((p_st_x + 16, p_st_y + 32), "• 12 × NVMe 7.68 TB E3.s", font=f_micro, fill="#78350F")
-    draw.text((p_st_x + 16, p_st_y + 50), "• 92.16 TB Capacidad Total", font=f_micro, fill="#78350F")
-    draw.text((p_st_x + 16, p_st_y + 68), "• Interfaz Direct-Attach CPU", font=f_micro, fill="#78350F")
-    draw.text((p_st_x + 16, p_st_y + 86), "• Latencia ultra-baja <15 µs", font=f_micro, fill="#78350F")
-    draw.text((p_st_x + 16, p_st_y + 104), "• Respaldo BOSS-N1 RAID 1", font=f_micro, fill="#78350F")
-
-    draw.line([(st_card_x + 140, c3_y + srv_card_h), (st_card_x + 140, c4_y)], fill="#DC2626", width=3)
-    draw.line([(st_card_x + st_card_w - 140, c3_y + srv_card_h), (st_card_x + st_card_w - 140, c4_y)], fill="#DC2626", width=3)
-
-    # CAPA 5: SOFTWARE, RAG Y BASE VECTORIAL CON PROFUNDIDAD
-    c5_y = 805
-    mod_w = 460
-    mod_h = 175
-
-    m1_x = left_margin + 60
-    draw.rounded_rectangle([(m1_x + 3, c5_y + 3), (m1_x + mod_w + 3, c5_y + mod_h + 3)], radius=6, fill="#CBD5E1")
-    draw.rounded_rectangle([(m1_x, c5_y), (m1_x + mod_w, c5_y + mod_h)], radius=6, fill="#FFFFFF", outline="#7C3AED", width=2)
-    draw.rounded_rectangle([(m1_x + 20, c5_y - 10), (m1_x + mod_w - 20, c5_y + 14)], radius=10, fill="#7C3AED", outline="#5B21B6")
-    draw.text((m1_x + 40, c5_y - 5), "Milvus Enterprise Vector DB (Acelerada por GPU)", font=_get_font(11, bold=True), fill="#FFFFFF")
-
-    draw.text((m1_x + 20, c5_y + 26), "Funciones de Indexación y Búsqueda Semántica:", font=f_bold, fill="#0F172A")
-    draw.text((m1_x + 20, c5_y + 48), "• Indexación GPU CAGRA / HNSW (<10 ms de latencia)", font=f_body, fill="#334155")
-    draw.text((m1_x + 20, c5_y + 70), "• Capacidad para millones de vectores de sentencias judiciales", font=f_body, fill="#334155")
-    draw.text((m1_x + 20, c5_y + 92), "• Integración con LangChain, LlamaIndex y NVIDIA NeMo", font=f_body, fill="#334155")
-    draw.text((m1_x + 20, c5_y + 114), "• Licencia empresarial con soporte 7×24 por 48 meses", font=f_bold, fill="#7C3AED")
-    draw.text((m1_x + 20, c5_y + 138), "• Resguardo 100% On-Premise (Soberanía Absoluta de Datos)", font=f_micro, fill="#059669")
-
-    m2_x = left_margin + 580
-    draw.rounded_rectangle([(m2_x + 3, c5_y + 3), (m2_x + mod_w + 3, c5_y + mod_h + 3)], radius=6, fill="#CBD5E1")
-    draw.rounded_rectangle([(m2_x, c5_y), (m2_x + mod_w, c5_y + mod_h)], radius=6, fill="#FFFFFF", outline="#7C3AED", width=2)
-    draw.rounded_rectangle([(m2_x + 20, c5_y - 10), (m2_x + mod_w - 20, c5_y + 14)], radius=10, fill="#7C3AED", outline="#5B21B6")
-    draw.text((m2_x + 35, c5_y - 5), "NVIDIA AI Enterprise (NIM Microservicios 70B+)", font=_get_font(11, bold=True), fill="#FFFFFF")
-
-    draw.text((m2_x + 20, c5_y + 26), "Funciones de Inferencia y Pipeline RAG:", font=f_bold, fill="#0F172A")
-    draw.text((m2_x + 20, c5_y + 48), "• Inferencia privada de LLMs 70B+ (Llama 3.1 70B / DeepSeek)", font=f_body, fill="#334155")
-    draw.text((m2_x + 20, c5_y + 70), "• Microservicio PaddleOCR NIM para digitalización jurídica", font=f_body, fill="#334155")
-    draw.text((m2_x + 20, c5_y + 92), "• APIs REST documentadas para integración con sistemas PJENL", font=f_body, fill="#334155")
-    draw.text((m2_x + 20, c5_y + 114), "• Despliegue sobre Kubernetes con soporte Run:AI en sitio", font=f_bold, fill="#7C3AED")
-    draw.text((m2_x + 20, c5_y + 138), "• Tiempo a primer token <2s con concurrencia garantizada", font=f_micro, fill="#059669")
-
-    for dx in range(m1_x + mod_w + 6, m2_x - 6, 10):
-        draw.line([(dx, c5_y + mod_h // 2), (dx + 5, c5_y + mod_h // 2)], fill="#7C3AED", width=3)
-    draw.text((m1_x + mod_w + 14, c5_y + mod_h // 2 - 16), "Flujo RAG", font=_get_font(9, bold=True), fill="#7C3AED")
+    draw.line([(cl_x + 30, cl_y + cloud_s.height), (sw1_x + sw_s.width - 40, sw_y)], fill="#1D4ED8", width=2)
+    draw.line([(cl_x + cloud_s.width - 30, cl_y + cloud_s.height), (sw2_x + 40, sw_y)], fill="#1D4ED8", width=2)
 
     out = io.BytesIO()
     img.save(out, format="PNG", quality=95)
     return out.getvalue()
+
 
 
 # =============================================================================

@@ -17,13 +17,7 @@ let speechRec = null;
 let isRecordingVoice = false;
 
 function defaultTravelRows() {
-  return [
-    { id: "tr1", category: "Avión", description: "Vuelos redondos a sitio", unit_cost: 8000, currency: "MXN", personas: 1, dias: 1, formula_mode: "per_person", cost_type: "Travel Expenses" },
-    { id: "tr2", category: "Comidas", description: "Alimentación diaria por persona", unit_cost: 1500, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_person_day", cost_type: "Travel Expenses" },
-    { id: "tr3", category: "Hotel", description: "Hospedaje por noche", unit_cost: 2000, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_person_day", cost_type: "Travel Expenses" },
-    { id: "tr4", category: "Taxis", description: "Traslados locales Uber / Taxi", unit_cost: 500, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_day", cost_type: "Travel Expenses" },
-    { id: "tr5", category: "Otros", description: "Casetas, estacionamiento e imprevistos", unit_cost: 1000, currency: "MXN", personas: 1, dias: 8, formula_mode: "per_day", cost_type: "Travel Expenses" },
-  ];
+  return [];
 }
 
 function defaultManualCategoryCosts() {
@@ -400,7 +394,87 @@ const PRESETS = {
   },
 };
 
-let appState = JSON.parse(JSON.stringify(PRESETS.chiapas));
+const CLEAN_PROPOSAL_STATE = {
+  metadata: {
+    quote_id: "SCJ2926-A01",
+    company: "",
+    contact: "",
+    email: "",
+    project: "",
+    scope: "Solo suministro",
+    created_by: "Tomas Orozco",
+    author_email: "torozco@mtnet.com.mx",
+    language: "Español",
+    currency: "USD",
+    validity_days: 10,
+    credit_days: 30,
+  },
+  currency_control: {
+    dof_rate: 18.54,
+    protection_days: 90,
+    projected_months: 3.0,
+  },
+  gp_config: {
+    Material: 0.20,
+    "MT Service": 0.40,
+    "Inst. Specialized": 0.25,
+    "Inst. Conduit": 0.25,
+    "Inst. SCS": 0.50,
+    "Travel Expenses": 0.30,
+    "Additional Expenses": 0.20,
+    general_discount: 0.0,
+    mt_service_rate_usd: 52.0,
+    mt_cloud_rate_usd: 78.0,
+  },
+  manual_category_costs: defaultManualCategoryCosts(),
+  travel_table: {
+    include_in_summary: false,
+    personas: 0,
+    dias: 0,
+    avion: 0.0,
+    comidas: 0.0,
+    hotel: 0.0,
+    taxis: 0.0,
+    otros: 0.0,
+    rows: [],
+  },
+  items: [],
+  sections: [
+    { section_id: "1", title: "Equipamiento de Cómputo e Infraestructura" }
+  ],
+  annexes: {
+    excel_notes: {
+      delivery_time: "6-8 semanas",
+      technical_assumptions: "",
+      payment_terms_1: "",
+      payment_terms_2: "",
+      payment_terms_3: "",
+    },
+    word_details: {
+      section_title: "",
+      subtitle: "",
+      antecedentes: "",
+      alcance_tecnico: "",
+      entregables: "",
+    },
+    pptx_details: {
+      cover_title: "",
+      cover_subtitle: "",
+      cover_client_date: "",
+      summary_headline: "",
+      pillar_1_title: "",
+      pillar_1_desc: "",
+      pillar_2_title: "",
+      pillar_2_desc: "",
+      pillar_3_title: "",
+      pillar_3_desc: "",
+      pillar_4_title: "",
+      pillar_4_desc: "",
+    }
+  }
+};
+
+let appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
 let lastCalculated = null;
 
 function fmtMoney(val) {
@@ -1548,7 +1622,9 @@ function clearAllItems() {
     appState.travel_table.otros = 0;
     appState.travel_table.rows = [];
   }
+  appState.manual_category_costs = defaultManualCategoryCosts();
   openSubCostRows = {};
+  populateUIFromState();
   recalculateAndRender();
   showToast("Se limpiaron las partidas, viáticos y gastos adicionales. Parámetros y márgenes listos.");
 }

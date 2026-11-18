@@ -31,10 +31,10 @@ DEFAULT_GP_BY_CATEGORY: Dict[str, float] = {
 DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
     "metadata": {
         "quote_id": "SCJ2926-A01",
-        "company": "GOB. NUEVO LEON",
-        "contact": "Dirección de Informática",
-        "email": "contacto@nl.gob.mx",
-        "project": "Equipos de cómputo",
+        "company": "",
+        "contact": "",
+        "email": "",
+        "project": "",
         "scope": "Solo suministro",
         "created_by": "Tomas Orozco",
         "author_email": "torozco@mtnet.com.mx",
