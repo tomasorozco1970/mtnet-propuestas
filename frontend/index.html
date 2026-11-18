@@ -620,10 +620,10 @@
                 <input type="radio" name="diag-mode" value="conceptual" checked /> 📊 Conceptual Ejecutivo (Cuadros Sencillos para Directores)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#0057FE;margin:0;">
-                <input type="radio" name="diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (Hardware Real Dell / Switches / NVMe)
+                <input type="radio" name="diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (fotos reales de los equipos del proyecto)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#475569;margin:0;">
-                <input type="radio" name="diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Blueprint Modular L2/L3 y Bus PCIe)
+                <input type="radio" name="diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Blueprint con puertos, buses y enlaces)
               </label>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -638,6 +638,22 @@
                 🗑️ Quitar Imagen
               </button>
             </div>
+          </div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label style="font-size:12px;font-weight:600;color:#0F172A;">Descripción de la arquitectura y conexiones para el diagrama</label>
+            <textarea id="diag-description" class="form-control" rows="3" oninput="syncAnnexFromUI()" placeholder="Describe cómo se conecta la solución: p. ej. clúster, almacenamiento direct attach, red de GPUs, alta disponibilidad, respaldo, estaciones de trabajo… (opcional si ya está en el anexo técnico o en el alcance)"></textarea>
+            <div style="font-size:11px;color:#64748B;margin-top:3px;">La IA lee las partidas de la cotización, el anexo/alcance de esta pestaña y esta descripción; investiga en internet los equipos y cómo se conectan, y genera el diagrama. Tarda ~1 minuto.</div>
+          </div>
+          <div id="diagram-ai-warning" style="display:none;margin-bottom:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;font-size:12px;color:#991B1B;"></div>
+          <details id="diagram-summary" style="display:none;margin-bottom:10px;padding:8px 12px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:6px;font-size:12px;color:#0F172A;"></details>
+          <div id="diagram-progress" style="display:none;margin-bottom:10px;padding:10px 12px;background:#EFF6FF;border-radius:6px;border:1px solid #BFDBFE;">
+            <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#1D4ED8;font-weight:600;">
+              <span id="diagram-progress-spin" class="spinner-border spinner-border-sm" style="width:14px;height:14px;border-width:2px;"></span>
+              <span id="diagram-progress-msg">Iniciando…</span>
+              <span id="diagram-progress-pct" style="margin-left:auto;">0%</span>
+            </div>
+            <div style="height:6px;background:#DBEAFE;border-radius:4px;margin-top:8px;overflow:hidden;"><div id="diagram-progress-bar" style="height:100%;width:0%;background:#0057FE;transition:width .6s ease;"></div></div>
+            <ul id="diagram-progress-steps" style="margin:8px 0 0;padding-left:18px;font-size:11.5px;color:#475569;"></ul>
           </div>
           <div id="diagram-preview-container" style="display:none;background:#0B1120;padding:12px;border-radius:8px;text-align:center;">
             <img id="diagram-preview-img" style="max-width:100%;max-height:360px;border-radius:6px;border:1px solid #334155;box-shadow:0 8px 24px rgba(0,0,0,0.3);" />
@@ -787,10 +803,10 @@
                 <input type="radio" name="tab3-diag-mode" value="conceptual" checked /> 📊 Conceptual Ejecutivo (Cuadros Sencillos para Directores)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0057FE;">
-                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (Hardware Real Dell / Switches / NVMe)
+                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (fotos reales de los equipos del proyecto)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#475569;">
-                <input type="radio" name="tab3-diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Blueprint Modular L2/L3 y Bus PCIe)
+                <input type="radio" name="tab3-diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Blueprint con puertos, buses y enlaces)
               </label>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
@@ -803,11 +819,16 @@
               </label>
             </div>
           </div>
-          <div id="tab3-diagram-progress" style="display:none;margin-top:10px;padding:8px 12px;background:#EFF6FF;border-radius:6px;border:1px solid #BFDBFE;">
+          <div id="tab3-diagram-ai-warning" style="display:none;margin-top:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;font-size:12px;color:#991B1B;"></div>
+          <details id="tab3-diagram-summary" style="display:none;margin-top:10px;padding:8px 12px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:6px;font-size:12px;color:#0F172A;"></details>
+          <div id="tab3-diagram-progress" style="display:none;margin-top:10px;padding:10px 12px;background:#EFF6FF;border-radius:6px;border:1px solid #BFDBFE;">
             <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#1D4ED8;font-weight:600;">
-              <span class="spinner-border spinner-border-sm" style="width:14px;height:14px;border-width:2px;"></span>
-              Procesando render con servidores XE7745, aceleradores GPU, switches 100GbE y cableado de fibra óptica...
+              <span id="tab3-diagram-progress-spin" class="spinner-border spinner-border-sm" style="width:14px;height:14px;border-width:2px;"></span>
+              <span id="tab3-diagram-progress-msg">Iniciando…</span>
+              <span id="tab3-diagram-progress-pct" style="margin-left:auto;">0%</span>
             </div>
+            <div style="height:6px;background:#DBEAFE;border-radius:4px;margin-top:8px;overflow:hidden;"><div id="tab3-diagram-progress-bar" style="height:100%;width:0%;background:#0057FE;transition:width .6s ease;"></div></div>
+            <ul id="tab3-diagram-progress-steps" style="margin:8px 0 0;padding-left:18px;font-size:11.5px;color:#475569;"></ul>
           </div>
           <div id="tab3-diagram-preview" style="margin-top:12px;text-align:center;background:#080E1A;padding:12px;border-radius:8px;">
             <img id="tab3-diagram-img" src="" style="max-width:100%;max-height:280px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:none;" />

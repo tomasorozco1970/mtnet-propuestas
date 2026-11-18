@@ -783,6 +783,8 @@ function populateUIFromState() {
   if (justEl) justEl.value = ax.word_details.justificacion_tecnica || ax.word_details.justificacion || "";
   document.getElementById("anx-w-alcance").value = ax.word_details.alcance_tecnico || "";
   document.getElementById("anx-w-entregables").value = ax.word_details.entregables || "";
+  const diagDescInput = document.getElementById("diag-description");
+  if (diagDescInput) diagDescInput.value = ax.diagram_description || "";
 
   document.getElementById("anx-p-cover-title").value = ax.pptx_details.cover_title || "";
   document.getElementById("anx-p-cover-sub").value = ax.pptx_details.cover_subtitle || "";
@@ -865,6 +867,8 @@ function syncAnnexFromUI() {
     payment_terms_3: document.getElementById("anx-xl-pay3").value,
   };
   const justVal = document.getElementById("anx-w-justificacion") ? document.getElementById("anx-w-justificacion").value : "";
+  const diagDescEl = document.getElementById("diag-description");
+  if (diagDescEl) appState.annexes.diagram_description = diagDescEl.value;
   appState.annexes.word_details = {
     section_title: document.getElementById("anx-w-title").value,
     subtitle: document.getElementById("anx-w-subtitle").value,
@@ -1876,170 +1880,238 @@ function applyParsedAnnex(data, scope) {
   populateUIFromState();
 }
 
-async function triggerGenerateDiagram() {
-  const btn = document.getElementById("btn-gen-diagram");
-  const badge = document.getElementById("badge-diagram-status");
-  const container = document.getElementById("diagram-preview-container");
-  const imgEl = document.getElementById("diagram-preview-img");
-  const btnClear = document.getElementById("btn-clear-diagram");
+// ======================================================================
+// DIAGRAMA CON IA: cotización + anexo/descripción -> investigación en internet -> imagen
+// ======================================================================
+const DIAGRAM_PANELS = ["diagram", "tab3-diagram"]; // prefijos de ids de la UI (Tab 2 y Tab 3)
+const DIAGRAM_MODE_LABELS = {
+  conceptual: "📊 Conceptual Ejecutivo",
+  hyperrealistic: "🖼️ Hiperrealista Fotorrealista",
+  technical: "📐 Técnico de Ingeniería",
+  block: "📐 Técnico de Ingeniería",
+};
+let diagramJobRunning = false;
 
-  const modeEl = document.querySelector('input[name="diag-mode"]:checked');
-  const mode = modeEl ? modeEl.value : "block";
-  const origText = btn ? btn.innerHTML : "🎨 Generar";
+function diagramEl(prefix, suffix) {
+  return document.getElementById(`${prefix}-${suffix}`);
+}
 
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> ${mode === "hyperrealistic" ? "Generando Render 3D..." : "Generando Topología..."}`;
+function setDiagramBadges(text, color) {
+  const b2 = document.getElementById("badge-diagram-status");
+  const b3 = document.getElementById("tab3-diagram-badge");
+  [b2, b3].forEach((b) => {
+    if (b) {
+      b.textContent = text;
+      b.style.background = color;
+    }
+  });
+}
+
+function showDiagramWarning(message) {
+  DIAGRAM_PANELS.forEach((p) => {
+    const el = diagramEl(p, "ai-warning");
+    if (!el) return;
+    el.innerHTML = message || "";
+    el.style.display = message ? "block" : "none";
+  });
+}
+
+function renderDiagramProgress(job) {
+  DIAGRAM_PANELS.forEach((p) => {
+    const box = diagramEl(p, "progress");
+    if (!box) return;
+    box.style.display = "block";
+    const pct = Math.max(0, Math.min(100, Math.round(job.progress || 0)));
+    const bar = diagramEl(p, "progress-bar");
+    const msg = diagramEl(p, "progress-msg");
+    const pctEl = diagramEl(p, "progress-pct");
+    const steps = diagramEl(p, "progress-steps");
+    const spin = diagramEl(p, "progress-spin");
+    if (bar) bar.style.width = pct + "%";
+    if (msg) msg.textContent = job.message || "Procesando…";
+    if (pctEl) pctEl.textContent = pct + "%" + (job.elapsed ? ` · ${Math.round(job.elapsed)} s` : "");
+    if (spin) spin.style.display = job.status === "running" ? "inline-block" : "none";
+    if (steps) {
+      steps.innerHTML = (job.steps || [])
+        .map((s) => `<li>${escapeHtml(s.message)}</li>`)
+        .join("");
+    }
+  });
+}
+
+function hideDiagramProgress() {
+  DIAGRAM_PANELS.forEach((p) => {
+    const box = diagramEl(p, "progress");
+    if (box) box.style.display = "none";
+  });
+}
+
+function renderDiagramSummary(summary) {
+  DIAGRAM_PANELS.forEach((p) => {
+    const el = diagramEl(p, "summary");
+    if (!el) return;
+    if (!summary) {
+      el.style.display = "none";
+      el.innerHTML = "";
+      return;
+    }
+    const comps = (summary.components || [])
+      .map((c) => {
+        const name = [c.brand, c.model].filter(Boolean).join(" ") || c.label;
+        return `<li><strong>${c.qty}×</strong> ${escapeHtml(name)} <span style="color:#64748B;">(${escapeHtml(c.type)})</span></li>`;
+      })
+      .join("");
+    const conns = (summary.connections || [])
+      .map(
+        (c) =>
+          `<li>${escapeHtml(c.from)} ⇄ ${escapeHtml(c.to)}: <strong>${c.cable_count}</strong> cable(s) <em>${escapeHtml(c.color)}</em> · ${escapeHtml(c.medium || "")} ${escapeHtml(c.speed || "")}</li>`
+      )
+      .join("");
+    const assumptions = (summary.assumptions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+    const sources = (summary.sources || [])
+      .map((s) => `<li><a href="${escapeHtml(s.uri)}" target="_blank" rel="noopener">${escapeHtml(s.title)}</a></li>`)
+      .join("");
+    const v = summary.verification || {};
+    const vLine =
+      v.ok === true
+        ? "✅ La IA verificó la imagen contra el proyecto."
+        : v.corrected
+        ? `🔧 La IA detectó y corrigió ${(v.issues || []).length} detalle(s).`
+        : v.ok === false
+        ? `⚠️ Detalles pendientes: ${escapeHtml((v.issues || []).join("; "))}`
+        : "ℹ️ Imagen sin verificación automática.";
+    const warns = (summary.warnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+    el.innerHTML = `
+      <summary style="cursor:pointer;font-weight:700;">🔎 Lo que la IA entendió del proyecto: ${escapeHtml(summary.pattern || summary.title || "")}</summary>
+      <div style="margin-top:6px;">${escapeHtml(summary.summary || "")}</div>
+      <div style="margin-top:6px;"><strong>Componentes:</strong><ul style="margin:2px 0 0;padding-left:18px;">${comps}</ul></div>
+      <div style="margin-top:6px;"><strong>Conexiones:</strong><ul style="margin:2px 0 0;padding-left:18px;">${conns || "<li>Sin conexiones definidas</li>"}</ul></div>
+      ${assumptions ? `<div style="margin-top:6px;"><strong>Deducido por buenas prácticas (no estaba en el texto):</strong><ul style="margin:2px 0 0;padding-left:18px;">${assumptions}</ul></div>` : ""}
+      ${sources ? `<div style="margin-top:6px;"><strong>Fuentes consultadas:</strong><ul style="margin:2px 0 0;padding-left:18px;">${sources}</ul></div>` : ""}
+      ${warns ? `<div style="margin-top:6px;color:#92400E;"><strong>Avisos:</strong><ul style="margin:2px 0 0;padding-left:18px;">${warns}</ul></div>` : ""}
+      <div style="margin-top:6px;color:#475569;">${vLine} <span style="color:#94A3B8;">(texto: ${escapeHtml((summary.models || {}).text || "")} · imagen: ${escapeHtml((summary.models || {}).image || "")})</span></div>`;
+    el.style.display = "block";
+  });
+}
+
+function applyDiagramImage(dataUrl) {
+  appState.annexes.architecture_image = dataUrl;
+  const t2 = document.getElementById("diagram-preview-img");
+  const t2c = document.getElementById("diagram-preview-container");
+  const t2x = document.getElementById("btn-clear-diagram");
+  const t3 = document.getElementById("tab3-diagram-img");
+  if (t2) t2.src = dataUrl;
+  if (t2c) t2c.style.display = "block";
+  if (t2x) t2x.style.display = "inline-flex";
+  if (t3) {
+    t3.src = dataUrl;
+    t3.style.display = "inline-block";
   }
-  if (badge) {
-    badge.textContent = "Generando imagen...";
-    badge.style.background = "#D97706";
+}
+
+async function refreshAiStatus() {
+  try {
+    const resp = await fetch(`${API_BASE}/api/ai-status`);
+    if (!resp.ok) return null;
+    const st = await resp.json();
+    if (!st.configured) {
+      showDiagramWarning(
+        "⚠️ <strong>Falta configurar la API de Gemini.</strong> Crea el archivo <code>.env</code> en la carpeta del proyecto con <code>GEMINI_API_KEY=tu_clave</code> (hay un ejemplo en <code>.env.example</code>). No hace falta reiniciar. Sin la clave no se puede generar el diagrama con IA."
+      );
+    } else if (!diagramJobRunning) {
+      showDiagramWarning("");
+    }
+    return st;
+  } catch (e) {
+    return null;
   }
+}
+
+/**
+ * Ejecuta el trabajo de IA en el servidor y muestra el progreso real por etapas.
+ * Devuelve el job terminado ({image_data_url, summary}) o lanza Error con el motivo.
+ */
+async function runDiagramJob(mode) {
+  if (diagramJobRunning) throw new Error("Ya hay un diagrama generándose. Espera a que termine.");
+  diagramJobRunning = true;
+  const buttons = ["btn-gen-diagram", "btn-tab3-gen-diagram"].map((id) => document.getElementById(id)).filter(Boolean);
+  const originals = buttons.map((b) => b.innerHTML);
+  buttons.forEach((b) => {
+    b.disabled = true;
+    b.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Generando con IA…`;
+  });
+  const label = DIAGRAM_MODE_LABELS[mode] || "Diagrama";
+  setDiagramBadges(`Generando ${label} con IA…`, "#D97706");
+  showDiagramWarning("");
+  renderDiagramSummary(null);
 
   try {
     syncStateFromUI();
     syncAnnexFromUI();
     const payload = JSON.parse(JSON.stringify(appState));
-    const resp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
+    if (payload.annexes) delete payload.annexes.architecture_image; // no enviar la imagen anterior
+
+    renderDiagramProgress({ status: "running", progress: 1, message: "Enviando el proyecto a la IA…", steps: [] });
+    const start = await fetch(`${API_BASE}/api/diagram-jobs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ payload, mode }),
     });
+    const startData = await start.json().catch(() => ({}));
+    if (!start.ok) throw new Error(startData.detail || `Error en servidor (${start.status})`);
 
-    if (!resp.ok) {
-      throw new Error(`Error en servidor (${resp.status})`);
-    }
-
-    const data = await resp.json();
-    if (data.image_data_url) {
-      appState.annexes.architecture_image = data.image_data_url;
-      if (imgEl) imgEl.src = data.image_data_url;
-      if (container) container.style.display = "block";
-      if (btnClear) btnClear.style.display = "inline-flex";
-      const diagLabels = {
-        conceptual: { badge: "📊 Conceptual Ejecutivo Listo", toast: "¡Diagrama conceptual ejecutivo (cuadros sencillos para directores) generado con éxito!" },
-        hyperrealistic: { badge: "🖼️ Hiperrealista Fotorrealista Listo", toast: "¡Render fotorrealista de hardware real oficial generado con éxito!" },
-        technical: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
-        block: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
-      };
-      const info = diagLabels[mode] || diagLabels.conceptual;
-
-      if (badge) {
-        badge.textContent = info.badge;
-        badge.style.background = "#10B981";
+    const jobId = startData.job_id;
+    const t0 = Date.now();
+    while (true) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const r = await fetch(`${API_BASE}/api/diagram-jobs/${jobId}`);
+      if (!r.ok) throw new Error(`Se perdió el seguimiento del trabajo (${r.status}).`);
+      const job = await r.json();
+      renderDiagramProgress(job);
+      if (job.summary && job.status === "running") renderDiagramSummary(job.summary);
+      if (job.status === "error") throw new Error(job.error || "La IA no pudo generar el diagrama.");
+      if (job.status === "done") {
+        applyDiagramImage(job.image_data_url);
+        renderDiagramSummary(job.summary);
+        setDiagramBadges(`${label} listo (IA)`, "#10B981");
+        showToast(`¡${label} generado con IA a partir de tu cotización y anexo!`);
+        updateLivePreviews();
+        return job;
       }
-
-      // Sincronizar también la vista en Tab 3
-      const t3Img = document.getElementById("tab3-diagram-img");
-      const t3Badge = document.getElementById("tab3-diagram-badge");
-      if (t3Img) {
-        t3Img.src = data.image_data_url;
-        t3Img.style.display = "inline-block";
-      }
-      if (t3Badge) {
-        t3Badge.textContent = info.badge;
-        t3Badge.style.background = "#10B981";
-      }
-
-      showToast(info.toast);
-      updateLivePreviews();
+      if (Date.now() - t0 > 6 * 60 * 1000) throw new Error("La generación tardó más de 6 minutos. Intenta de nuevo.");
     }
   } catch (err) {
     console.error(err);
-    if (badge) {
-      badge.textContent = "Error al generar";
-      badge.style.background = "#EF4444";
-    }
-    showToast(`No se pudo generar la imagen: ${err.message}`);
+    setDiagramBadges("Error al generar", "#EF4444");
+    showDiagramWarning(`❌ <strong>No se generó el diagrama:</strong> ${escapeHtml(err.message)}`);
+    throw err;
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = origText;
-    }
+    diagramJobRunning = false;
+    buttons.forEach((b, i) => {
+      b.disabled = false;
+      b.innerHTML = originals[i];
+    });
+    setTimeout(hideDiagramProgress, 2500);
+  }
+}
+
+async function triggerGenerateDiagram() {
+  const modeEl = document.querySelector('input[name="diag-mode"]:checked');
+  const mode = modeEl ? modeEl.value : "conceptual";
+  try {
+    await runDiagramJob(mode);
+  } catch (err) {
+    showToast(`No se pudo generar el diagrama: ${err.message}`);
   }
 }
 
 async function generateDiagramFromTab3() {
-  const btn = document.getElementById("btn-tab3-gen-diagram");
-  const badge = document.getElementById("tab3-diagram-badge");
-  const progressBox = document.getElementById("tab3-diagram-progress");
-  const imgEl = document.getElementById("tab3-diagram-img");
-
   const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
   const mode = modeEl ? modeEl.value : "hyperrealistic";
-  const origText = btn ? btn.innerHTML : "🎨 Procesar";
-
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Procesando...`;
-  }
-  if (badge) {
-    badge.textContent = "Procesando render con servidores y conexiones...";
-    badge.style.background = "#D97706";
-  }
-  if (progressBox) progressBox.style.display = "block";
-
   try {
-    syncStateFromUI();
-    syncAnnexFromUI();
-    const payload = JSON.parse(JSON.stringify(appState));
-    const resp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payload, mode }),
-    });
-
-    if (!resp.ok) {
-      throw new Error(`Error en servidor (${resp.status})`);
-    }
-
-    const data = await resp.json();
-    if (data.image_data_url) {
-      appState.annexes.architecture_image = data.image_data_url;
-      if (imgEl) {
-        imgEl.src = data.image_data_url;
-        imgEl.style.display = "inline-block";
-      }
-      const diagLabels = {
-        conceptual: { badge: "📊 Conceptual Ejecutivo Listo", toast: "¡Diagrama conceptual ejecutivo (cuadros sencillos para directores) generado con éxito!" },
-        hyperrealistic: { badge: "🖼️ Hiperrealista Fotorrealista Listo", toast: "¡Render fotorrealista de hardware real oficial generado con éxito!" },
-        technical: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería y bus PCIe generado con éxito!" },
-        block: { badge: "📐 Técnico de Ingeniería Listo", toast: "¡Diagrama técnico de ingeniería generado con éxito!" },
-      };
-      const info = diagLabels[mode] || diagLabels.conceptual;
-
-      if (badge) {
-        badge.textContent = info.badge;
-        badge.style.background = "#10B981";
-      }
-
-      // Sincronizar también Tab 2
-      const tab2Img = document.getElementById("diagram-preview-img");
-      const tab2Cont = document.getElementById("diagram-preview-container");
-      const tab2Badge = document.getElementById("badge-diagram-status");
-      if (tab2Img) tab2Img.src = data.image_data_url;
-      if (tab2Cont) tab2Cont.style.display = "block";
-      if (tab2Badge) {
-        tab2Badge.textContent = info.badge;
-        tab2Badge.style.background = "#10B981";
-      }
-
-      showToast(info.toast);
-      updateLivePreviews();
-    }
+    await runDiagramJob(mode);
   } catch (err) {
-    console.error(err);
-    if (badge) {
-      badge.textContent = "Error al generar";
-      badge.style.background = "#EF4444";
-    }
-    showToast(`No se pudo procesar el render: ${err.message}`);
-  } finally {
-    if (progressBox) progressBox.style.display = "none";
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = origText;
-    }
+    showToast(`No se pudo procesar el diagrama: ${err.message}`);
   }
 }
 
@@ -2348,35 +2420,14 @@ async function exportDocument(format) {
   syncStateFromUI();
   syncAnnexFromUI();
 
-  // Asegurar que si el formato es Word, PPTX o All y no se ha generado el render, se procese automáticamente
+  // Si es Word, PPTX o ZIP y aún no hay diagrama, se genera con IA (con progreso visible) antes de exportar
   if (format !== "excel" && (!appState.annexes || !appState.annexes.architecture_image)) {
-    showToast("🎨 Procesando render de arquitectura con servidores y conexiones...");
+    showToast("🎨 Generando el diagrama con IA antes de exportar (~1 minuto)…");
     try {
       const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
-      const mode = modeEl ? modeEl.value : "conceptual";
-      const diagResp = await fetch(`${API_BASE}/api/generate-diagram-image`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payload: appState, mode }),
-      });
-      if (diagResp.ok) {
-        const diagData = await diagResp.json();
-        if (diagData.image_data_url) {
-          appState.annexes.architecture_image = diagData.image_data_url;
-          const t3Img = document.getElementById("tab3-diagram-img");
-          if (t3Img) {
-            t3Img.src = diagData.image_data_url;
-            t3Img.style.display = "inline-block";
-          }
-          const t3Badge = document.getElementById("tab3-diagram-badge");
-          if (t3Badge) {
-            t3Badge.textContent = "✓ Render Generado y Listo";
-            t3Badge.style.background = "#10B981";
-          }
-        }
-      }
+      await runDiagramJob(modeEl ? modeEl.value : "conceptual");
     } catch (e) {
-      console.warn("Auto-generate diagram before export warning:", e);
+      showToast(`⚠️ Se exportará SIN diagrama: ${e.message}`);
     }
   }
 
@@ -2421,4 +2472,5 @@ async function exportDocument(format) {
 
 window.addEventListener("DOMContentLoaded", () => {
   populateUIFromState();
+  refreshAiStatus();
 });

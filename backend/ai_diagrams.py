@@ -1,0 +1,910 @@
+"""
+Generación de diagramas de arquitectura con IA (Gemini) — ai_diagrams.py
+
+Flujo (cada proyecto es distinto; nada está fijo en el código):
+  1. Lee la cotización (partidas), el anexo técnico y la descripción de la pestaña de Anexos.
+  2. Gemini (texto + Búsqueda de Google) investiga en internet los equipos reales y cómo se conecta
+     la arquitectura descrita (clúster, direct attach, fabric de GPUs, HA, respaldo, etc.) y devuelve
+     una especificación estructurada: componentes, capas y conexiones (con número y color de cables).
+  3. Gemini Imagen/"Nano Banana" genera la imagen del diagrama a partir de esa especificación.
+  4. Gemini revisa la imagen contra el proyecto y, si hay errores materiales, la corrige una vez.
+
+El trabajo corre en un hilo y expone progreso real (por etapas) para que la interfaz lo muestre.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+try:
+    import requests
+except ImportError:  # pragma: no cover
+    requests = None
+
+from PIL import Image
+
+API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
+ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+
+STYLE_REF_FILES = {
+    # Referencia de estilo del usuario (solo para estilo visual; el contenido sale del proyecto)
+    "hyperrealistic": [os.path.join(ASSETS_DIR, "style_refs", "hyperrealistic.png"),
+                       os.path.join(ASSETS_DIR, "dell_hyperrealistic_template.png")],
+    "conceptual": [os.path.join(ASSETS_DIR, "style_refs", "conceptual.png")],
+    "technical": [os.path.join(ASSETS_DIR, "style_refs", "technical.png")],
+}
+
+CABLE_PALETTE = {
+    "azul": "#1D4ED8",
+    "morado": "#8B5CF6",
+    "verde": "#059669",
+    "rojo": "#DC2626",
+    "naranja": "#EA580C",
+    "gris": "#64748B",
+    "cian": "#0891B2",
+}
+
+VALID_MODES = ("hyperrealistic", "conceptual", "technical")
+
+
+class AIDiagramError(Exception):
+    """Error controlado del pipeline de IA (con código para la interfaz)."""
+
+    def __init__(self, message: str, code: str = "AI_ERROR"):
+        super().__init__(message)
+        self.code = code
+
+
+# ---------------------------------------------------------------------------
+# Configuración
+# ---------------------------------------------------------------------------
+def _read_env_file() -> Dict[str, str]:
+    values: Dict[str, str] = {}
+    try:
+        with open(ENV_PATH, "r", encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def _cfg(name: str, default: str = "") -> str:
+    """Variable de entorno o valor en .env (se relee cada vez: no hace falta reiniciar el servidor)."""
+    return os.environ.get(name) or _read_env_file().get(name) or default
+
+
+def get_api_key() -> str:
+    return _cfg("GEMINI_API_KEY") or _cfg("GOOGLE_API_KEY")
+
+
+def text_model() -> str:
+    return _cfg("GEMINI_TEXT_MODEL", "gemini-3-flash-preview")
+
+
+def image_models() -> List[str]:
+    raw = _cfg(
+        "GEMINI_IMAGE_MODEL",
+        "nano-banana-pro-preview,gemini-3-pro-image-preview,gemini-3.1-flash-image-preview,gemini-nano-banana-2.1",
+    )
+    return [m.strip() for m in raw.split(",") if m.strip()]
+
+
+def verify_enabled() -> bool:
+    return _cfg("GEMINI_VERIFY", "1").strip() not in ("0", "false", "no")
+
+
+def ai_status() -> Dict[str, Any]:
+    return {
+        "configured": bool(get_api_key()) and requests is not None,
+        "has_key": bool(get_api_key()),
+        "text_model": text_model(),
+        "image_models": image_models(),
+        "verify": verify_enabled(),
+        "env_path": ENV_PATH,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Llamadas HTTP a Gemini
+# ---------------------------------------------------------------------------
+def _redact(msg: str) -> str:
+    key = get_api_key()
+    return msg.replace(key, "***") if key else msg
+
+
+def _post(model: str, body: Dict[str, Any], timeout: int, retries: int = 2) -> Dict[str, Any]:
+    if requests is None:
+        raise AIDiagramError("Falta la librería 'requests' (pip install requests).", "NO_REQUESTS")
+    key = get_api_key()
+    if not key:
+        raise AIDiagramError("No hay API key de Gemini configurada.", "NO_API_KEY")
+    url = f"{API_ROOT}/{model}:generateContent"
+    headers = {"Content-Type": "application/json", "x-goog-api-key": key}
+    last_err = ""
+    for attempt in range(retries + 1):
+        try:
+            resp = requests.post(url, headers=headers, json=body, timeout=(15, timeout))
+        except requests.exceptions.RequestException as exc:
+            last_err = _redact(str(exc))
+            if attempt < retries:
+                time.sleep(2 * (attempt + 1))
+                continue
+            raise AIDiagramError(f"No se pudo conectar con Gemini: {last_err}", "NETWORK")
+        if resp.status_code == 200:
+            return resp.json()
+        try:
+            detail = resp.json().get("error", {}).get("message", resp.text[:300])
+        except Exception:
+            detail = resp.text[:300]
+        last_err = _redact(f"HTTP {resp.status_code}: {detail}")
+        if resp.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+            time.sleep(3 * (attempt + 1))
+            continue
+        code = {400: "BAD_REQUEST", 401: "BAD_KEY", 403: "FORBIDDEN", 404: "MODEL_NOT_FOUND", 429: "QUOTA"}.get(
+            resp.status_code, "API_ERROR"
+        )
+        raise AIDiagramError(f"Gemini ({model}) respondió {last_err}", code)
+    raise AIDiagramError(last_err or "Error desconocido de Gemini", "API_ERROR")
+
+
+def _text_of(data: Dict[str, Any]) -> str:
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+    return "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+
+
+def _grounding_sources(data: Dict[str, Any]) -> List[Dict[str, str]]:
+    out: List[Dict[str, str]] = []
+    try:
+        chunks = data["candidates"][0].get("groundingMetadata", {}).get("groundingChunks", [])
+    except (KeyError, IndexError, TypeError):
+        return out
+    seen = set()
+    for ch in chunks:
+        web = ch.get("web") or {}
+        uri = web.get("uri")
+        if uri and uri not in seen:
+            seen.add(uri)
+            out.append({"title": web.get("title", uri), "uri": uri})
+    return out[:12]
+
+
+def _extract_json(text: str) -> Optional[Dict[str, Any]]:
+    if not text:
+        return None
+    t = text.strip()
+    t = re.sub(r"^```(?:json)?\s*", "", t)
+    t = re.sub(r"\s*```$", "", t)
+    try:
+        return json.loads(t)
+    except Exception:
+        pass
+    start = t.find("{")
+    if start == -1:
+        return None
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(t[start:])
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        end = t.rfind("}")
+        if end > start:
+            try:
+                return json.loads(t[start : end + 1])
+            except Exception:
+                return None
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 1. Resumen del proyecto (cotización + anexo + descripción)
+# ---------------------------------------------------------------------------
+def build_project_brief(payload: Dict[str, Any]) -> Dict[str, Any]:
+    meta = payload.get("metadata", {}) or {}
+    ann = payload.get("annexes", {}) or {}
+    wd = ann.get("word_details", {}) or {}
+    xl = ann.get("excel_notes", {}) or {}
+    pp = ann.get("pptx_details", {}) or {}
+
+    items: List[Dict[str, Any]] = []
+    for it in payload.get("items", []) or []:
+        try:
+            qty = float(it.get("qty") or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        if qty <= 0:
+            continue  # partida inactiva en la cotización
+        items.append(
+            {
+                "codigo": str(it.get("code", "")),
+                "marca": str(it.get("vendor", "")),
+                "numero_parte": str(it.get("part_number", "")),
+                "descripcion": str(it.get("description", ""))[:600],
+                "cantidad": qty if qty != int(qty) else int(qty),
+                "unidad": str(it.get("unit", "")),
+                "tipo_costo": str(it.get("cost_type", "")),
+            }
+        )
+
+    def clean(v: Any) -> str:
+        return str(v or "").strip()
+
+    texts = {
+        "descripcion_para_el_diagrama": clean(ann.get("diagram_description")),
+        "alcance_tecnico": clean(wd.get("alcance_tecnico")),
+        "antecedentes": clean(wd.get("antecedentes")),
+        "justificacion": clean(wd.get("justificacion_tecnica") or wd.get("justificacion")),
+        "subtitulo": clean(wd.get("subtitle")),
+        "entregables": clean(wd.get("entregables")),
+        "supuestos_tecnicos": clean(xl.get("technical_assumptions")),
+        "situacion_actual": "\n".join(pp.get("current_situation", []) or []),
+        "solucion_propuesta": "\n".join(pp.get("proposed_solution", []) or []),
+    }
+    texts = {k: v for k, v in texts.items() if v}
+
+    brief = {
+        "cliente": clean(meta.get("company")),
+        "proyecto": clean(meta.get("project")),
+        "folio": clean(meta.get("quote_id")),
+        "alcance_comercial": clean(meta.get("scope")),
+        "partidas": items,
+        "textos": texts,
+    }
+    if not items and not texts:
+        raise AIDiagramError(
+            "No hay partidas con cantidad mayor a 0 ni anexo/descripción. Captura la cotización o describe "
+            "la arquitectura en la pestaña de Anexos para poder generar el diagrama.",
+            "EMPTY_PROJECT",
+        )
+    return brief
+
+
+def _brief_to_text(brief: Dict[str, Any]) -> str:
+    lines = [
+        f"CLIENTE: {brief['cliente'] or '(no indicado)'}",
+        f"PROYECTO: {brief['proyecto'] or '(no indicado)'}",
+        f"FOLIO: {brief['folio'] or '(no indicado)'}",
+        f"ALCANCE COMERCIAL: {brief['alcance_comercial'] or '(no indicado)'}",
+        "",
+        "PARTIDAS DE LA COTIZACIÓN (solo equipos/servicios con cantidad > 0):",
+    ]
+    if brief["partidas"]:
+        for p in brief["partidas"]:
+            lines.append(
+                f"- [{p['codigo']}] {p['cantidad']} {p['unidad']} · marca: {p['marca'] or 's/m'} · "
+                f"parte: {p['numero_parte'] or 's/n'} · tipo: {p['tipo_costo'] or 's/t'} · {p['descripcion']}"
+            )
+    else:
+        lines.append("(sin partidas; guíate por el anexo/descripción)")
+    lines.append("")
+    labels = {
+        "descripcion_para_el_diagrama": "DESCRIPCIÓN DE LA ARQUITECTURA Y CONEXIONES (escrita por el preventa — PRIORIDAD MÁXIMA)",
+        "alcance_tecnico": "ALCANCE TÉCNICO / ANEXO TÉCNICO",
+        "antecedentes": "ANTECEDENTES",
+        "justificacion": "JUSTIFICACIÓN TECNOLÓGICA",
+        "subtitulo": "SUBTÍTULO",
+        "entregables": "ENTREGABLES",
+        "supuestos_tecnicos": "SUPUESTOS TÉCNICOS",
+        "situacion_actual": "SITUACIÓN ACTUAL",
+        "solucion_propuesta": "SOLUCIÓN PROPUESTA",
+    }
+    for k, v in brief["textos"].items():
+        lines.append(f"## {labels.get(k, k.upper())}\n{v[:6000]}\n")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# 2. Investigación y especificación de topología
+# ---------------------------------------------------------------------------
+RESEARCH_SYSTEM = """Eres un arquitecto de soluciones de TI senior de preventa (redes, servidores, almacenamiento, \
+cómputo de usuario final, IA/GPU, virtualización, ciberseguridad). Recibes la cotización y el anexo técnico / \
+descripción de UN proyecto y debes definir la arquitectura física y lógica que se dibujará en un diagrama.
+
+REGLAS
+1. La fuente de verdad es SOLO el proyecto recibido (partidas + anexo + descripción). Usa exactamente las marcas y \
+modelos que aparecen (o resuélvelos por el número de parte). NUNCA asumas ni inventes una marca: si un equipo no trae \
+marca/modelo, descríbelo en genérico (p. ej. "Switch 48 puertos 10 GbE") y deja brand/model vacíos.
+2. No agregues equipos que no estén en la cotización/anexo. Solo se permiten elementos de contexto sin costo \
+(p. ej. "Red corporativa / usuarios", "Internet") cuando el texto los mencione o la arquitectura los requiera, y \
+los servicios (instalación, garantía, soporte) NO son equipos: no los dibujes.
+3. USA LA BÚSQUEDA EN INTERNET para: (a) confirmar las especificaciones reales de cada modelo (factor de forma en U, \
+puertos y velocidades, bahías, GPUs, procesadores) y cómo se ve su frente físicamente; (b) investigar cómo se conecta \
+normalmente el tipo de arquitectura descrita (clúster/hiperconvergencia, almacenamiento direct attach SAS/NVMe, SAN, \
+fabric de GPUs NVLink/InfiniBand/RoCE, alta disponibilidad VLT/MLAG/stack, respaldo/replicación, estaciones de \
+trabajo, Wi-Fi, etc.) y aplícalo con los puertos reales de los equipos cotizados.
+4. Si el anexo o la descripción dicen cómo se conectan los equipos, respétalo literalmente. Todo lo que deduzcas por \
+buenas prácticas va en "assumptions".
+5. Conexiones: un registro por enlace lógico. "cable_count" = número de cables físicos reales (derívalo de los \
+puertos: p. ej. 2 NICs de 25 GbE a cada uno de 2 switches = 2 cables por switch). Máximo 8 por registro; si hay más, \
+usa 8 y explica el total real en "label". "color" debe ser UNO de: azul (datos/LAN), morado (interconexión entre \
+switches / alta velocidad), verde (gestión/OOB), rojo (almacenamiento: SAN, direct attach, NVMe-oF), naranja \
+(fabric de GPUs / HPC), gris (respaldo/replicación, se dibuja punteado), cian (WAN/Internet).
+6. Capas: agrupa los componentes de arriba hacia abajo en las capas que realmente apliquen al proyecto (p. ej. \
+Usuarios, Red, Cómputo, Almacenamiento, Respaldo, Software/Plataforma). No fuerces capas vacías.
+7. Si la cantidad de un equipo es grande (p. ej. 50 laptops) pon la cantidad real en qty; el dibujo mostrará pocas \
+unidades con una insignia "×N".
+8. Textos cortos, en español de México. "front_appearance" describe en inglés, de forma concreta, cómo se ve el frente \
+real del equipo (bisel, bahías, puertos, LEDs, color, logotipo físico real) para dibujarlo fotorrealista.
+
+SALIDA: responde ÚNICAMENTE con un objeto JSON válido (sin markdown, sin comentarios) con este esquema:
+{
+ "title": "título corto del diagrama",
+ "pattern": "tipo de arquitectura (p. ej. Clúster de 3 nodos con almacenamiento compartido)",
+ "summary": "2-3 frases de lo que hace la solución",
+ "layers": [{"id": "L1", "name": "Nombre de capa", "component_ids": ["c1","c2"]}],
+ "components": [{"id": "c1", "type": "switch|server|storage|workstation|laptop|desktop|monitor|firewall|access_point|ups|rack|gpu|backup|cloud|users|software|other",
+   "brand": "", "model": "", "label": "nombre corto para el diagrama", "qty": 1, "form_factor": "1U|2U|4U|tower|laptop|n/a",
+   "specs": ["spec corta 1", "spec corta 2"], "front_appearance": "..."}],
+ "connections": [{"from": "c1", "to": "c2", "cable_count": 2, "color": "azul", "medium": "DAC SFP28 | fibra OM4 | RJ45 Cat6A | SAS | ...",
+   "speed": "25 GbE", "purpose": "para qué sirve", "label": "texto corto del enlace"}],
+ "legend": [{"color": "azul", "meaning": "significado en este proyecto"}],
+ "assumptions": ["conexiones o supuestos deducidos que NO estaban en el texto"],
+ "notes": ""
+}"""
+
+
+def _normalize_spec(spec: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    warnings: List[str] = []
+    comps_in = spec.get("components") or []
+    comps: List[Dict[str, Any]] = []
+    ids = set()
+    for i, c in enumerate(comps_in):
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("id") or f"c{i+1}")
+        if cid in ids:
+            cid = f"{cid}_{i}"
+        ids.add(cid)
+        try:
+            qty = max(1, int(float(c.get("qty") or 1)))
+        except (TypeError, ValueError):
+            qty = 1
+        comps.append(
+            {
+                "id": cid,
+                "type": str(c.get("type") or "other").lower(),
+                "brand": str(c.get("brand") or "").strip(),
+                "model": str(c.get("model") or "").strip(),
+                "label": str(c.get("label") or c.get("model") or cid).strip(),
+                "qty": qty,
+                "form_factor": str(c.get("form_factor") or "").strip(),
+                "specs": [str(s) for s in (c.get("specs") or []) if str(s).strip()][:6],
+                "front_appearance": str(c.get("front_appearance") or "").strip(),
+            }
+        )
+    if not comps:
+        raise AIDiagramError("La IA no identificó ningún componente en la cotización/anexo.", "NO_COMPONENTS")
+
+    conns: List[Dict[str, Any]] = []
+    for cn in spec.get("connections") or []:
+        if not isinstance(cn, dict):
+            continue
+        a, b = str(cn.get("from", "")), str(cn.get("to", ""))
+        if a not in ids or b not in ids or a == b:
+            warnings.append(f"Se descartó una conexión con componentes inexistentes ({a} → {b}).")
+            continue
+        try:
+            count = int(float(cn.get("cable_count") or 1))
+        except (TypeError, ValueError):
+            count = 1
+        count = max(1, min(count, 8))
+        color = str(cn.get("color") or "gris").lower().strip()
+        if color not in CABLE_PALETTE:
+            color = "gris"
+        conns.append(
+            {
+                "from": a,
+                "to": b,
+                "cable_count": count,
+                "color": color,
+                "medium": str(cn.get("medium") or "").strip(),
+                "speed": str(cn.get("speed") or "").strip(),
+                "purpose": str(cn.get("purpose") or "").strip(),
+                "label": str(cn.get("label") or "").strip(),
+            }
+        )
+
+    layers: List[Dict[str, Any]] = []
+    placed = set()
+    for ly in spec.get("layers") or []:
+        if not isinstance(ly, dict):
+            continue
+        cids = [str(x) for x in (ly.get("component_ids") or []) if str(x) in ids]
+        placed.update(cids)
+        if cids:
+            layers.append({"id": str(ly.get("id") or f"L{len(layers)+1}"), "name": str(ly.get("name") or "Capa"), "component_ids": cids})
+    leftovers = [c["id"] for c in comps if c["id"] not in placed]
+    if leftovers:
+        layers.append({"id": f"L{len(layers)+1}", "name": "Otros componentes", "component_ids": leftovers})
+
+    used_colors = {c["color"] for c in conns}
+    legend = []
+    for lg in spec.get("legend") or []:
+        if isinstance(lg, dict):
+            col = str(lg.get("color", "")).lower().strip()
+            if col in used_colors:
+                legend.append({"color": col, "meaning": str(lg.get("meaning") or "")})
+    have = {lg["color"] for lg in legend}
+    for col in sorted(used_colors - have):
+        legend.append({"color": col, "meaning": ""})
+
+    clean = {
+        "title": str(spec.get("title") or "Arquitectura de la solución"),
+        "pattern": str(spec.get("pattern") or ""),
+        "summary": str(spec.get("summary") or ""),
+        "layers": layers,
+        "components": comps,
+        "connections": conns,
+        "legend": legend,
+        "assumptions": [str(a) for a in (spec.get("assumptions") or []) if str(a).strip()][:10],
+        "notes": str(spec.get("notes") or ""),
+    }
+    return clean, warnings
+
+
+def research_topology(brief: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, str]], List[str]]:
+    user_text = (
+        "Analiza este proyecto, investiga en internet lo necesario y devuelve el JSON de la arquitectura.\n\n"
+        + _brief_to_text(brief)
+    )
+    body = {
+        "systemInstruction": {"parts": [{"text": RESEARCH_SYSTEM}]},
+        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+        "tools": [{"google_search": {}}],
+        "generationConfig": {"temperature": 0.2},
+    }
+    try:
+        data = _post(text_model(), body, timeout=150)
+    except AIDiagramError as exc:
+        if exc.code in ("QUOTA", "BAD_REQUEST", "FORBIDDEN", "API_ERROR", "MODEL_NOT_FOUND"):
+            # Reintentar con el conocimiento intrínseco del modelo sin búsqueda web
+            body_fallback = {
+                "systemInstruction": {"parts": [{"text": RESEARCH_SYSTEM}]},
+                "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+                "generationConfig": {"temperature": 0.2},
+            }
+            data = _post(text_model(), body_fallback, timeout=150)
+        else:
+            raise
+    sources = _grounding_sources(data)
+    raw = _text_of(data)
+    spec = _extract_json(raw)
+
+    if spec is None:  # reparación: convertir la respuesta a JSON válido
+        repair_body = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "text": "Convierte el siguiente texto en un único objeto JSON válido que respete el esquema "
+                            "indicado en las instrucciones. No agregues información nueva.\n\nESQUEMA:\n"
+                            + RESEARCH_SYSTEM.split("SALIDA:")[-1]
+                            + "\n\nTEXTO:\n"
+                            + raw[:12000]
+                        }
+                    ],
+                }
+            ],
+            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+        }
+        spec = _extract_json(_text_of(_post(text_model(), repair_body, timeout=90)))
+    if spec is None:
+        raise AIDiagramError("La IA no devolvió una especificación de arquitectura válida. Intenta de nuevo.", "BAD_SPEC")
+
+    clean, warnings = _normalize_spec(spec)
+    return clean, sources, warnings
+
+
+# ---------------------------------------------------------------------------
+# 3. Prompt de imagen por estilo
+# ---------------------------------------------------------------------------
+def _spec_to_prompt_text(spec: Dict[str, Any]) -> str:
+    by_id = {c["id"]: c for c in spec["components"]}
+    L: List[str] = [f"TÍTULO: {spec['title']}", f"ARQUITECTURA: {spec['pattern']}", ""]
+    L.append("CAPAS (de arriba hacia abajo) Y COMPONENTES:")
+    for ly in spec["layers"]:
+        L.append(f"* Capa «{ly['name']}»:")
+        for cid in ly["component_ids"]:
+            c = by_id[cid]
+            name = " ".join(x for x in [c["brand"], c["model"]] if x) or c["label"]
+            qty = f"{c['qty']}× " if c["qty"] > 1 else "1× "
+            specs = "; ".join(c["specs"])
+            L.append(
+                f"   - [{c['id']}] {qty}{name} — tipo: {c['type']}"
+                + (f", {c['form_factor']}" if c["form_factor"] else "")
+                + (f" — specs a rotular: {specs}" if specs else "")
+                + (f" — aspecto frontal real: {c['front_appearance']}" if c["front_appearance"] else "")
+                + f" — etiqueta: «{c['label']}»"
+            )
+    L.append("")
+    L.append("CONEXIONES (dibujar EXACTAMENTE esta cantidad de cables por enlace, cada cable como una línea separada):")
+    for cn in spec["connections"]:
+        a, b = by_id[cn["from"]], by_id[cn["to"]]
+        L.append(
+            f"   - {a['label']} ⇄ {b['label']}: {cn['cable_count']} cable(s) color {cn['color'].upper()} "
+            f"({CABLE_PALETTE[cn['color']]}) — {cn['medium']} {cn['speed']} — etiqueta: «{cn['label'] or cn['speed']}»"
+            + (" — línea punteada" if cn["color"] == "gris" else "")
+        )
+    L.append("")
+    L.append("LEYENDA (solo estos colores):")
+    for lg in spec["legend"]:
+        L.append(f"   - {lg['color'].upper()} ({CABLE_PALETTE[lg['color']]}): {lg['meaning']}")
+    return "\n".join(L)
+
+
+COMMON_RULES = """REGLAS ESTRICTAS
+- Dibuja SOLO los componentes listados, con sus cantidades. No inventes equipos, modelos, números ni marcas.
+- Los equipos muestran la marca/logotipo SOLO si ese logotipo existe físicamente en el producto real de esa marca; \
+si la marca no está indicada, dibuja el equipo sin logotipo.
+- Si un equipo tiene qty mayor a 4, muestra 3 unidades escalonadas y una insignia «×N» con la cantidad real.
+- Todo el texto en español, nítido, bien escrito y legible a tamaño completo (sin texto ilegible, sin letras inventadas).
+- Imagen apaisada 16:9, composición ordenada, sin elementos decorativos innecesarios, sin marcas de agua.
+- Las imágenes de referencia adjuntas son SOLO referencia de estilo visual y calidad; NO copies sus equipos, marcas, \
+textos ni proyecto: el contenido sale exclusivamente de la especificación de abajo."""
+
+STYLE_BLOCKS = {
+    "hyperrealistic": """ESTILO: DIAGRAMA HIPERREALISTA FOTOGRÁFICO de infraestructura (como el de la imagen de referencia).
+- Cada equipo se muestra como una FOTOGRAFÍA realista de su frente (vista frontal ortogonal, recorte limpio con \
+sombra suave), fiel al modelo real: factor de forma (1U/2U/4U/torre/laptop), bisel, bahías de discos, puertos, LEDs, \
+orejas de rack, metal y plástico con texturas reales. NO íconos planos, NO cajas vectoriales, NO caricatura 3D.
+- Capas como franjas horizontales de color pastel (una distinta por capa) con el título de la capa a la izquierda \
+en negrita; el orden de arriba hacia abajo es el indicado.
+- Bajo o junto a cada equipo: nombre del modelo en negrita y 2-4 líneas cortas con sus especificaciones clave.
+- CABLES: líneas ortogonales (ángulos rectos, esquinas redondeadas) que salen de puertos reales y llegan a puertos \
+reales; UNA línea visible por cada cable físico, en el color indicado; etiqueta corta (velocidad/medio) en cada grupo.
+- Recuadro de leyenda de conexiones arriba a la derecha (fondo azul marino con esquinas redondeadas) con los colores \
+usados.
+- Fondo blanco limpio, iluminación de estudio, aspecto profesional de preventa.""",
+    "conceptual": """ESTILO: DIAGRAMA CONCEPTUAL EJECUTIVO para directivos que NO saben de TI.
+- Solo cuadros redondeados estilizados con profundidad suave (sombra) y colores sobrios (azul, verde, ámbar, morado); \
+sin fotografías ni detalle técnico.
+- Cada cuadro: un título claro y UNA descripción muy breve en lenguaje sencillo (qué hace y cuántos hay, p. ej. «3 \
+servidores»). Puedes poner el modelo en letra pequeña.
+- Conexiones simples: flechas/líneas gruesas limpias entre cuadros; no dibujes cada cable, indica el número en una \
+etiqueta corta si es relevante.
+- Diseño ordenado y aireado, que se entienda en 5 segundos.""",
+    "technical": """ESTILO: DIAGRAMA TÉCNICO DE INGENIERÍA tipo blueprint (fondo azul marino oscuro #071326, cuadrícula tenue, líneas \
+y texto en cian/blanco, tipografía técnica).
+- Bloques modulares por capa con el modelo exacto y sus especificaciones clave (CPU, RAM, GPUs, puertos, bahías, buses \
+como PCIe/NVMe/SAS cuando apliquen).
+- Conexiones a nivel puerto: cada cable como línea individual con su color, etiqueta de velocidad/medio (p. ej. \
+25GbE SFP28 DAC), agregaciones (LACP/VLT/MLAG) y protocolos cuando aplique.
+- Leyenda de colores de cables en una esquina. Aspecto de plano de ingeniería profesional.""",
+}
+
+
+def build_image_prompt(spec: Dict[str, Any], mode: str, brief: Dict[str, Any], fix_issues: Optional[List[str]] = None) -> str:
+    head = (
+        f"Genera UNA imagen de un diagrama de arquitectura para la propuesta «{brief['proyecto'] or spec['title']}» "
+        f"del cliente «{brief['cliente'] or 'cliente'}».\n\n"
+    )
+    prompt = head + STYLE_BLOCKS[mode] + "\n\n" + COMMON_RULES + "\n\nESPECIFICACIÓN DEL PROYECTO\n" + _spec_to_prompt_text(spec)
+    if fix_issues:
+        prompt += (
+            "\n\nCORRECCIONES OBLIGATORIAS: la imagen adjunta es la versión anterior. Reprodúcela manteniendo el estilo y la "
+            "composición, pero corrige TODO esto:\n" + "\n".join(f"- {i}" for i in fix_issues)
+        )
+    return prompt
+
+
+# ---------------------------------------------------------------------------
+# 4. Imagen: generación, normalización y verificación
+# ---------------------------------------------------------------------------
+def _load_ref(mode: str) -> List[Dict[str, Any]]:
+    refs: List[Dict[str, Any]] = []
+    for path in STYLE_REF_FILES.get(mode, []):
+        if os.path.exists(path):
+            try:
+                im = Image.open(path).convert("RGB")
+                im.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=88)
+                refs.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(buf.getvalue()).decode()}})
+                break
+            except Exception:
+                continue
+    return refs
+
+
+def _png_to_part(png: bytes) -> Dict[str, Any]:
+    return {"inline_data": {"mime_type": "image/png", "data": base64.b64encode(png).decode()}}
+
+
+def _image_from_response(data: Dict[str, Any]) -> Optional[bytes]:
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    found = None
+    for p in parts:
+        blob = p.get("inlineData") or p.get("inline_data")
+        if blob and blob.get("data"):
+            found = base64.b64decode(blob["data"])
+    return found
+
+
+def generate_image(prompt: str, ref_parts: List[Dict[str, Any]]) -> Tuple[bytes, str]:
+    last_error: Optional[AIDiagramError] = None
+    for model in image_models():
+        cfg_variants: List[Dict[str, Any]] = []
+        base_cfg = {"responseModalities": ["TEXT", "IMAGE"]}
+        if "gemini-3" in model:
+            cfg_variants.append({**base_cfg, "imageConfig": {"aspectRatio": "16:9", "imageSize": "2K"}})
+        cfg_variants.append({**base_cfg, "imageConfig": {"aspectRatio": "16:9"}})
+        cfg_variants.append(base_cfg)
+        for cfg in cfg_variants:
+            body = {"contents": [{"role": "user", "parts": [{"text": prompt}] + ref_parts}], "generationConfig": cfg}
+            try:
+                data = _post(model, body, timeout=240)
+            except AIDiagramError as exc:
+                last_error = exc
+                if exc.code == "BAD_REQUEST":
+                    continue  # probar sin imageSize / sin imageConfig
+                break  # modelo no disponible, sin cuota, etc. → siguiente modelo
+            img = _image_from_response(data)
+            if img:
+                return img, model
+            reason = ""
+            try:
+                reason = data["candidates"][0].get("finishReason", "") or data.get("promptFeedback", {}).get("blockReason", "")
+            except Exception:
+                pass
+            last_error = AIDiagramError(
+                f"{model} no devolvió imagen ({reason or 'sin detalle'}): {_text_of(data)[:200]}", "NO_IMAGE"
+            )
+            break
+    if last_error and last_error.code == "QUOTA":
+        raise AIDiagramError(
+            "Tu API Key de Google AI Studio está en el Plan Gratuito (Free Tier), el cual tiene límite 0 para modelos de imagen (Nano Banana / Gemini Image). "
+            "Para generar imágenes con IA, activa la facturación ('Pay-as-you-go') en tu consola de Google AI Studio (https://aistudio.google.com/). "
+            "Mientras tanto, puedes cargar tu diagrama directamente con el botón 'Subir Imagen'.",
+            code="QUOTA_FREE_TIER",
+        )
+    raise last_error or AIDiagramError("No se pudo generar la imagen con ningún modelo disponible.", "NO_IMAGE")
+
+
+def normalize_image(raw: bytes) -> bytes:
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    w, h = im.size
+    target = 16 / 9
+    if abs((w / h) - target) / target > 0.03:
+        if w / h < target:
+            nw, nh = int(round(h * target)), h
+        else:
+            nw, nh = w, int(round(w / target))
+        canvas = Image.new("RGB", (nw, nh), im.getpixel((2, 2)))
+        canvas.paste(im, ((nw - w) // 2, (nh - h) // 2))
+        im = canvas
+    if im.width > 2400:
+        im = im.resize((2400, int(round(2400 * im.height / im.width))), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+def verify_image(png: bytes, spec: Dict[str, Any], mode: str) -> Dict[str, Any]:
+    compact = {
+        "capas": [l["name"] for l in spec["layers"]],
+        "componentes": [
+            {"etiqueta": c["label"], "marca": c["brand"], "modelo": c["model"], "cantidad": c["qty"]} for c in spec["components"]
+        ],
+        "conexiones": [
+            {"de": cn["from"], "a": cn["to"], "cables": cn["cable_count"], "color": cn["color"]} for cn in spec["connections"]
+        ],
+    }
+    ids = {c["id"]: c["label"] for c in spec["components"]}
+    for cn in compact["conexiones"]:
+        cn["de"], cn["a"] = ids.get(cn["de"], cn["de"]), ids.get(cn["a"], cn["a"])
+    ask = (
+        "Eres revisor de calidad de diagramas de preventa. Compara la IMAGEN con la ESPECIFICACIÓN y responde SOLO con "
+        'JSON: {"ok": true|false, "issues": ["..."]}. Marca ok=false únicamente por problemas MATERIALES: componentes '
+        "faltantes o extras, cantidades incorrectas, número o color de cables que no coincide con la especificación, "
+        "texto ilegible/con errores de ortografía, marcas o logotipos que no corresponden, o equipos que no se parecen al "
+        "tipo indicado. Cada issue debe ser una instrucción concreta de corrección (máx. 10). Estilo solicitado: " + mode + ".\n\n"
+        "ESPECIFICACIÓN:\n" + json.dumps(compact, ensure_ascii=False)
+    )
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": ask}, _png_to_part(png)]}],
+        "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+    }
+    res = _extract_json(_text_of(_post(text_model(), body, timeout=90, retries=1)))
+    if not res:
+        return {"ok": None, "issues": []}
+    issues = [str(i) for i in (res.get("issues") or []) if str(i).strip()][:10]
+    return {"ok": bool(res.get("ok")) if not issues else False, "issues": issues}
+
+
+# ---------------------------------------------------------------------------
+# Orquestador
+# ---------------------------------------------------------------------------
+ProgressCb = Callable[..., None]
+
+
+def run_pipeline(payload: Dict[str, Any], mode: str, progress: ProgressCb) -> Dict[str, Any]:
+    if mode not in VALID_MODES:
+        mode = "conceptual"
+    if not get_api_key():
+        raise AIDiagramError(
+            "Falta configurar la API de Gemini. Crea el archivo .env junto al proyecto con GEMINI_API_KEY=tu_clave "
+            "(ver .env.example) y vuelve a intentarlo.",
+            "NO_API_KEY",
+        )
+
+    progress(4, "brief", "Leyendo la cotización, el anexo técnico y la descripción del proyecto…")
+    brief = build_project_brief(payload)
+    n_items, n_txt = len(brief["partidas"]), len(brief["textos"])
+    progress(10, "brief", f"Proyecto leído: {n_items} partidas activas y {n_txt} bloque(s) de texto técnico.")
+
+    progress(14, "research", "Investigando en internet los equipos y cómo se conecta esta arquitectura…")
+    spec, sources, warnings = research_topology(brief)
+    summary = {
+        "title": spec["title"],
+        "pattern": spec["pattern"],
+        "summary": spec["summary"],
+        "components": [
+            {"label": c["label"], "brand": c["brand"], "model": c["model"], "qty": c["qty"], "type": c["type"]}
+            for c in spec["components"]
+        ],
+        "connections": [
+            {
+                "from": next(c["label"] for c in spec["components"] if c["id"] == cn["from"]),
+                "to": next(c["label"] for c in spec["components"] if c["id"] == cn["to"]),
+                "cable_count": cn["cable_count"],
+                "color": cn["color"],
+                "speed": cn["speed"],
+                "medium": cn["medium"],
+            }
+            for cn in spec["connections"]
+        ],
+        "assumptions": spec["assumptions"],
+        "sources": sources,
+        "warnings": warnings,
+        "models": {"text": text_model()},
+    }
+    progress(
+        40,
+        "spec",
+        f"Arquitectura definida: {len(spec['components'])} componentes y {len(spec['connections'])} enlaces "
+        f"({spec['pattern'] or 'sin patrón indicado'}).",
+        summary=summary,
+    )
+
+    progress(46, "image", "Generando la imagen con IA (puede tardar de 30 a 90 segundos)…")
+    refs = _load_ref(mode)
+    prompt = build_image_prompt(spec, mode, brief)
+    raw, used_model = generate_image(prompt, refs)
+    png = normalize_image(raw)
+    summary["models"]["image"] = used_model
+    progress(72, "image", f"Imagen generada con {used_model}.", summary=summary)
+
+    verification: Dict[str, Any] = {"ok": None, "issues": []}
+    if verify_enabled():
+        progress(76, "verify", "Revisando la imagen contra la cotización y el anexo…")
+        try:
+            verification = verify_image(png, spec, mode)
+        except AIDiagramError as exc:
+            warnings.append(f"No se pudo verificar la imagen automáticamente: {exc}")
+        if verification["ok"] is False and verification["issues"]:
+            progress(82, "fix", f"Corrigiendo {len(verification['issues'])} detalle(s) detectado(s)…", summary=summary)
+            try:
+                fixed_prompt = build_image_prompt(spec, mode, brief, fix_issues=verification["issues"])
+                raw2, used2 = generate_image(fixed_prompt, [_png_to_part(png)] + refs)
+                png = normalize_image(raw2)
+                summary["models"]["image"] = used2
+                verification["corrected"] = True
+            except AIDiagramError as exc:
+                warnings.append(f"No se pudo aplicar la corrección automática; se conserva la primera imagen: {exc}")
+    summary["verification"] = verification
+    summary["warnings"] = warnings
+    progress(98, "finish", "Preparando la imagen para Word y PowerPoint…", summary=summary)
+    return {"png": png, "summary": summary}
+
+
+# ---------------------------------------------------------------------------
+# Trabajos en segundo plano (progreso consultable por la interfaz)
+# ---------------------------------------------------------------------------
+_JOBS: Dict[str, Dict[str, Any]] = {}
+_LOCK = threading.Lock()
+
+
+def _purge_old(max_age: int = 3600) -> None:
+    now = time.time()
+    for jid in [j for j, v in _JOBS.items() if now - v["created"] > max_age]:
+        _JOBS.pop(jid, None)
+
+
+def start_job(payload: Dict[str, Any], mode: str) -> str:
+    mode = (mode or "conceptual").lower().strip()
+    if mode == "block":
+        mode = "technical"
+    if mode not in VALID_MODES:
+        mode = "conceptual"
+    if not get_api_key():  # fallar rápido y claro, sin crear trabajo
+        raise AIDiagramError(
+            "Falta configurar la API de Gemini. Crea el archivo .env junto al proyecto con GEMINI_API_KEY=tu_clave "
+            "(ver .env.example) y vuelve a intentarlo.",
+            "NO_API_KEY",
+        )
+    build_project_brief(payload)  # falla rápido si no hay partidas ni descripción
+    job_id = uuid.uuid4().hex[:12]
+    job = {
+        "id": job_id,
+        "mode": mode,
+        "status": "running",
+        "progress": 1,
+        "stage": "queued",
+        "message": "Iniciando…",
+        "steps": [],
+        "summary": None,
+        "png": None,
+        "error": None,
+        "error_code": None,
+        "created": time.time(),
+        "finished": None,
+    }
+    with _LOCK:
+        _purge_old()
+        _JOBS[job_id] = job
+
+    def progress(pct: int, stage: str, message: str, summary: Optional[Dict[str, Any]] = None) -> None:
+        with _LOCK:
+            job["progress"] = max(job["progress"], pct)
+            job["stage"] = stage
+            job["message"] = message
+            job["steps"].append({"t": round(time.time() - job["created"], 1), "stage": stage, "message": message})
+            if summary is not None:
+                job["summary"] = summary
+
+    def worker() -> None:
+        try:
+            result = run_pipeline(payload, mode, progress)
+            with _LOCK:
+                job["png"] = result["png"]
+                job["summary"] = result["summary"]
+                job["progress"] = 100
+                job["stage"] = "done"
+                job["message"] = "Diagrama listo."
+                job["status"] = "done"
+                job["finished"] = time.time()
+        except AIDiagramError as exc:
+            with _LOCK:
+                job.update(status="error", error=_redact(str(exc)), error_code=exc.code, finished=time.time())
+        except Exception as exc:  # noqa: BLE001
+            with _LOCK:
+                job.update(status="error", error=_redact(f"Error inesperado: {exc}"), error_code="UNEXPECTED", finished=time.time())
+
+    threading.Thread(target=worker, daemon=True, name=f"diagram-job-{job_id}").start()
+    return job_id
+
+
+def get_job(job_id: str) -> Optional[Dict[str, Any]]:
+    with _LOCK:
+        job = _JOBS.get(job_id)
+        if not job:
+            return None
+        out = {k: v for k, v in job.items() if k not in ("png", "created")}
+        out["steps"] = list(job["steps"])
+        out["elapsed"] = round((job["finished"] or time.time()) - job["created"], 1)
+        png = job["png"]
+    if job["status"] == "done" and png:
+        out["image_data_url"] = "data:image/png;base64," + base64.b64encode(png).decode()
+        out["size_bytes"] = len(png)
+    return out

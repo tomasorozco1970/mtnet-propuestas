@@ -20,6 +20,7 @@ from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_
 from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_annex_content, deduce_annexes_from_proposal
 from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
 from diagrams import generate_architecture_diagram
+from ai_diagrams import AIDiagramError, ai_status, get_job, start_job
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -192,6 +193,36 @@ def api_generate_diagram_image(body: Dict[str, Any]):
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Error generando diagrama/render: {str(exc)}")
+
+
+@app.get("/api/ai-status")
+def api_ai_status():
+    """Indica si la API de Gemini está configurada (clave en .env o variable de entorno)."""
+    return ai_status()
+
+
+@app.post("/api/diagram-jobs")
+def api_start_diagram_job(body: Dict[str, Any]):
+    """
+    Inicia la generación del diagrama con IA: lee cotización + anexo/descripción, investiga en internet
+    los equipos y la topología, genera la imagen y la verifica. Devuelve un job_id para consultar el progreso.
+    """
+    payload = body.get("payload", body)
+    mode = str(body.get("mode", "conceptual"))
+    try:
+        job_id = start_job(payload, mode)
+    except AIDiagramError as exc:
+        status = 400 if exc.code in ("NO_API_KEY", "EMPTY_PROJECT") else 502
+        return JSONResponse(status_code=status, content={"status": "error", "code": exc.code, "detail": str(exc)})
+    return {"status": "started", "job_id": job_id}
+
+
+@app.get("/api/diagram-jobs/{job_id}")
+def api_get_diagram_job(job_id: str):
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Trabajo de diagrama no encontrado o expirado.")
+    return job
 
 
 @app.post("/api/generate/{output_format}")

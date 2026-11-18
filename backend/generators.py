@@ -852,18 +852,12 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         _render_structured_annex_body(doc, alc_raw, is_en, DARK_NAVY, MTNET_BLUE, SLATE_GRAY)
 
     # Diagrama de Arquitectura / Render Hiperrealista (siempre presente en la propuesta)
+    # El diagrama solo se incrusta si fue generado con IA (o subido por el usuario); no se inventa uno local.
     arch_img_data = (
         payload.get("annexes", {}).get("architecture_image")
         or payload.get("architecture_image")
         or annex_w.get("architecture_image")
     )
-    if not arch_img_data:
-        try:
-            from diagrams import generate_architecture_diagram
-            d_mode = payload.get("diagram_mode") or payload.get("annexes", {}).get("diagram_mode") or "hyperrealistic"
-            arch_img_data = generate_architecture_diagram(payload, mode=d_mode)
-        except Exception as e:
-            print(f"Auto-generate architecture image warning: {e}")
 
     if arch_img_data:
         try:
@@ -887,9 +881,9 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 p_img.add_run().add_picture(img_buf, width=Inches(6.4))
 
                 caption_text = (
-                    "Figura 1: Arquitectura de Infraestructura, Conectividad de Red y Aceleración de Cómputo Propuesta"
+                    "Figura 1: Arquitectura de la solución propuesta y conectividad entre sus componentes"
                     if not is_en
-                    else "Figure 1: Proposed Turnkey Infrastructure Architecture, High-Speed Connectivity & Acceleration"
+                    else "Figure 1: Proposed solution architecture and connectivity between its components"
                 )
                 p_cap = doc.add_paragraph()
                 p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1261,13 +1255,6 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         or payload.get("architecture_image")
         or annex_p.get("architecture_image")
     )
-    if not arch_img_data:
-        try:
-            from diagrams import generate_architecture_diagram
-            d_mode = payload.get("diagram_mode") or payload.get("annexes", {}).get("diagram_mode") or "hyperrealistic"
-            arch_img_data = generate_architecture_diagram(payload, mode=d_mode)
-        except Exception as e:
-            print(f"Auto-generate architecture image for pptx warning: {e}")
 
     has_arch_img = False
     if arch_img_data:
