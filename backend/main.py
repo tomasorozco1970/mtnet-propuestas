@@ -22,6 +22,7 @@ from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_
 from diagrams import generate_architecture_diagram
 from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
 from db import init_db, save_project, list_projects, get_project, delete_project
+from scs_engine import compute_scs_design, convert_scs_bom_to_mtnet_proposal, DEFAULT_SCS_CATALOG
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -368,10 +369,78 @@ def api_generate_document(output_format: str, payload: Dict[str, Any]):
         raise HTTPException(status_code=400, detail=f"Formato de salida no soportado: {output_format}")
 
 
-# Servir el Frontend estático para despliegue unificado en Google Cloud Run
+# ---------------------------------------------------------------------------
+# Endpoints del Módulo de Cableado Estructurado (SCS / TIA-568 & TIA-569)
+# ---------------------------------------------------------------------------
+@app.get("/api/scs/catalog")
+def api_get_scs_catalog():
+    """Devuelve el catálogo de materiales base para canalización y cableado."""
+    return {"status": "ok", "catalog": DEFAULT_SCS_CATALOG}
+
+
+@app.post("/api/scs/compute-design")
+def api_compute_scs_design(body: Dict[str, Any]):
+    """
+    Calcula el diseño de cableado estructurado bajo TIA-568 y TIA-569:
+    ruteo ortogonal a 90° esquivando columnas, dimensionamiento de escalerilla,
+    soportes cada 1.2-1.5m, cajas de cable de 305m y generación del BOM con pendientes.
+    """
+    try:
+        return compute_scs_design(body)
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Error en cálculo de cableado SCS: {str(exc)}")
+
+
+@app.post("/api/scs/export-to-proposal")
+def api_scs_export_to_proposal(body: Dict[str, Any]):
+    """
+    Convierte el resultado del diseño SCS en una propuesta comercial completa
+    lista para el motor financiero y los tres entregables corporativos.
+    """
+    scs_design = body.get("scs_design", body)
+    metadata = body.get("metadata", {})
+    quotes = body.get("supplier_quotes", [])
+    prop = convert_scs_bom_to_mtnet_proposal(scs_design, metadata, supplier_quotes=quotes)
+    calc = calculate_proposal(prop)
+    return calc
+
+
+@app.post("/api/scs/generate/{output_format}")
+def api_scs_generate_document(output_format: str, body: Dict[str, Any]):
+    """
+    Genera y descarga los entregables oficiales (Excel .xlsm, Word .docx, PPTX .pptx)
+    para el proyecto de Cableado Estructurado reutilizando el 100% de los skills.
+    """
+    scs_design = body.get("scs_design", body)
+    metadata = body.get("metadata", {})
+    quotes = body.get("supplier_quotes", [])
+    prop = convert_scs_bom_to_mtnet_proposal(scs_design, metadata, supplier_quotes=quotes)
+    return api_generate_document(output_format, prop)
+
+
+# ---------------------------------------------------------------------------
+# Servir el Frontend estático y el Portal Principal para Google Cloud Run
+# ---------------------------------------------------------------------------
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
 
     @app.get("/")
     def serve_index():
+        portal_path = os.path.join(FRONTEND_DIR, "portal.html")
+        if os.path.exists(portal_path):
+            return FileResponse(portal_path)
         return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
+    @app.get("/portal")
+    def serve_portal():
+        return FileResponse(os.path.join(FRONTEND_DIR, "portal.html"))
+
+    @app.get("/datacenter")
+    def serve_datacenter():
+        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
+    @app.get("/cabling")
+    def serve_cabling():
+        return FileResponse(os.path.join(FRONTEND_DIR, "cabling.html"))

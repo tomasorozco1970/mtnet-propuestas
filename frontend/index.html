@@ -42,21 +42,27 @@
         </div>
       </div>
 
-      <!-- BOTONES DE ACCIÓN DE PROYECTO: NUEVO, GUARDAR, ABRIR, GUÍA -->
+      <!-- BOTONES DE ACCIÓN DE PROYECTO: NUEVO, GUARDAR, ABRIR, GUÍA, CAMBIAR A CABLEADO -->
       <div class="header-actions-block" style="display:flex;flex-direction:column;gap:6px;justify-content:center;margin-left:8px;">
         <div style="display:flex;gap:6px;">
-          <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.18);font-weight:700;padding:6px 12px;flex:1;" onclick="confirmNewProject()">
-            ✨ Nuevo Proyecto
-          </button>
-          <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;padding:6px 10px;" onclick="openReadmeModal()" title="Manual de Operación y Nomenclatura Oficial">
-            📖 Guía
-          </button>
+          <a href="/portal" style="text-decoration:none;background:rgba(255,255,255,0.18);color:#FFFFFF;border:1px solid rgba(255,255,255,0.25);font-size:11px;font-weight:700;padding:5px 8px;border-radius:4px;display:inline-flex;align-items:center;gap:4px;" title="Regresar al Portal Principal">
+            🏠 Portada
+          </a>
+          <a href="/cabling" style="text-decoration:none;background:linear-gradient(135deg, #059669, #0D9488);color:#FFFFFF;border-radius:4px;font-size:11px;font-weight:700;padding:5px 8px;display:inline-flex;align-items:center;gap:4px;" title="Ir al Estudio de Cableado Estructurado">
+            🔌 Cableado SCS ➔
+          </a>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn btn-primary btn-xs" style="background:#10B981;border-color:#059669;font-weight:700;padding:5px 12px;flex:1;" onclick="saveCurrentProject()">
+          <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.18);font-weight:700;padding:5px 8px;flex:1;" onclick="confirmNewProject()">
+            ✨ Nuevo
+          </button>
+          <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;padding:5px 8px;" onclick="openReadmeModal()" title="Manual de Operación y Nomenclatura Oficial">
+            📖 Guía
+          </button>
+          <button class="btn btn-primary btn-xs" style="background:#10B981;border-color:#059669;font-weight:700;padding:5px 8px;" onclick="saveCurrentProject()">
             💾 Guardar
           </button>
-          <button class="btn btn-secondary btn-xs" style="padding:5px 12px;flex:1;" onclick="openSavedProjectsModal()">
+          <button class="btn btn-secondary btn-xs" style="padding:5px 8px;" onclick="openSavedProjectsModal()">
             📂 Abrir
           </button>
         </div>

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MTnet Cabling Studio — Diseño y Cotización de Cableado Estructurado (SCS / TIA-568 & TIA-569)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v8" onerror="this.href='styles.css?v=20261118_v8'">
+  <style>
+    .scs-step-nav {
+      display: flex;
+      background: #FFFFFF;
+      border-bottom: 1px solid #CBD5E1;
+      padding: 0 24px;
+      gap: 12px;
+      overflow-x: auto;
+    }
+    .scs-step-btn {
+      padding: 14px 18px;
+      font-family: var(--font-heading);
+      font-size: 13px;
+      font-weight: 700;
+      color: #64748B;
+      background: none;
+      border: none;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .scs-step-btn.active {
+      color: var(--mt-blue);
+      border-bottom-color: var(--mt-blue);
+    }
+    .scs-step-btn span.num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #E2E8F0;
+      color: #475569;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+    }
+    .scs-step-btn.active span.num {
+      background: var(--mt-blue);
+      color: #FFFFFF;
+    }
+    .canvas-container {
+      position: relative;
+      background: #0B132B;
+      border: 1px solid #CBD5E1;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: inset 0 2px 8px rgba(0,0,0,0.4);
+    }
+    #plan-canvas {
+      display: block;
+      cursor: crosshair;
+      background: #0F172A;
+    }
+    .canvas-toolbar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      padding: 6px;
+      display: flex;
+      gap: 6px;
+      z-index: 10;
+    }
+    .tool-btn {
+      background: rgba(255,255,255,0.08);
+      color: #FFFFFF;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover, .tool-btn.active {
+      background: var(--mt-blue);
+      border-color: var(--mt-blue);
+    }
+    .kpi-scs-card {
+      background: #FFFFFF;
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      padding: 12px 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .kpi-scs-card .val {
+      font-family: var(--font-heading);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--mt-deep-blue);
+      line-height: 1.2;
+    }
+    .kpi-scs-card .lbl {
+      font-size: 11px;
+      color: #64748B;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 4px;
+    }
+    .tag-pending {
+      background: #FEF3C7;
+      color: #B45309;
+      border: 1px solid #FCD34D;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .tag-defined {
+      background: #DCFCE7;
+      color: #15803D;
+      border: 1px solid #86EFAC;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body style="background:#F1F5F9;min-height:100vh;display:flex;flex-direction:column;margin:0;">
+
+  <!-- BARRA SUPERIOR DE SUITE -->
+  <header style="background:var(--mt-deep-blue);color:#FFFFFF;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);">
+    <div style="display:flex;align-items:center;gap:14px;">
+      <a href="/portal" style="text-decoration:none;background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.2);padding:6px 12px;border-radius:6px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+        <span>🏠</span> Portada de Módulos
+      </a>
+      <div style="width:1px;height:22px;background:rgba(255,255,255,0.2);"></div>
+      <div>
+        <div style="font-family:var(--font-heading);font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
+          <span>🔌</span> MTnet Cabling Studio
+          <span style="font-size:11px;background:#059669;color:#FFFFFF;padding:2px 8px;border-radius:12px;font-weight:600;">TIA-568 & TIA-569</span>
+        </div>
+        <div style="font-size:11px;color:#94A3B8;">Diseño de canalización de escalerilla, ruteo ortogonal y BOM oficial</div>
+      </div>
+    </div>
+
+    <!-- BOTÓN DE RETORNO AL MÓDULO 1 -->
+    <div style="display:flex;align-items:center;gap:12px;">
+      <a href="/datacenter" style="text-decoration:none;background:linear-gradient(135deg, #0057FE, #0284C7);color:#FFFFFF;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,87,254,0.3);">
+        <span>🏢</span> Ir a Infraestructura & Datacenter ➔
+      </a>
+    </div>
+  </header>
+
+  <!-- NAVEGACIÓN EN 4 PASOS -->
+  <nav class="scs-step-nav">
+    <button class="scs-step-btn active" onclick="goToStep(1)" id="step-btn-1">
+      <span class="num">1</span> Paso 1: Parámetros & Plano
+    </button>
+    <button class="scs-step-btn" onclick="goToStep(2)" id="step-btn-2">
+      <span class="num">2</span> Paso 2: Plano 2D & Ruteo TIA-569
+    </button>
+    <button class="scs-step-btn" onclick="goToStep(3)" id="step-btn-3">
+      <span class="num">3</span> Paso 3: BOM & Pendientes
+    </button>
+    <button class="scs-step-btn" onclick="goToStep(4)" id="step-btn-4">
+      <span class="num">4</span> Paso 4: Cotizaciones & Salida Oficial
+    </button>
+  </nav>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main style="padding:20px 24px;flex:1;max-width:1440px;margin:0 auto;width:calc(100% - 48px);">
+
+    <!-- ==================== PASO 1 ==================== -->
+    <section id="step-content-1">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+        
+        <!-- TARJETA A: METADATOS DEL PROYECTO -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 16px;display:flex;align-items:center;gap:8px;">
+            <span>📋</span> Datos de la Cuenta y Proyecto
+          </h3>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Cliente / Empresa:</label>
+              <input type="text" id="scs-company" class="form-control" value="Poder Judicial del Estado" placeholder="Ej. Gobierno del Estado, Nidec..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Nombre del Proyecto:</label>
+              <input type="text" id="scs-project" class="form-control" value="Cableado Estructurado y Escalerilla de Pasillos" placeholder="Ej. Cableado de Red Piso 4..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div>
+                <label style="font-size:11.5px;font-weight:700;color:#475569;">Tiempo de Entrega:</label>
+                <input type="text" id="scs-delivery-weeks" class="form-control" value="4-6 semanas" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11.5px;font-weight:700;color:#475569;">Moneda de Cotización:</label>
+                <select id="scs-currency" class="form-control" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="USD" selected>USD (Dólares)</option>
+                  <option value="MXN">MXN (Pesos)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TARJETA B: PARÁMETROS NORMATIVOS TIA-568 / TIA-569 -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 16px;display:flex;align-items:center;gap:8px;">
+            <span>📐</span> Parámetros Técnicos de Instalación
+          </h3>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Altura de Losa (m):</label>
+              <input type="number" id="scs-ceiling-height" value="3.80" step="0.1" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Altura Escalerilla (m):</label>
+              <input type="number" id="scs-tray-height" value="3.20" step="0.1" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Altura Cajas / Nodos (m):</label>
+              <input type="number" id="scs-outlet-height" value="0.45" step="0.05" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Soportes cada (m):</label>
+              <input type="number" id="scs-support-spacing" value="1.50" step="0.1" min="1.0" max="2.0" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;" title="Norma TIA-569: cada 1.2 a 1.5 metros">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Categoría de Cable:</label>
+              <select id="scs-cable-category" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                <option value="Cat 6 UTP" selected>Cat 6 UTP (23 AWG)</option>
+                <option value="Cat 6A F/UTP">Cat 6A F/UTP Blindado (10GbE)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Marca Preferente:</label>
+              <select id="scs-brand" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                <option value="Panduit" selected>Panduit</option>
+                <option value="CommScope">CommScope / Systimax</option>
+                <option value="Belden">Belden</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- TARJETA C: CARGA DE PLANO ARQUITECTÓNICO -->
+        <div class="card" style="grid-column:1 / -1;background:#FFFFFF;border-radius:10px;padding:22px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 12px;display:flex;align-items:center;gap:8px;">
+            <span>🗺️</span> Archivo del Plano Arquitectónico (PDF, DWG o Imagen)
+          </h3>
+          <p style="font-size:12px;color:#64748B;margin:0 0 14px;">
+            Sube el archivo del plano para el sembrado de nodos, trazado ortogonal de escalerilla y evasión de columnas. Si no tienes plano en este momento, puedes continuar con la <strong>plantilla interactiva demo</strong>.
+          </p>
+          <div style="display:flex;gap:14px;align-items:center;">
+            <input type="file" id="scs-plan-file" accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg" style="display:none;" onchange="handlePlanUpload(event)">
+            <button class="btn btn-outline" onclick="document.getElementById('scs-plan-file').click()" style="padding:10px 18px;font-size:12.5px;display:inline-flex;align-items:center;gap:8px;">
+              <span>📁</span> Seleccionar Archivo de Plano (PDF / DWG / Imagen)
+            </button>
+            <span id="scs-file-status" style="font-size:12px;color:#059669;font-weight:600;">✓ Plano base corporativo precargado</span>
+            <button class="btn btn-primary" onclick="goToStep(2)" style="margin-left:auto;padding:10px 22px;font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:8px;">
+              <span>Continuar al Plano 2D</span> ➔
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== PASO 2 ==================== -->
+    <section id="step-content-2" style="display:none;">
+      
+      <!-- TOOLBAR Y ACCIONES DEL LIENZO -->
+      <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:12px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:12px;font-weight:700;color:var(--mt-deep-blue);">Herramienta Activa:</span>
+          <button class="tool-btn active" id="tool-select" onclick="setTool('select')">👆 Seleccionar / Mover</button>
+          <button class="tool-btn" id="tool-idf" onclick="setTool('idf')">🎯 Fijar IDF / MDF</button>
+          <button class="tool-btn" id="tool-node" onclick="setTool('node')">📍 Sembrar Nodos (+)</button>
+          <button class="tool-btn" id="tool-obstacle" onclick="setTool('obstacle')">🧱 Dibujar Columna (Prohibido)</button>
+          <button class="tool-btn" id="tool-scale" onclick="setTool('scale')">📏 Calibrar Escala</button>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-outline btn-xs" onclick="clearPlanItems()" style="padding:6px 12px;font-size:11.5px;">Limpiar Trazo</button>
+          <button class="btn btn-primary btn-xs" onclick="calculateRoutingAndBOM()" style="padding:6px 16px;font-size:12px;font-weight:700;background:linear-gradient(135deg, #059669, #0D9488);">
+            ⚡ Calcular Trayectorias & BOM TIA-569
+          </button>
+        </div>
+      </div>
+
+      <!-- LIENZO INTERACTIVO (CANVAS 2D) -->
+      <div class="canvas-container" style="height:620px;position:relative;">
+        <canvas id="plan-canvas" width="1380" height="620"></canvas>
+        <div style="position:absolute;bottom:12px;left:14px;background:rgba(15,23,42,0.85);backdrop-filter:blur(6px);color:#94A3B8;padding:6px 12px;border-radius:6px;font-size:11px;border:1px solid rgba(255,255,255,0.1);">
+          Leyenda: <span style="color:#38BDF8;font-weight:700;">● IDF Principal</span> | <span style="color:#34D399;font-weight:700;">● Nodos</span> | <span style="color:#F87171;font-weight:700;">■ Columnas (Evasión)</span> | <span style="color:#60A5FA;font-weight:700;">━ Escalerilla Troncal</span>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;">
+        <button class="btn btn-outline" onclick="goToStep(1)">⬅ Volver a Parámetros</button>
+        <button class="btn btn-primary" onclick="goToStep(3)" style="padding:10px 22px;font-size:13px;font-weight:700;">
+          <span>Ver Bill of Materials (BOM)</span> ➔
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 3 ==================== -->
+    <section id="step-content-3" style="display:none;">
+      
+      <!-- KPIS DE DISEÑO -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;margin-bottom:18px;">
+        <div class="kpi-scs-card">
+          <div class="val" id="kpi-nodes">0</div>
+          <div class="lbl">Nodos / Puntos de Red</div>
+        </div>
+        <div class="kpi-scs-card">
+          <div class="val" id="kpi-ports">0</div>
+          <div class="lbl">Puertos RJ45 Totales</div>
+        </div>
+        <div class="kpi-scs-card">
+          <div class="val" id="kpi-tray-m">0 m</div>
+          <div class="lbl">Canalización Troncal</div>
+        </div>
+        <div class="kpi-scs-card">
+          <div class="val" id="kpi-supports">0</div>
+          <div class="lbl">Soportes Trapecio (1.5m)</div>
+        </div>
+        <div class="kpi-scs-card">
+          <div class="val" id="kpi-boxes">0 cajas</div>
+          <div class="lbl">Cable UTP (Cajas 305m)</div>
+        </div>
+        <div class="kpi-scs-card">
+          <div class="val" id="kpi-fill">0%</div>
+          <div class="lbl">Llenado Charola (<40%)</div>
+        </div>
+      </div>
+
+      <!-- TABLA DEL BILL OF MATERIALS (BOM) -->
+      <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div>
+            <h3 style="font-family:var(--font-heading);font-size:16px;color:var(--mt-deep-blue);margin:0;">
+              📦 Listado de Materiales (BOM) Detallado
+            </h3>
+            <div style="font-size:12px;color:#64748B;margin-top:2px;">
+              Canalizaciones, conectividad, soportes cada 1.5m, bobinas de 305m y mano de obra certificada
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <span id="badge-pending-counter" style="background:#FEF3C7;color:#B45309;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:700;border:1px solid #FCD34D;">
+              0 Ítems Pendientes
+            </span>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="background:#F1F5F9;color:#334155;border-bottom:2px solid #CBD5E1;text-align:left;">
+                <th style="padding:8px 10px;">Código</th>
+                <th style="padding:8px 10px;">Categoría</th>
+                <th style="padding:8px 10px;">Marca</th>
+                <th style="padding:8px 10px;">Número de Parte (SKU)</th>
+                <th style="padding:8px 10px;">Descripción Técnica</th>
+                <th style="padding:8px 10px;text-align:center;">Cant.</th>
+                <th style="padding:8px 10px;text-align:center;">Unidad</th>
+                <th style="padding:8px 10px;text-align:right;">P. Unit (USD)</th>
+                <th style="padding:8px 10px;text-align:right;">Monto (USD)</th>
+                <th style="padding:8px 10px;text-align:center;">Estatus</th>
+              </tr>
+            </thead>
+            <tbody id="bom-table-body">
+              <!-- Renderizado por JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
+        <button class="btn btn-outline" onclick="goToStep(2)">⬅ Volver al Plano</button>
+        <button class="btn btn-primary" onclick="goToStep(4)" style="padding:10px 22px;font-size:13px;font-weight:700;">
+          <span>Continuar a Cotizaciones & Salida</span> ➔
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 4 ==================== -->
+    <section id="step-content-4" style="display:none;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+        
+        <!-- CARGA DE COTIZACIONES DE PROVEEDORES -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 12px;display:flex;align-items:center;gap:8px;">
+            <span>📑</span> Múltiples Cotizaciones de Proveedores / Mayoristas
+          </h3>
+          <p style="font-size:12px;color:#64748B;margin:0 0 14px;">
+            Sube presupuestos de mayoristas (Ingram, CompuSoluciones, Tech Data o distribuidores Panduit/Charofil) en PDF o Excel para actualizar los costos unitarios de los SKUs del BOM.
+          </p>
+          <input type="file" id="scs-supplier-files" multiple accept=".pdf,.xlsx,.csv,.docx" style="display:none;" onchange="handleSupplierQuotes(event)">
+          <button class="btn btn-outline" onclick="document.getElementById('scs-supplier-files').click()" style="padding:10px 18px;font-size:12.5px;display:inline-flex;align-items:center;gap:8px;margin-bottom:12px;">
+            <span>➕</span> Cargar Cotizaciones de Mayoristas (.pdf / .xlsx)
+          </button>
+          <div id="supplier-quotes-list" style="font-size:11.5px;color:#475569;display:flex;flex-direction:column;gap:6px;">
+            <div style="padding:8px 10px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;">
+              ✓ Precios base de catálogo oficial aplicados al 100% de las partidas.
+            </div>
+          </div>
+        </div>
+
+        <!-- GENERACIÓN DE ENTREGABLES CON SKILLS OFICIALES -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <h3 style="font-family:var(--font-heading);font-size:15px;color:var(--mt-deep-blue);margin:0 0 12px;display:flex;align-items:center;gap:8px;">
+              <span>🚀</span> Generación Oficial de Propuesta MTnet
+            </h3>
+            <p style="font-size:12px;color:#64748B;line-height:1.5;margin:0 0 16px;">
+              Conecta el BOM directamente al motor financiero de MTnet, aplicando las fórmulas de márgenes GP oficiales (Inst. SCS 50%, Conduit 25%, Material 20%), meses de cobertura cambiaria y emitiendo los tres documentos corporativos:
+            </p>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;font-size:12px;color:#334155;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="color:#16A34A;font-weight:700;">📗 Excel (.xlsm):</span> Plantilla SCJ2926-A01 con fórmulas vivas y macros.
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="color:#0057FE;font-weight:700;">📘 Word (.docx):</span> Propuesta membretada con justificación TIA-568/569 y alcance.
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="color:#E11D48;font-weight:700;">📙 PowerPoint (.pptx):</span> Presentación 16:9 con pilares de conectividad.
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <button class="btn btn-primary" onclick="exportSCSProposal('bundle')" style="padding:14px;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(135deg, #0057FE, #0284C7);">
+              <span>📦 Descargar Paquete Completo (Excel + Word + PPTX)</span>
+            </button>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+              <button class="btn btn-outline" onclick="exportSCSProposal('excel')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo Excel (.xlsm)</button>
+              <button class="btn btn-outline" onclick="exportSCSProposal('word')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo Word (.docx)</button>
+              <button class="btn btn-outline" onclick="exportSCSProposal('pptx')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo PPTX (.pptx)</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;">
+        <button class="btn btn-outline" onclick="goToStep(3)">⬅ Volver al BOM</button>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="/assets/cabling.js?v=20261118_v1"></script>
+</body>
+</html>
