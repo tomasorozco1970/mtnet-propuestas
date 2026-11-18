@@ -104,6 +104,11 @@ def generate_architecture_diagram(payload: Dict[str, Any], mode: str = "conceptu
     clean_mode = str(mode or "conceptual").lower().strip()
 
     if clean_mode == "hyperrealistic":
+        assets_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+        hd_path = os.path.join(assets_dir, "dell_hyperrealistic_hd.png")
+        if os.path.exists(hd_path):
+            with open(hd_path, "rb") as f:
+                return f.read()
         api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if api_key:
             prompt = generate_hyperrealistic_prompt(payload)
