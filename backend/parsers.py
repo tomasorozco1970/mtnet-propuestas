@@ -188,7 +188,7 @@ def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Di
         model_name = text_model()
     except Exception:
         api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        model_name = "gemini-2.5-flash"
+        model_name = "gemini-3.8-flash"
 
     if not api_key or requests is None:
         return None

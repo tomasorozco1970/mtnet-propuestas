@@ -94,7 +94,7 @@ def get_api_key() -> str:
 
 
 def text_model() -> str:
-    return _cfg("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+    return _cfg("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
 
 
 def image_models() -> List[str]:
