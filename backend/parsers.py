@@ -1438,17 +1438,56 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         "supuestos": excel_in.get("technical_assumptions", ""),
     }
 
-    # Detección de proyecto de Cableado Estructurado (SCS / Fibra / Escalerilla)
-    cabling_keywords = [
-        "cableado", "cabling", "cat 6", "cat 6a", "cat6", "panduit", "siemon", "commscope",
-        "charofil", "cablofil", "mpo", "fibra", "fiber", "jack", "patch panel", "escalerilla",
-        "charola", "tia-568", "tia-569", "tia-942", "fluke", "dsx-8000"
+    # -----------------------------------------------------------------------
+    # Detección Inteligente de Dominancia de Hardware (Cómputo/IA vs Cableado)
+    # -----------------------------------------------------------------------
+    compute_score = 0
+    cabling_score = 0
+
+    compute_signals = [
+        "server", "servidor", "poweredge", "proliant", "thinksystem", "xeon", "epyc",
+        "processor", "procesador", "rdimm", "ddr4", "ddr5", "nvme", "ssd", "rtx",
+        "gpu", "h100", "a100", "b200", "blackwell", "powerstore", "storage",
+        "almacenamiento", "vmware", "vsphere", "san", "switch s5", "connectx", "broadcom",
+        "computo", "cómputo", "inteligencia artificial", "workstation", "precision", "latitude"
     ]
-    all_text_check = f"{prompt_raw} {company} {project} {scope}".lower()
-    is_cabling = any(k in all_text_check for k in cabling_keywords) or any(
-        any(k in str(it.get("description", "")).lower() or k in str(it.get("vendor", "")).lower() for k in ["cable", "cat 6", "jack", "charofil", "cablofil", "mpo", "patch", "escalerilla", "utp", "bobina", "panduit", "siemon", "commscope"])
-        for it in valid_items
-    )
+
+    cabling_signals = [
+        "cableado estructurado", "cat 6", "cat 6a", "cat6", "utp", "f/utp", "bobina 305",
+        "jack rj45", "jack modular", "patch panel", "patch cord", "faceplate", "escalerilla",
+        "charola tipo malla", "charofil", "cablofil", "mg-50", "cf54", "dsx-8000", "linkware",
+        "fibra optica mpo", "mpo propel", "mpo-24", "troncal mpo", "tia-568", "tia-569"
+    ]
+
+    for it in valid_items:
+        desc_l = str(it.get("description", "")).lower()
+        vend_l = str(it.get("vendor", "")).lower()
+        comb = f"{desc_l} {vend_l}"
+        if any(cs in comb for cs in compute_signals):
+            compute_score += 2
+        if any(cb in comb for cb in cabling_signals):
+            cabling_score += 2
+
+    # Revisar contexto y dictado del usuario
+    low_prompt = f"{prompt_raw} {company} {project} {scope}".lower()
+    if any(cs in low_prompt for cs in ["servidor", "server", "ia", "inteligencia artificial", "gpu", "storage", "datacenter", "virtualizaci", "nube", "cluster"]):
+        compute_score += 3
+    if any(cb in low_prompt for cb in ["cableado", "cabling", "escalerilla", "charola", "jack", "fluke", "cat 6", "cat 6a", "tia-568", "tia-569"]):
+        cabling_score += 3
+
+    module_hint = str(payload.get("module") or meta.get("module") or "").lower()
+    if module_hint == "cabling":
+        is_cabling = compute_score == 0 or cabling_score >= compute_score
+    elif module_hint in ["datacenter", "infraestructura"]:
+        is_cabling = False
+    else:
+        # Clasificación por dominancia
+        if compute_score > cabling_score:
+            is_cabling = False
+        elif cabling_score > compute_score:
+            is_cabling = True
+        else:
+            is_cabling = False
 
     target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
     
@@ -1472,11 +1511,13 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         )
     else:
         sys_inst = (
-            f"Eres el Director de Consultoría e Ingeniería Preventa de MTnet Services. "
-            f"Interpreta y sintetiza conjuntamente todas las fuentes disponibles: dictado del usuario, cuadros de texto existentes, anexo técnico subido y partidas cotizadas. "
+            f"Eres el Director de Consultoría e Ingeniería Preventa de Soluciones Empresariales, Centros de Datos e Inteligencia Artificial de MTnet Services. "
+            f"Interpreta conjuntamente las partidas de infraestructura de cómputo/servidores/almacenamiento/IA cotizadas y las instrucciones o dictado del usuario. "
             f"REGLA DE ORO DE TONO Y VOZ:\n"
-            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, integra y garantiza...', 'Nuestra arquitectura contempla...').\n"
-            f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero (está prohibido escribir 'El licitante deberá', 'El proveedor debe', 'Se deberá contar con'). "
+            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, integra y garantiza...', 'Nuestra arquitectura contempla...'). "
+            f"Basa la solución estrictamente en los equipos cotizados en las partidas (ej. servidores empresariales, procesadores, aceleradores GPU, almacenamiento, redes) y en el objetivo de negocio expresado en el dictado (ej. Inteligencia Artificial, análisis masivo, virtualización, soberanía de datos). "
+            f"NO menciones normas de cableado estructurado pasivo (TIA-568) a menos que haya partidas de cableado explícitas. "
+            f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero. "
             f"Transforma cualquier requerimiento o pliego en un compromiso directo y formal de MTnet hacia el cliente.\n"
             f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "

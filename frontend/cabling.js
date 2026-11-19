@@ -1683,7 +1683,8 @@ async function generateTechnicalNarrative() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        proposal: appState,
+        proposal: { ...appState, module: "cabling" },
+        module: "cabling",
         user_prompt: userPrompt,
       }),
     });

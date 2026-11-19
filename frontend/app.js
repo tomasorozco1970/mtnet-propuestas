@@ -1835,7 +1835,8 @@ async function autoDeduceAnnexes(useVoicePrompt) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        proposal: appState,
+        proposal: { ...appState, module: "datacenter" },
+        module: "datacenter",
         user_prompt: userPrompt,
       }),
     });
