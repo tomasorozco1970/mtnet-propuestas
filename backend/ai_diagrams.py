@@ -100,7 +100,7 @@ def text_model() -> str:
 def image_models() -> List[str]:
     raw = _cfg(
         "GEMINI_IMAGE_MODEL",
-        "imagen-3.0-generate-002,gemini-2.0-flash-exp",
+        "nano-banana-pro-preview,gemini-nano-banana-2.1,gemini-3-pro-image-preview,gemini-3.1-flash-image-preview",
     )
     return [m.strip() for m in raw.split(",") if m.strip()]
 
@@ -248,6 +248,8 @@ def build_project_brief(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     texts = {
         "descripcion_para_el_diagrama": clean(ann.get("diagram_description")),
+        "dictado_contexto_proyecto": clean(meta.get("context_dictation") or ann.get("user_prompt") or wd.get("bundle_narrative") or pp.get("bundle_narrative")),
+        "resumen_ejecutivo": clean(wd.get("resumen_ejecutivo")),
         "alcance_tecnico": clean(wd.get("alcance_tecnico")),
         "antecedentes": clean(wd.get("antecedentes")),
         "justificacion": clean(wd.get("justificacion_tecnica") or wd.get("justificacion")),
@@ -270,7 +272,7 @@ def build_project_brief(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not items and not texts:
         raise AIDiagramError(
             "No hay partidas con cantidad mayor a 0 ni anexo/descripción. Captura la cotización o describe "
-            "la arquitectura en la pestaña de Anexos para poder generar el diagrama.",
+            "la arquitectura en el Selector de Salida para poder generar el diagrama.",
             "EMPTY_PROJECT",
         )
     return brief
@@ -296,6 +298,8 @@ def _brief_to_text(brief: Dict[str, Any]) -> str:
     lines.append("")
     labels = {
         "descripcion_para_el_diagrama": "DESCRIPCIÓN DE LA ARQUITECTURA Y CONEXIONES (escrita por el preventa — PRIORIDAD MÁXIMA)",
+        "dictado_contexto_proyecto": "CONTEXTO Y NARRATIVA DEL PROYECTO (dictado / escrito por el usuario)",
+        "resumen_ejecutivo": "RESUMEN EJECUTIVO DE LA PROPUESTA",
         "alcance_tecnico": "ALCANCE TÉCNICO / ANEXO TÉCNICO",
         "antecedentes": "ANTECEDENTES",
         "justificacion": "JUSTIFICACIÓN TECNOLÓGICA",
@@ -879,6 +883,7 @@ def start_job(payload: Dict[str, Any], mode: str) -> str:
 
     def worker() -> None:
         has_gemini = bool(get_api_key())
+        gemini_err_msg = ""
         if has_gemini:
             try:
                 result = run_pipeline(payload, mode, progress)
@@ -891,25 +896,62 @@ def start_job(payload: Dict[str, Any], mode: str) -> str:
                     job["status"] = "done"
                     job["finished"] = time.time()
                 return
+            except AIDiagramError as exc:
+                if exc.code == "EMPTY_PROJECT":
+                    with _LOCK:
+                        job.update(status="error", error=_redact(str(exc)), error_code=exc.code, finished=time.time())
+                    return
+                gemini_err_msg = _redact(str(exc))
+                print(f"[diagram_worker] Advertencia: Gemini falló ({gemini_err_msg}), activando motor MTnet...")
             except Exception as exc:
-                print(f"[diagram_worker] Advertencia: Gemini falló ({exc}), activando motor MTnet...")
+                gemini_err_msg = _redact(str(exc))
+                print(f"[diagram_worker] Advertencia: Gemini falló ({gemini_err_msg}), activando motor MTnet...")
 
         # Fallback determinista y de alta resolución con hardware oficial MTnet
         try:
             progress(60, "rendering", "Renderizando equipos y topología con el motor gráfico MTnet...")
-            from diagrams import generate_architecture_diagram
+            from diagrams import generate_architecture_diagram, analyze_project_infrastructure
             png_bytes = generate_architecture_diagram(payload, mode=mode)
-            meta = payload.get("metadata", {})
-            company = meta.get("company", "Cliente")
-            project = meta.get("project", "Solución de Infraestructura")
+            info = analyze_project_infrastructure(payload)
+            comp_list = []
+            if info.get("switch_qty", 0) > 0:
+                comp_list.append({
+                    "label": info.get("switch_model", "Switch Core ToR"),
+                    "brand": info.get("switch_brand", ""),
+                    "model": info.get("switch_model", ""),
+                    "qty": info.get("switch_qty", 2),
+                    "type": "red",
+                })
+            comp_list.append({
+                "label": info.get("srv_model", "Servidor de Cómputo"),
+                "brand": info.get("srv_brand", ""),
+                "model": info.get("srv_model", ""),
+                "qty": info.get("srv_qty", 1),
+                "type": "computo",
+            })
+            if info.get("storage_title"):
+                comp_list.append({
+                    "label": info["storage_title"],
+                    "brand": "",
+                    "model": info["storage_title"],
+                    "qty": info.get("storage_qty", 1),
+                    "type": "almacenamiento",
+                })
+            warnings_list = []
+            if gemini_err_msg:
+                warnings_list.append(f"Se usó el motor gráfico local por falla en IA: {gemini_err_msg}")
             with _LOCK:
                 job["png"] = png_bytes
                 job["summary"] = {
-                    "company": company,
-                    "solution": project,
-                    "mode": mode,
-                    "engine": "MTnet Dynamic Diagram Engine",
-                    "components": ["Servidores de Cómputo", "Almacenamiento NVMe", "Conmutación Red Core Redundante"],
+                    "title": f"Arquitectura — {info.get('project', 'Infraestructura')}",
+                    "pattern": f"Infraestructura {'de IA / GPU' if info.get('is_ai') else 'Empresarial'} ({info.get('srv_qty', 1)} nodo(s))",
+                    "summary": f"Topología generada para {info.get('company', 'Cliente')} con base en las partidas cotizadas.",
+                    "components": comp_list,
+                    "connections": [],
+                    "assumptions": [],
+                    "sources": [],
+                    "warnings": warnings_list,
+                    "models": {"text": "Análisis local", "image": "MTnet Dynamic Engine"},
                 }
                 job["progress"] = 100
                 job["stage"] = "done"

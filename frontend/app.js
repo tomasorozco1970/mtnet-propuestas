@@ -789,7 +789,7 @@ function populateUIFromState() {
   if (justEl) justEl.value = ax.word_details.justificacion_tecnica || ax.word_details.justificacion || "";
   document.getElementById("anx-w-alcance").value = ax.word_details.alcance_tecnico || "";
   document.getElementById("anx-w-entregables").value = ax.word_details.entregables || "";
-  const diagDescInput = document.getElementById("diag-description");
+  const diagDescInput = document.getElementById("tab3-diag-description");
   if (diagDescInput) diagDescInput.value = ax.diagram_description || "";
 
   document.getElementById("anx-p-cover-title").value = ax.pptx_details.cover_title || "";
@@ -881,7 +881,7 @@ function syncAnnexFromUI() {
     payment_terms_3: document.getElementById("anx-xl-pay3").value,
   };
   const justVal = document.getElementById("anx-w-justificacion") ? document.getElementById("anx-w-justificacion").value : "";
-  const diagDescEl = document.getElementById("diag-description");
+  const diagDescEl = document.getElementById("tab3-diag-description");
   if (diagDescEl) appState.annexes.diagram_description = diagDescEl.value;
   appState.annexes.word_details = {
     section_title: document.getElementById("anx-w-title").value,
@@ -1941,7 +1941,7 @@ function applyParsedAnnex(data, scope) {
 // ======================================================================
 // DIAGRAMA CON IA: cotización + anexo/descripción -> investigación en internet -> imagen
 // ======================================================================
-const DIAGRAM_PANELS = ["diagram", "tab3-diagram"]; // prefijos de ids de la UI (Tab 2 y Tab 3)
+const DIAGRAM_PANELS = ["tab3-diagram"]; // Panel único en Selector de Salida (Tab 3)
 const DIAGRAM_MODE_LABELS = {
   conceptual: "📊 Conceptual Ejecutivo",
   hyperrealistic: "🖼️ Hiperrealista Fotorrealista",
@@ -1955,14 +1955,11 @@ function diagramEl(prefix, suffix) {
 }
 
 function setDiagramBadges(text, color) {
-  const b2 = document.getElementById("badge-diagram-status");
   const b3 = document.getElementById("tab3-diagram-badge");
-  [b2, b3].forEach((b) => {
-    if (b) {
-      b.textContent = text;
-      b.style.background = color;
-    }
-  });
+  if (b3) {
+    b3.textContent = text;
+    b3.style.background = color;
+  }
 }
 
 function showDiagramWarning(message) {
@@ -2054,17 +2051,15 @@ function renderDiagramSummary(summary) {
 
 function applyDiagramImage(dataUrl) {
   appState.annexes.architecture_image = dataUrl;
-  const t2 = document.getElementById("diagram-preview-img");
-  const t2c = document.getElementById("diagram-preview-container");
-  const t2x = document.getElementById("btn-clear-diagram");
   const t3 = document.getElementById("tab3-diagram-img");
-  if (t2) t2.src = dataUrl;
-  if (t2c) t2c.style.display = "block";
-  if (t2x) t2x.style.display = "inline-flex";
+  const t3p = document.getElementById("tab3-diagram-preview");
+  const t3x = document.getElementById("btn-tab3-clear-diagram");
   if (t3) {
     t3.src = dataUrl;
     t3.style.display = "inline-block";
   }
+  if (t3p) t3p.style.display = "block";
+  if (t3x) t3x.style.display = "inline-flex";
 }
 
 async function refreshAiStatus() {
@@ -2092,7 +2087,7 @@ async function refreshAiStatus() {
 async function runDiagramJob(mode) {
   if (diagramJobRunning) throw new Error("Ya hay un diagrama generándose. Espera a que termine.");
   diagramJobRunning = true;
-  const buttons = ["btn-gen-diagram", "btn-tab3-gen-diagram"].map((id) => document.getElementById(id)).filter(Boolean);
+  const buttons = ["btn-tab3-gen-diagram"].map((id) => document.getElementById(id)).filter(Boolean);
   const originals = buttons.map((b) => b.innerHTML);
   buttons.forEach((b) => {
     b.disabled = true;
@@ -2131,8 +2126,9 @@ async function runDiagramJob(mode) {
       if (job.status === "done") {
         applyDiagramImage(job.image_data_url);
         renderDiagramSummary(job.summary);
-        setDiagramBadges(`${label} listo (IA)`, "#10B981");
-        showToast(`¡${label} generado con IA a partir de tu cotización y anexo!`);
+        const usedImg = ((job.summary || {}).models || {}).image || "IA";
+        setDiagramBadges(`${label} listo (${usedImg})`, "#10B981");
+        showToast(`¡${label} generado a partir de tu cotización y contexto!`);
         updateLivePreviews();
         return job;
       }
@@ -2153,16 +2149,6 @@ async function runDiagramJob(mode) {
   }
 }
 
-async function triggerGenerateDiagram() {
-  const modeEl = document.querySelector('input[name="diag-mode"]:checked');
-  const mode = modeEl ? modeEl.value : "conceptual";
-  try {
-    await runDiagramJob(mode);
-  } catch (err) {
-    showToast(`No se pudo generar el diagrama: ${err.message}`);
-  }
-}
-
 async function generateDiagramFromTab3() {
   const modeEl = document.querySelector('input[name="tab3-diag-mode"]:checked');
   const mode = modeEl ? modeEl.value : "hyperrealistic";
@@ -2179,18 +2165,8 @@ function handleCustomDiagramUpload(input) {
   const reader = new FileReader();
   reader.onload = function (e) {
     const dataUrl = e.target.result;
-    appState.annexes.architecture_image = dataUrl;
-    const imgEl = document.getElementById("diagram-preview-img");
-    const container = document.getElementById("diagram-preview-container");
-    const badge = document.getElementById("badge-diagram-status");
-    const btnClear = document.getElementById("btn-clear-diagram");
-    if (imgEl) imgEl.src = dataUrl;
-    if (container) container.style.display = "block";
-    if (btnClear) btnClear.style.display = "inline-flex";
-    if (badge) {
-      badge.textContent = "📁 Imagen Personalizada Lista";
-      badge.style.background = "#10B981";
-    }
+    applyDiagramImage(dataUrl);
+    setDiagramBadges("📁 Imagen Personalizada Lista", "#10B981");
     showToast("Imagen de arquitectura cargada correctamente.");
     updateLivePreviews();
   };
@@ -2199,18 +2175,8 @@ function handleCustomDiagramUpload(input) {
 
 function clearArchitectureImage() {
   appState.annexes.architecture_image = null;
-  const imgEl = document.getElementById("diagram-preview-img");
-  const container = document.getElementById("diagram-preview-container");
-  const badge = document.getElementById("badge-diagram-status");
-  const btnClear = document.getElementById("btn-clear-diagram");
-  if (imgEl) imgEl.src = "";
-  if (container) container.style.display = "none";
-  if (btnClear) btnClear.style.display = "none";
-  if (badge) {
-    badge.textContent = "Sin Imagen Generada";
-    badge.style.background = "rgba(255,255,255,0.2)";
-  }
-  showToast("Imagen de arquitectura eliminada.");
+  resetDiagramPreviewUI();
+  showToast("Imagen de arquitectura eliminada (no se incluirá diagrama).");
   updateLivePreviews();
 }
 
@@ -2656,21 +2622,26 @@ function confirmNewProject() {
   createNewProjectClean();
 }
 
-function createNewProjectClean() {
-  appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
-  openSubCostRows = {};
-  delete appState._id;
-  const t2 = document.getElementById("diagram-preview-img");
-  const t2c = document.getElementById("diagram-preview-container");
-  const t2x = document.getElementById("btn-clear-diagram");
+function resetDiagramPreviewUI() {
   const t3 = document.getElementById("tab3-diagram-img");
-  if (t2) t2.src = "";
-  if (t2c) t2c.style.display = "none";
-  if (t2x) t2x.style.display = "none";
+  const t3p = document.getElementById("tab3-diagram-preview");
+  const t3x = document.getElementById("btn-tab3-clear-diagram");
+  const sum = document.getElementById("tab3-diagram-summary");
   if (t3) {
     t3.src = "";
     t3.style.display = "none";
   }
+  if (t3p) t3p.style.display = "none";
+  if (t3x) t3x.style.display = "none";
+  if (sum) sum.style.display = "none";
+  setDiagramBadges("Sin Diagrama (Opcional)", "rgba(255,255,255,0.2)");
+}
+
+function createNewProjectClean() {
+  appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
+  openSubCostRows = {};
+  delete appState._id;
+  resetDiagramPreviewUI();
   populateUIFromState();
   recalculateAndRender();
   showToast("✨ Proyecto nuevo iniciado. Todos los datos están listos y limpios.");
@@ -2791,15 +2762,9 @@ async function loadSavedProject(id) {
       populateUIFromState();
       if (appState.annexes && appState.annexes.architecture_image) {
         applyDiagramImage(appState.annexes.architecture_image);
+        setDiagramBadges("✓ Diagrama Guardado Listo", "#10B981");
       } else {
-        const t2 = document.getElementById("diagram-preview-img");
-        const t2c = document.getElementById("diagram-preview-container");
-        const t2x = document.getElementById("btn-clear-diagram");
-        const t3 = document.getElementById("tab3-diagram-img");
-        if (t2) t2.src = "";
-        if (t2c) t2c.style.display = "none";
-        if (t2x) t2x.style.display = "none";
-        if (t3) { t3.src = ""; t3.style.display = "none"; }
+        resetDiagramPreviewUI();
       }
       recalculateAndRender();
       closeSavedProjectsModal();

@@ -651,63 +651,6 @@
         </div>
       </div>
 
-      <!-- GENERADOR DE DIAGRAMA DE ARQUITECTURA / RENDER HIPERREALISTA -->
-      <div class="card" style="margin-top:14px;border:1px solid #C7D7FE;background:#F8FAFC;">
-        <div class="card-header deep-blue-header" style="background:#0F172A;">
-          <div class="card-title">🖼️ Diagrama de Arquitectura / Render Hiperrealista 3D de Datacenter</div>
-          <span id="badge-diagram-status" class="badge-tag" style="background:rgba(255,255,255,0.2);color:#FFF;">Sin Imagen Generada</span>
-        </div>
-        <div class="card-body">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:10px;">
-            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
-              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0F172A;">
-                <input type="radio" name="diag-mode" value="conceptual" checked /> 📊 Conceptual Ejecutivo (Cuadros Sencillos para Directores)
-              </label>
-              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#0057FE;margin:0;">
-                <input type="radio" name="diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (fotos reales de los equipos del proyecto)
-              </label>
-              <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;color:#475569;margin:0;">
-                <input type="radio" name="diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Blueprint con puertos, buses y enlaces)
-              </label>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-xs" onclick="triggerGenerateDiagram()" id="btn-gen-diagram">
-                🎨 Generar Render / Diagrama
-              </button>
-              <label class="btn btn-secondary btn-xs" style="margin:0;cursor:pointer;">
-                📁 Subir Imagen
-                <input type="file" id="diag-custom-upload" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="handleCustomDiagramUpload(this)" />
-              </label>
-              <button type="button" class="btn btn-outline-danger btn-xs" onclick="clearArchitectureImage()" id="btn-clear-diagram" style="display:none;">
-                🗑️ Quitar Imagen
-              </button>
-            </div>
-          </div>
-          <div class="form-group" style="margin-bottom:10px;">
-            <label style="font-size:12px;font-weight:600;color:#0F172A;">Descripción de la arquitectura y conexiones para el diagrama</label>
-            <textarea id="diag-description" class="form-control" rows="3" oninput="syncAnnexFromUI()" placeholder="Describe cómo se conecta la solución: p. ej. clúster, almacenamiento direct attach, red de GPUs, alta disponibilidad, respaldo, estaciones de trabajo… (opcional si ya está en el anexo técnico o en el alcance)"></textarea>
-            <div style="font-size:11px;color:#64748B;margin-top:3px;">La IA lee las partidas de la cotización, el anexo/alcance de esta pestaña y esta descripción; investiga en internet los equipos y cómo se conectan, y genera el diagrama. Tarda ~1 minuto.</div>
-          </div>
-          <div id="diagram-ai-warning" style="display:none;margin-bottom:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;font-size:12px;color:#991B1B;"></div>
-          <details id="diagram-summary" style="display:none;margin-bottom:10px;padding:8px 12px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:6px;font-size:12px;color:#0F172A;"></details>
-          <div id="diagram-progress" style="display:none;margin-bottom:10px;padding:10px 12px;background:#EFF6FF;border-radius:6px;border:1px solid #BFDBFE;">
-            <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#1D4ED8;font-weight:600;">
-              <span id="diagram-progress-spin" class="spinner-border spinner-border-sm" style="width:14px;height:14px;border-width:2px;"></span>
-              <span id="diagram-progress-msg">Iniciando…</span>
-              <span id="diagram-progress-pct" style="margin-left:auto;">0%</span>
-            </div>
-            <div style="height:6px;background:#DBEAFE;border-radius:4px;margin-top:8px;overflow:hidden;"><div id="diagram-progress-bar" style="height:100%;width:0%;background:#0057FE;transition:width .6s ease;"></div></div>
-            <ul id="diagram-progress-steps" style="margin:8px 0 0;padding-left:18px;font-size:11.5px;color:#475569;"></ul>
-          </div>
-          <div id="diagram-preview-container" style="display:none;background:#0B1120;padding:12px;border-radius:8px;text-align:center;">
-            <img id="diagram-preview-img" style="max-width:100%;max-height:360px;border-radius:6px;border:1px solid #334155;box-shadow:0 8px 24px rgba(0,0,0,0.3);" />
-            <div style="color:#94A3B8;font-size:11.5px;margin-top:6px;">
-              ✓ Esta imagen se incrustará automáticamente en el <strong>Word</strong> (bajo Alcance Técnico con pie de figura) y a pantalla completa 16:9 en la <strong>Presentación Ejecutiva PowerPoint</strong>.
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- 3 PANELES DEDICADOS DE DETALLE POR SALIDA -->
       <div class="annex-grid-3">
 
@@ -836,32 +779,39 @@
       <div class="card" style="margin-bottom:16px;border:1px solid #C7D7FE;background:#F8FAFC;box-shadow:0 2px 12px rgba(0,87,254,0.06);">
         <div class="card-header deep-blue-header" style="background:#0F172A;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;">
           <div class="card-title" style="color:#FFFFFF;font-size:13px;display:flex;align-items:center;gap:8px;">
-            🖼️ Render Hiperrealista / Diagrama de Arquitectura con Servidores y Conexiones
+            🖼️ Render Hiperrealista / Diagrama de Arquitectura (Opcional para Word y PPTX)
           </div>
-          <span id="tab3-diagram-badge" class="badge-tag" style="background:#0057FE;color:#FFFFFF;font-size:11px;">✓ Listo para Incrustar en Word y PPTX</span>
+          <span id="tab3-diagram-badge" class="badge-tag" style="background:rgba(255,255,255,0.2);color:#FFFFFF;font-size:11px;">Sin Diagrama (Opcional)</span>
         </div>
         <div class="card-body" style="padding:12px 16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:10px;">
             <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0F172A;">
                 <input type="radio" name="tab3-diag-mode" value="conceptual" checked /> 📊 Conceptual Ejecutivo (Cuadros Sencillos para Directores)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#0057FE;">
-                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (fotos reales de los equipos del proyecto)
+                <input type="radio" name="tab3-diag-mode" value="hyperrealistic" /> 🖼️ Hiperrealista Fotorrealista (Nano Banana Pro · equipos reales)
               </label>
               <label style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;color:#475569;">
                 <input type="radio" name="tab3-diag-mode" value="technical" /> 📐 Técnico de Ingeniería (Blueprint con puertos, buses y enlaces)
               </label>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-xs" id="btn-tab3-gen-diagram" onclick="generateDiagramFromTab3()" style="padding:6px 14px;font-weight:600;">
-                🎨 Procesar / Regenerar Render
+                🎨 Generar Render / Diagrama
               </button>
               <label class="btn btn-secondary btn-xs" style="margin:0;cursor:pointer;padding:6px 12px;">
                 📁 Subir Imagen
-                <input type="file" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="handleCustomDiagramUpload(this)" />
+                <input type="file" id="tab3-diag-upload" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="handleCustomDiagramUpload(this)" />
               </label>
+              <button type="button" class="btn btn-outline-danger btn-xs" id="btn-tab3-clear-diagram" onclick="clearArchitectureImage()" style="display:none;padding:6px 12px;">
+                🗑️ Quitar Imagen
+              </button>
             </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label style="font-size:11.5px;font-weight:600;color:#0F172A;">Indicaciones adicionales de arquitectura y conexiones (opcional)</label>
+            <textarea id="tab3-diag-description" class="form-control" rows="2" oninput="syncAnnexFromUI()" placeholder="Describe detalles extra si los necesitas (ej. clúster, almacenamiento direct attach, switches redundantes ToR, enlace 25GbE/100GbE)… La IA ya lee automáticamente tu cotización y el contexto capturado."></textarea>
           </div>
           <div id="tab3-diagram-ai-warning" style="display:none;margin-top:10px;padding:8px 12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;font-size:12px;color:#991B1B;"></div>
           <details id="tab3-diagram-summary" style="display:none;margin-top:10px;padding:8px 12px;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:6px;font-size:12px;color:#0F172A;"></details>
@@ -874,10 +824,10 @@
             <div style="height:6px;background:#DBEAFE;border-radius:4px;margin-top:8px;overflow:hidden;"><div id="tab3-diagram-progress-bar" style="height:100%;width:0%;background:#0057FE;transition:width .6s ease;"></div></div>
             <ul id="tab3-diagram-progress-steps" style="margin:8px 0 0;padding-left:18px;font-size:11.5px;color:#475569;"></ul>
           </div>
-          <div id="tab3-diagram-preview" style="margin-top:12px;text-align:center;background:#080E1A;padding:12px;border-radius:8px;">
-            <img id="tab3-diagram-img" src="" style="max-width:100%;max-height:280px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:none;" />
+          <div id="tab3-diagram-preview" style="display:none;margin-top:12px;text-align:center;background:#080E1A;padding:12px;border-radius:8px;">
+            <img id="tab3-diagram-img" src="" style="max-width:100%;max-height:360px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.3);display:none;" />
             <div id="tab3-diagram-note" style="font-size:11px;color:#94A3B8;margin-top:6px;">
-              ✓ Este render con servidores, switches y conexiones se incrustará automáticamente en tu <strong>Word</strong> (bajo Alcance Técnico con pie de figura) y como <strong>Diapositiva 6</strong> a pantalla completa en la <strong>Presentación Ejecutiva PowerPoint</strong>.
+              ✓ Esta imagen se incrustará automáticamente en tu <strong>Word</strong> (bajo Alcance Técnico con pie de figura) y como <strong>Diapositiva 6</strong> a pantalla completa en la <strong>Presentación Ejecutiva PowerPoint</strong>.
             </div>
           </div>
         </div>

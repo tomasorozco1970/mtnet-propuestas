@@ -260,114 +260,210 @@ def analyze_project_infrastructure(payload: Dict[str, Any]) -> Dict[str, Any]:
     Analiza dinámicamente la cotización, partidas, número de parte y anexo técnico/alcance
     para deducir con exactitud qué servidores, switches, GPUs, almacenamiento y capas de software componen la solución.
     """
-    meta = payload.get("metadata", {})
-    company = meta.get("company", "").strip() or "CLIENTE INSTITUCIONAL"
-    project = meta.get("project", "").strip() or "Infraestructura Tecnológica Empresarial"
-    quote_id = meta.get("quote_id", "SCJ2926-A01")
+    meta = payload.get("metadata", {}) or {}
+    company = str(meta.get("company") or "").strip() or "CLIENTE"
+    project = str(meta.get("project") or "").strip() or "Infraestructura Tecnológica Empresarial"
+    quote_id = str(meta.get("quote_id") or "SCJ2926-A01")
+    scope = str(meta.get("scope") or "").strip()
 
-    annex = payload.get("annexes", {})
-    w_details = annex.get("word_details", {})
-    e_notes = annex.get("excel_notes", {})
+    annex = payload.get("annexes", {}) or {}
+    w_details = annex.get("word_details", {}) or {}
+    e_notes = annex.get("excel_notes", {}) or {}
+    p_details = annex.get("pptx_details", {}) or {}
 
     all_text = ' '.join([
-        company, project,
-        w_details.get("alcance_tecnico", ""),
-        w_details.get("antecedentes", ""),
-        w_details.get("entregables", ""),
-        e_notes.get("technical_assumptions", "")
+        company, project, scope,
+        str(meta.get("context_dictation") or ""),
+        str(annex.get("diagram_description") or ""),
+        str(annex.get("user_prompt") or ""),
+        str(w_details.get("resumen_ejecutivo") or ""),
+        str(w_details.get("bundle_narrative") or ""),
+        str(w_details.get("alcance_tecnico") or ""),
+        str(w_details.get("antecedentes") or ""),
+        str(w_details.get("entregables") or ""),
+        str(e_notes.get("technical_assumptions") or ""),
+        " ".join(p_details.get("proposed_solution", []) or []),
     ])
-    items = payload.get("items", [])
+    items = [it for it in (payload.get("items") or []) if float(it.get("qty") or 0) > 0]
+    items_text = ""
     for it in items:
-        all_text += ' ' + str(it.get("description", "")) + ' ' + str(it.get("part_number", "")) + ' ' + str(it.get("vendor", ""))
+        chunk = ' ' + str(it.get("description", "")) + ' ' + str(it.get("part_number", "")) + ' ' + str(it.get("vendor", ""))
+        all_text += chunk
+        items_text += chunk
 
     text_upper = all_text.upper()
-    is_ai = any(k in text_upper for k in ["INTELIGENCIA ARTIFICIAL", " IA ", "GPU", "NVIDIA", "RTX", "H100", "L40S", "MILVUS", "LLM", "RAG", "VECTORIAL", "XE7745"])
+    items_upper = items_text.upper()
 
-    if "XE7745" in text_upper:
-        srv_model = "Dell PowerEdge XE7745 (4U)"
-        srv_qty = 1
-    elif "R470" in text_upper:
-        srv_model = "Dell PowerEdge R470"
-        srv_qty = 1
-    elif "R670" in text_upper or "R760" in text_upper:
-        srv_model = "Dell PowerEdge R670"
-        srv_qty = 3 if any(k in text_upper for k in ["3 NODOS", "TRES", "3 SERVIDORES"]) else 2
-    else:
-        srv_items = [it for it in items if any(k in str(it.get("description", "")).upper() for k in ["SERVIDOR", "POWEREDGE", "SERVER"])]
-        if srv_items:
-            srv_qty = sum(it.get("qty", 1) for it in srv_items)
-            srv_model = srv_items[0].get("part_number", "") or srv_items[0].get("description", "")[:30]
-        else:
+    is_ai = any(k in text_upper for k in [
+        "INTELIGENCIA ARTIFICIAL", " IA ", "GPU", "NVIDIA", "RTX", "H100", "H200",
+        "L40S", "MILVUS", "LLM", "RAG", "VECTORIAL", "XE7745", "XE9680", "DEEPSEEK", "LLAMA"
+    ])
+
+    # Extract actual server items from quotation first
+    srv_items = [
+        it for it in items
+        if any(k in (str(it.get("description", "")) + " " + str(it.get("part_number", ""))).upper()
+               for k in ["SERVIDOR", "POWEREDGE", "PROLIANT", "SERVER", "XE7745", "XE9680", "R760", "R670", "R750", "R470", "DL380", "DL360"])
+        and "GARANTIA" not in str(it.get("description", "")).upper()
+        and "INSTALACION" not in str(it.get("description", "")).upper()
+    ]
+    if srv_items:
+        srv_qty = int(sum(float(it.get("qty", 1) or 1) for it in srv_items))
+        first_srv = srv_items[0]
+        srv_vendor = str(first_srv.get("vendor") or "").strip()
+        srv_pn = str(first_srv.get("part_number") or "").strip()
+        srv_desc = str(first_srv.get("description") or "").strip()
+        if "XE7745" in (srv_pn + srv_desc).upper():
+            srv_model = "Dell PowerEdge XE7745 (4U)"
+        elif "XE9680" in (srv_pn + srv_desc).upper():
+            srv_model = "Dell PowerEdge XE9680 (6U)"
+        elif "R760" in (srv_pn + srv_desc).upper():
+            srv_model = "Dell PowerEdge R760"
+        elif "R670" in (srv_pn + srv_desc).upper():
             srv_model = "Dell PowerEdge R670"
-            srv_qty = 1 if is_ai else 3
-
-    if "EPYC" in text_upper or "AMD" in text_upper:
-        cpu_spec = "2 x AMD EPYC 9655 (192 Cores / 384 Hilos)"
-    elif "6527P" in text_upper or "6730P" in text_upper:
-        cpu_spec = "2 x Intel Xeon 6527P (24C / 48T)"
+        elif "R470" in (srv_pn + srv_desc).upper():
+            srv_model = "Dell PowerEdge R470"
+        elif "DL380" in (srv_pn + srv_desc).upper():
+            srv_model = "HPE ProLiant DL380 Gen11"
+        else:
+            srv_model = f"{srv_vendor} {srv_pn}".strip() if srv_pn else srv_desc[:42]
     else:
-        cpu_spec = "2 x Procesadores Intel Xeon / AMD EPYC"
+        srv_vendor = "Dell" if "DELL" in text_upper or "POWEREDGE" in text_upper else ""
+        if "XE7745" in text_upper:
+            srv_model = "Dell PowerEdge XE7745 (4U)"
+            srv_qty = 1
+        elif "R760" in text_upper:
+            srv_model = "Dell PowerEdge R760"
+            srv_qty = 2
+        elif "R670" in text_upper:
+            srv_model = "Dell PowerEdge R670"
+            srv_qty = 3 if any(k in text_upper for k in ["3 NODOS", "TRES", "3 SERVIDORES"]) else 2
+        else:
+            srv_model = "Servidor Empresarial"
+            srv_qty = 1 if is_ai else 2
+
+    # Extract switches from quotation
+    sw_items = [
+        it for it in items
+        if any(k in (str(it.get("description", "")) + " " + str(it.get("part_number", ""))).upper()
+               for k in ["SWITCH", "S5248", "S5244", "S5224", "S4148", "NEXUS", "ARUBA", "CATALYST"])
+    ]
+    if sw_items:
+        switch_qty = int(sum(float(it.get("qty", 1) or 1) for it in sw_items))
+        first_sw = sw_items[0]
+        switch_brand = str(first_sw.get("vendor") or "").strip()
+        sw_text = (str(first_sw.get("part_number") or "") + " " + str(first_sw.get("description") or "")).strip()
+        if "S5248" in sw_text.upper():
+            switch_model = "Dell S5248F-ON"
+        elif "S5244" in sw_text.upper():
+            switch_model = "Dell S5244F-ON"
+        else:
+            switch_model = str(first_sw.get("part_number") or first_sw.get("description") or "Switch ToR 25/100GbE")[:34]
+    else:
+        switch_qty = 2 if ("SWITCH" in text_upper or "S524" in text_upper) else 2
+        switch_brand = "Dell" if "S524" in text_upper or "DELL" in text_upper else ""
+        switch_model = "Dell S5248F-ON" if "S5248" in text_upper else ("Dell S5244F-ON" if "S5244" in text_upper else "Switches Core / ToR Redundantes")
+
+    if "EPYC 9655" in text_upper or ("EPYC" in text_upper and "9655" in text_upper):
+        cpu_spec = "2 × AMD EPYC 9655 (192 Cores / 384 Hilos)"
+    elif "EPYC" in text_upper or "AMD" in text_upper:
+        cpu_spec = "Procesadores AMD EPYC Serie 9004/9005"
+    elif "6527P" in text_upper or "6730P" in text_upper:
+        cpu_spec = "2 × Intel Xeon Serie 6"
+    elif "XEON" in text_upper:
+        cpu_spec = "2 × Procesadores Intel Xeon Escalables"
+    else:
+        cpu_spec = "Procesadores de Alto Desempeño Enterprise"
 
     if "768" in text_upper:
-        ram_spec = "768 GB RAM DDR5-6400 ECC (12 x 64 GB)"
+        ram_spec = "768 GB RAM DDR5 ECC"
     elif any(k in text_upper for k in ["1024", "1 TB", "1TB"]):
-        ram_spec = "1 TB RAM DDR5 ECC (16 x 64 GB)"
+        ram_spec = "1 TB RAM DDR5 ECC"
     elif "512" in text_upper:
         ram_spec = "512 GB RAM DDR5 ECC"
+    elif "256" in text_upper:
+        ram_spec = "256 GB RAM DDR5 ECC"
     else:
-        ram_spec = "768 GB RAM DDR5 Alta Velocidad"
+        ram_spec = "Memoria RAM DDR5 ECC Redundante"
 
     if "RTX PRO 6000" in text_upper or "RTX 6000" in text_upper:
-        gpu_spec = "4 x NVIDIA RTX PRO 6000 (384 GB VRAM)"
+        gpu_spec = "NVIDIA RTX PRO 6000 (96 GB GDDR7 c/u)"
+    elif "H200" in text_upper:
+        gpu_spec = "NVIDIA H200 Tensor Core GPU"
     elif "H100" in text_upper:
-        gpu_spec = "4 x NVIDIA H100 Tensor Core (320 GB HBM3)"
+        gpu_spec = "NVIDIA H100 Tensor Core GPU"
     elif "L40S" in text_upper:
-        gpu_spec = "4 x NVIDIA L40S (192 GB VRAM)"
+        gpu_spec = "NVIDIA L40S GPU (48 GB c/u)"
     elif is_ai:
         gpu_spec = "Aceleradores GPU NVIDIA Enterprise"
     else:
         gpu_spec = None
 
+    store_items = [
+        it for it in items
+        if any(k in (str(it.get("description", "")) + " " + str(it.get("part_number", ""))).upper()
+               for k in ["POWERSTORE", "ME5", "MSA", "ALMACENAMIENTO", "CABINA", "STORAGE", "SAN", "NVME"])
+        and "SERVIDOR" not in str(it.get("description", "")).upper()
+    ]
     if "POWERSTORE" in text_upper:
-        storage_title = "Dell PowerStore 1200T All-Flash"
+        storage_title = "Dell PowerStore All-Flash NVMe"
         storage_type = "array"
-    elif "DIRECT-ATTACH" in text_upper or "NVME E3.S" in text_upper or is_ai:
-        storage_title = "Matriz Direct-Attach NVMe E3.s Gen 5 (92.16 TB)"
+        storage_qty = int(sum(float(it.get("qty", 1) or 1) for it in store_items)) if store_items else 1
+    elif store_items and any(k in items_upper for k in ["SAN", "CABINA", "ME5", "MSA", "ARRAY"]):
+        storage_title = str(store_items[0].get("part_number") or store_items[0].get("description") or "Cabina SAN All-Flash")[:45]
+        storage_type = "array"
+        storage_qty = int(sum(float(it.get("qty", 1) or 1) for it in store_items))
+    elif "DIRECT-ATTACH" in text_upper or "NVME" in text_upper or is_ai:
+        storage_title = "Almacenamiento NVMe Gen 5 de Alta Velocidad"
         storage_type = "nvme_direct"
+        storage_qty = 1
     else:
-        storage_title = "Dell PowerStore 1200T All-Flash NVMe"
+        storage_title = "Almacenamiento Empresarial Redundante"
         storage_type = "array"
+        storage_qty = 1
 
     if is_ai:
         layer5_mode = "ai_software"
-        l5_m1_title = "Milvus Enterprise Vector DB"
-        l5_m1_sub = "Indexación GPU CAGRA / HNSW (<10 ms)"
-        l5_m2_title = "NVIDIA AI Enterprise (NIM)"
-        l5_m2_sub = "Inferencia LLM 70B+ / Pipeline RAG"
+        l5_m1_title = "Base Vectorial / Ingesta" if "MILVUS" not in text_upper else "Milvus Enterprise Vector DB"
+        l5_m1_sub = "Indexación y Búsqueda Semántica"
+        l5_m2_title = "Plataforma de Inferencia IA" if "NIM" not in text_upper else "NVIDIA AI Enterprise (NIM)"
+        l5_m2_sub = "Modelos Privados / Pipeline RAG On-Premise"
     else:
         layer5_mode = "backup"
-        l5_m1_title = "PowerProtect DM5510"
-        l5_m1_sub = "Gestión y Políticas de Respaldo"
-        l5_m2_title = "PowerProtect DD6410"
-        l5_m2_sub = "Almacenamiento Deduplicado 32 TBu"
+        if "POWERPROTECT" in text_upper:
+            l5_m1_title = "PowerProtect DM5510"
+            l5_m1_sub = "Gestión y Políticas de Respaldo"
+            l5_m2_title = "PowerProtect DD6410"
+            l5_m2_sub = "Almacenamiento Deduplicado"
+        else:
+            l5_m1_title = "Respaldo y Continuidad"
+            l5_m1_sub = "Políticas de Protección y Recuperación"
+            l5_m2_title = "Operación y Monitoreo 7×24"
+            l5_m2_sub = "Garantía y Soporte en Sitio MTnet"
 
     return {
         "company": company,
         "project": project,
         "quote_id": quote_id,
+        "scope": scope,
         "is_ai": is_ai,
+        "srv_vendor": srv_vendor,
         "srv_model": srv_model,
         "srv_qty": srv_qty,
+        "switch_brand": switch_brand,
+        "switch_model": switch_model,
+        "switch_qty": switch_qty,
         "cpu_spec": cpu_spec,
         "ram_spec": ram_spec,
         "gpu_spec": gpu_spec,
         "storage_title": storage_title,
         "storage_type": storage_type,
+        "storage_qty": storage_qty,
         "layer5_mode": layer5_mode,
         "l5_m1_title": l5_m1_title,
         "l5_m1_sub": l5_m1_sub,
         "l5_m2_title": l5_m2_title,
-        "l5_m2_sub": l5_m2_sub
+        "l5_m2_sub": l5_m2_sub,
     }
 
 
@@ -413,11 +509,16 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     b1_y = 115
     draw.rounded_rectangle([(b1_x + 3, b1_y + 3), (b1_x + b1_w + 3, b1_y + b1_h + 3)], radius=12, fill="#E2E8F0")
     draw.rounded_rectangle([(b1_x, b1_y), (b1_x + b1_w, b1_y + b1_h)], radius=12, fill="#FFFFFF", outline="#3B82F6", width=2)
-    draw.rounded_rectangle([(b1_x + 30, b1_y - 12), (b1_x + 320, b1_y + 14)], radius=10, fill="#3B82F6")
-    draw.text((b1_x + 45, b1_y - 6), "USUARIOS Y PERSONAL DEL PJENL", font=f_pill, fill="#FFFFFF")
-    draw.text((b1_x + 30, b1_y + 26), "Jueces, secretarios, proyectistas y áreas jurídicas del Poder Judicial", font=f_h2, fill="#0F172A")
-    draw.text((b1_x + 30, b1_y + 54), "• Acceso directo y seguro desde sus computadoras a consultas, búsqueda de sentencias y dictámenes.", font=f_body, fill="#475569")
-    draw.text((b1_x + 30, b1_y + 76), "• Interfaz amigable tipo asistente de trabajo que responde dudas con base en expedientes reales.", font=f_body, fill="#475569")
+    draw.rounded_rectangle([(b1_x + 30, b1_y - 12), (b1_x + 380, b1_y + 14)], radius=10, fill="#3B82F6")
+    draw.text((b1_x + 45, b1_y - 6), f"USUARIOS Y ÁREAS DE {company.upper()[:24]}", font=f_pill, fill="#FFFFFF")
+    scope_line = info["scope"][:68] if info.get("scope") else f"Personal operativo, áreas técnicas y sistemas de {company[:28]}"
+    draw.text((b1_x + 30, b1_y + 26), scope_line, font=f_h2, fill="#0F172A")
+    if info["is_ai"]:
+        draw.text((b1_x + 30, b1_y + 54), "• Acceso directo y seguro desde estaciones de trabajo a consultas e inferencia de IA.", font=f_body, fill="#475569")
+        draw.text((b1_x + 30, b1_y + 76), "• Procesamiento privado en sitio con respuesta rápida basada en información institucional.", font=f_body, fill="#475569")
+    else:
+        draw.text((b1_x + 30, b1_y + 54), "• Acceso continuo y seguro desde la red corporativa a aplicaciones y servicios críticos.", font=f_body, fill="#475569")
+        draw.text((b1_x + 30, b1_y + 76), "• Alta disponibilidad y tiempos de respuesta óptimos para la operación diaria.", font=f_body, fill="#475569")
 
     arr1_x = center_x
     arr1_y1 = b1_y + b1_h
@@ -431,11 +532,12 @@ def _render_conceptual_executive_diagram(payload: Dict[str, Any]) -> bytes:
     b2_y = arr1_y2 + 10
     draw.rounded_rectangle([(b2_x + 3, b2_y + 3), (b2_x + b2_w + 3, b2_y + b2_h + 3)], radius=12, fill="#E2E8F0")
     draw.rounded_rectangle([(b2_x, b2_y), (b2_x + b2_w, b2_y + b2_h)], radius=12, fill="#FFFFFF", outline="#10B981", width=2)
-    draw.rounded_rectangle([(b2_x + 30, b2_y - 12), (b2_x + 330, b2_y + 14)], radius=10, fill="#10B981")
+    draw.rounded_rectangle([(b2_x + 30, b2_y - 12), (b2_x + 360, b2_y + 14)], radius=10, fill="#10B981")
     draw.text((b2_x + 45, b2_y - 6), "EQUIPOS DE RED Y CONECTIVIDAD (SWITCHES)", font=f_pill, fill="#FFFFFF")
-    draw.text((b2_x + 30, b2_y + 24), "Red interna redundante de ultra-alta velocidad (2 Switches de alta capacidad)", font=f_h2, fill="#0F172A")
-    draw.text((b2_x + 30, b2_y + 52), "• Comunica a todos los usuarios con el servidor de inteligencia artificial sin retrasos.", font=f_body, fill="#475569")
-    draw.text((b2_x + 30, b2_y + 74), "• Si un equipo llegara a fallar, el segundo entra automáticamente para que el servicio nunca se detenga.", font=f_body, fill="#475569")
+    sw_label = f"Red interna redundante ({info['switch_qty']}× {info['switch_model']})"
+    draw.text((b2_x + 30, b2_y + 24), sw_label[:72], font=f_h2, fill="#0F172A")
+    draw.text((b2_x + 30, b2_y + 52), "• Interconecta a todos los usuarios con la plataforma de cómputo sin cuellos de botella.", font=f_body, fill="#475569")
+    draw.text((b2_x + 30, b2_y + 74), "• Arquitectura tolerante a fallos para garantizar la continuidad del servicio.", font=f_body, fill="#475569")
 
     arr2_y1 = b2_y + b2_h
     arr2_y2 = arr2_y1 + 45
@@ -562,33 +664,30 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
         draw.line([(0, y2), (W, y2)], fill="#FFFFFF", width=2)
         draw.text((25, y1 + (y2 - y1)//2 - 16), title, font=f_band_title, fill=col, spacing=5)
 
-    stencils_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "stencils")
+    sw_s = _draw_photorealistic_switch(440, 68)
+    srv_s = _draw_photorealistic_server_xe7745(640 if info["is_ai"] else 350, 72)
+    store_s = _draw_photorealistic_storage_powerstore(680, 65)
+    pp1_s = _draw_photorealistic_storage_powerstore(420, 56)
+    pp2_s = _draw_photorealistic_storage_powerstore(420, 56)
+    mon_s = _draw_photorealistic_monitor(110, 95)
 
-    def load_scaled_stencil(filename: str, scale_factor: float) -> Image.Image:
-        p = os.path.join(stencils_dir, filename)
-        if not os.path.exists(p):
-            return Image.new("RGBA", (int(200*scale_factor), int(50*scale_factor)), (50, 50, 50, 255))
-        st = Image.open(p).convert("RGBA")
-        nw = int(st.width * scale_factor)
-        nh = int(st.height * scale_factor)
-        return st.resize((nw, nh), Image.Resampling.LANCZOS)
-
-    sw_s = load_scaled_stencil("dell_switch_s5244f.png", 1.85)
-    srv_s = load_scaled_stencil("dell_server_poweredge.png", 1.95)
-    store_s = load_scaled_stencil("dell_storage_powerstore.png", 1.85)
-    pp1_s = load_scaled_stencil("dell_powerprotect_dm5510.png", 1.80)
-    pp2_s = load_scaled_stencil("dell_powerprotect_dd6410.png", 1.80)
-    mon_s = load_scaled_stencil("pc_monitor.png", 1.70)
-    cloud_s = load_scaled_stencil("lan_cloud.png", 1.80)
+    # Nube LAN limpia
+    cloud_s = Image.new("RGBA", (180, 75), (0, 0, 0, 0))
+    dc = ImageDraw.Draw(cloud_s)
+    dc.rounded_rectangle([(12, 22), (168, 66)], radius=22, fill=(239, 246, 255, 255), outline=(59, 130, 246, 255), width=3)
+    dc.ellipse([(32, 6), (92, 56)], fill=(239, 246, 255, 255), outline=(59, 130, 246, 255), width=2)
+    dc.ellipse([(76, 2), (144, 58)], fill=(239, 246, 255, 255), outline=(59, 130, 246, 255), width=2)
+    dc.rectangle([(24, 28), (156, 62)], fill=(239, 246, 255, 255))
+    dc.text((54, 34), "LAN CORE", font=_get_font(12, bold=True), fill=(30, 58, 138, 255))
 
     # Layer 1
     m1_x, m1_y = 360, y_off + 15
     img.paste(mon_s, (m1_x, m1_y), mon_s)
-    draw.text((m1_x - 15, m1_y + mon_s.height + 4), "Administración TI (iDRAC / OOB)", font=f_micro, fill="#1E293B")
+    draw.text((m1_x - 15, m1_y + mon_s.height + 4), "Administración TI (OOB / Consola)", font=f_micro, fill="#1E293B")
 
     cl_x, cl_y = 700, y_off + 20
     img.paste(cloud_s, (cl_x, cl_y), cloud_s)
-    draw.text((cl_x - 10, cl_y + cloud_s.height + 4), "Red Corporativa LAN / Campus", font=f_bold, fill="#0F2952")
+    draw.text((cl_x - 10, cl_y + cloud_s.height + 4), f"Red Corporativa · {info['company'][:26]}", font=f_bold, fill="#0F2952")
 
     m2_x, m2_y = 1040, y_off + 15
     img.paste(mon_s, (m2_x, m2_y), mon_s)
@@ -598,10 +697,10 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
     sw1_x, sw2_x = 310, 830
     sw_y = y_off + 165
     img.paste(sw_s, (sw1_x, sw_y), sw_s)
-    draw.text((sw1_x + 80, sw_y + sw_s.height + 6), "Dell S5248F-ON (Switch Core 1)", font=f_bold, fill="#0F172A")
+    draw.text((sw1_x + 70, sw_y + sw_s.height + 6), f"{info['switch_model']} (Switch Core 1)", font=f_bold, fill="#0F172A")
 
     img.paste(sw_s, (sw2_x, sw_y), sw_s)
-    draw.text((sw2_x + 80, sw_y + sw_s.height + 6), "Dell S5248F-ON (Switch Core 2)", font=f_bold, fill="#0F172A")
+    draw.text((sw2_x + 70, sw_y + sw_s.height + 6), f"{info['switch_model']} (Switch Core 2)", font=f_bold, fill="#0F172A")
 
     trunk_x1, trunk_x2 = sw1_x + sw_s.width - 20, sw2_x + 20
     trunk_cy = sw_y + sw_s.height // 2
@@ -702,15 +801,15 @@ def _render_hyperrealistic_fotorrealista_diagram(payload: Dict[str, Any]) -> byt
 
         m1_bullets = [
             '• ' + info["l5_m1_sub"],
-            '• Licencia Enterprise On-Premise con soporte 24x7',
-            '• Capacidad para millones de vectores jurídicos',
-            '• Integración con LangChain, LlamaIndex y NVIDIA NeMo'
+            '• Operación On-Premise de baja latencia',
+            '• Indexación y búsqueda vectorial masiva',
+            '• Integración vía APIs con sistemas existentes'
         ]
         m2_bullets = [
             '• ' + info["l5_m2_sub"],
-            '• Inferencia privada multi-GPU Llama 3.1 70B+ / DeepSeek',
-            '• Microservicios PaddleOCR NIM y Page Elements NIM',
-            '• 100% On-Premise Air-Gapped (Cero Fuga a Nube)'
+            '• Inferencia privada multi-GPU en sitio',
+            '• Procesamiento documental y OCR acelerado',
+            '• 100% On-Premise (Soberanía total de datos)'
         ]
         by1 = c5_y + 20
         for b in m1_bullets:
@@ -874,30 +973,31 @@ def _render_technical_block_diagram(payload: Dict[str, Any]) -> bytes:
 
     cloud_x, cloud_y, cloud_w, cloud_h = 80, net_y + 45, 260, 110
     draw.rounded_rectangle([(cloud_x, cloud_y), (cloud_x + cloud_w, cloud_y + cloud_h)], radius=12, fill="#172554", outline="#3B82F6", width=2)
-    draw.text((cloud_x + 25, cloud_y + 20), "RED DE CAMPUS PJENL", font=f_h3, fill="#FFFFFF")
-    draw.text((cloud_x + 25, cloud_y + 45), "Backbone 10G/40G/100G", font=f_micro, fill="#93C5FD")
-    draw.text((cloud_x + 25, cloud_y + 65), "VLAN 10: Datos Jurídicos", font=f_micro, fill="#CBD5E1")
-    draw.text((cloud_x + 25, cloud_y + 82), "VLAN 20: Inferencia / RAG", font=f_micro, fill="#CBD5E1")
+    draw.text((cloud_x + 20, cloud_y + 20), f"RED · {company.upper()[:18]}", font=f_h3, fill="#FFFFFF")
+    draw.text((cloud_x + 20, cloud_y + 45), "Backbone 10G/25G/100G", font=f_micro, fill="#93C5FD")
+    draw.text((cloud_x + 20, cloud_y + 65), "VLAN Datos Corporativos", font=f_micro, fill="#CBD5E1")
+    draw.text((cloud_x + 20, cloud_y + 82), "VLAN Aplicaciones / Gestión", font=f_micro, fill="#CBD5E1")
 
     sw1_x = 420
     sw_w = 540
+    sw_title = info["switch_model"].upper()
     draw.rounded_rectangle([(sw1_x, cloud_y), (sw1_x + sw_w, cloud_y + cloud_h)], radius=6, fill="#0F172A", outline="#00D2FE", width=2)
     draw.rectangle([(sw1_x, cloud_y), (sw1_x + sw_w, cloud_y + 24)], fill="#0369A1")
-    draw.text((sw1_x + 12, cloud_y + 5), "DELL S5248F-ON · SWITCH CORE 1 (PRIMARIO)", font=f_kicker, fill="#FFFFFF")
-    draw.text((sw1_x + 14, cloud_y + 34), "• 24× 25GbE SFP28 Downlinks hacia Servidores / Nodos", font=f_body, fill="#E2E8F0")
-    draw.text((sw1_x + 14, cloud_y + 54), "• 4× 100GbE QSFP28 Uplinks de Conexión Core / Almacenamiento", font=f_body, fill="#E2E8F0")
-    draw.text((sw1_x + 14, cloud_y + 74), "• Enlace VLT Inter-Switch Trunk Activo-Activo (200 Gbps)", font=f_body, fill="#F59E0B")
+    draw.text((sw1_x + 12, cloud_y + 5), f"{sw_title[:34]} · SWITCH CORE 1 (PRIMARIO)", font=f_kicker, fill="#FFFFFF")
+    draw.text((sw1_x + 14, cloud_y + 34), "• Puertos 25GbE SFP28 Downlinks hacia Servidores / Nodos", font=f_body, fill="#E2E8F0")
+    draw.text((sw1_x + 14, cloud_y + 54), "• Uplinks 100GbE QSFP28 de Conexión Core / Almacenamiento", font=f_body, fill="#E2E8F0")
+    draw.text((sw1_x + 14, cloud_y + 74), "• Enlace VLT/MLAG Inter-Switch Trunk Activo-Activo", font=f_body, fill="#F59E0B")
 
     sw2_x = sw1_x + sw_w + 60
     draw.rounded_rectangle([(sw2_x, cloud_y), (sw2_x + sw_w, cloud_y + cloud_h)], radius=6, fill="#0F172A", outline="#00D2FE", width=2)
     draw.rectangle([(sw2_x, cloud_y), (sw2_x + sw_w, cloud_y + 24)], fill="#0369A1")
-    draw.text((sw2_x + 12, cloud_y + 5), "DELL S5248F-ON · SWITCH CORE 2 (SECUNDARIO / VLT PEER)", font=f_kicker, fill="#FFFFFF")
+    draw.text((sw2_x + 12, cloud_y + 5), f"{sw_title[:34]} · SWITCH CORE 2 (SECUNDARIO)", font=f_kicker, fill="#FFFFFF")
     draw.text((sw2_x + 14, cloud_y + 34), "• Redundancia Total ToR sin Spanning-Tree Bloqueado", font=f_body, fill="#E2E8F0")
-    draw.text((sw2_x + 14, cloud_y + 54), "• Fuentes Redundantes Hot-Swap 550W conectadas a PDUs separadas", font=f_body, fill="#E2E8F0")
-    draw.text((sw2_x + 14, cloud_y + 74), "• VRRP / Anycast Gateway para clientes y servicios IA", font=f_body, fill="#10B981")
+    draw.text((sw2_x + 14, cloud_y + 54), "• Fuentes Redundantes Hot-Swap conectadas a PDUs separadas", font=f_body, fill="#E2E8F0")
+    draw.text((sw2_x + 14, cloud_y + 74), "• Gateway Redundante para clientes y servicios", font=f_body, fill="#10B981")
 
     draw.line([(sw1_x + sw_w, cloud_y + 50), (sw2_x, cloud_y + 50)], fill="#F59E0B", width=4)
-    draw.text((sw1_x + sw_w + 8, cloud_y + 32), "VLT TRUNK", font=f_micro, fill="#F59E0B")
+    draw.text((sw1_x + sw_w + 8, cloud_y + 32), "ISL TRUNK", font=f_micro, fill="#F59E0B")
     draw.line([(cloud_x + cloud_w, cloud_y + 50), (sw1_x, cloud_y + 50)], fill="#3B82F6", width=3)
 
     # CAPA 2 & 3: CÓMPUTO & BUS PCIE
@@ -905,14 +1005,14 @@ def _render_technical_block_diagram(payload: Dict[str, Any]) -> bytes:
     srv_h = 490
     draw.rounded_rectangle([(50, srv_y), (W - 50, srv_y + srv_h)], radius=8, fill="#0B1A33", outline="#2563EB", width=2)
     draw.rectangle([(50, srv_y), (W - 50, srv_y + 26)], fill="#1E40AF")
-    draw.text((65, srv_y + 6), "CAPA 2 & 3: ARQUITECTURA MODULAR DEL SERVIDOR DELL POWEREDGE XE7745 (4U) & SUBSISTEMA DE BUS PCIE GEN 5", font=_get_font(11, bold=True), fill="#FFFFFF")
+    draw.text((65, srv_y + 6), f"CAPA 2 & 3: ARQUITECTURA DE CÓMPUTO ({info['srv_qty']}× {info['srv_model'].upper()[:45]}) & SUBSISTEMA DE BUS", font=_get_font(11, bold=True), fill="#FFFFFF")
 
     nic_x, nic_y, nic_w, nic_h = 80, srv_y + 45, 340, 95
     draw.rounded_rectangle([(nic_x, nic_y), (nic_x + nic_w, nic_y + nic_h)], radius=6, fill="#0F172A", outline="#38BDF8", width=1)
     draw.text((nic_x + 12, nic_y + 8), "INTERFAZ DE RED DEL SERVIDOR", font=f_kicker, fill="#38BDF8")
     draw.text((nic_x + 12, nic_y + 28), "• Dual-Port 25GbE SFP28 PCIe Adapter", font=f_micro, fill="#FFFFFF")
     draw.text((nic_x + 12, nic_y + 46), "• LACP Bonding (Activo/Activo) hacia Core", font=f_micro, fill="#E2E8F0")
-    draw.text((nic_x + 12, nic_y + 64), "• OOB Management: iDRAC10 Dedicated 1GbE", font=f_micro, fill="#F59E0B")
+    draw.text((nic_x + 12, nic_y + 64), "• OOB Management: Dedicated 1GbE IPMI/iDRAC", font=f_micro, fill="#F59E0B")
 
     cpu_b_x = nic_x
     cpu_b_y = nic_y + nic_h + 15
@@ -921,18 +1021,18 @@ def _render_technical_block_diagram(payload: Dict[str, Any]) -> bytes:
     draw.rounded_rectangle([(cpu_b_x, cpu_b_y), (cpu_b_x + cpu_b_w, cpu_b_y + cpu_b_h)], radius=6, fill="#0F172A", outline="#F59E0B", width=2)
     draw.rectangle([(cpu_b_x, cpu_b_y), (cpu_b_x + cpu_b_w, cpu_b_y + 24)], fill="#78350F")
     draw.text((cpu_b_x + 12, cpu_b_y + 5), "SUBSISTEMA DE PROCESAMIENTO (CPU)", font=f_kicker, fill="#FEF3C7")
-    draw.text((cpu_b_x + 14, cpu_b_y + 36), "SOCKET 1: AMD EPYC 9655", font=f_h3, fill="#FDE68A")
-    draw.text((cpu_b_x + 14, cpu_b_y + 56), "96 Núcleos / 192 Hilos · 384MB L3 · 400W", font=f_micro, fill="#CBD5E1")
+    draw.text((cpu_b_x + 14, cpu_b_y + 36), f"MODELO: {info['srv_model'][:26]}", font=f_h3, fill="#FDE68A")
+    draw.text((cpu_b_x + 14, cpu_b_y + 56), f"CANTIDAD: {info['srv_qty']} Nodo(s) Activo(s)", font=f_micro, fill="#CBD5E1")
     draw.line([(cpu_b_x + 14, cpu_b_y + 80), (cpu_b_x + cpu_b_w - 14, cpu_b_y + 80)], fill="#374151", width=1)
-    draw.text((cpu_b_x + 14, cpu_b_y + 96), "SOCKET 2: AMD EPYC 9655", font=f_h3, fill="#FDE68A")
-    draw.text((cpu_b_x + 14, cpu_b_y + 116), "96 Núcleos / 192 Hilos · 384MB L3 · 400W", font=f_micro, fill="#CBD5E1")
+    draw.text((cpu_b_x + 14, cpu_b_y + 96), "PROCESADORES:", font=f_kicker, fill="#FDE68A")
+    draw.text((cpu_b_x + 14, cpu_b_y + 116), info["cpu_spec"][:38], font=f_micro, fill="#CBD5E1")
     draw.line([(cpu_b_x + 14, cpu_b_y + 140), (cpu_b_x + cpu_b_w - 14, cpu_b_y + 140)], fill="#374151", width=1)
-    draw.text((cpu_b_x + 14, cpu_b_y + 156), "TOTAL DE CAPACIDAD DE CÓMPUTO:", font=f_kicker, fill="#38BDF8")
-    draw.text((cpu_b_x + 14, cpu_b_y + 176), "• 192 Cores Físicos / 384 VCPUs", font=f_micro, fill="#FFFFFF")
-    draw.text((cpu_b_x + 14, cpu_b_y + 196), "• 768 GB DDR5-6400 ECC (12× 64GB)", font=f_micro, fill="#FFFFFF")
-    draw.text((cpu_b_x + 14, cpu_b_y + 216), "• Enlace Inter-Socket AMD Infinity Fabric", font=f_micro, fill="#94A3B8")
-    draw.text((cpu_b_x + 14, cpu_b_y + 236), "• 128 Líneas PCIe Gen 5 Directas por Socket", font=f_micro, fill="#94A3B8")
-    draw.text((cpu_b_x + 14, cpu_b_y + 258), "• BOSS-N1: 2× M.2 NVMe RAID 1 (SO / Boot)", font=f_micro, fill="#10B981")
+    draw.text((cpu_b_x + 14, cpu_b_y + 156), "MEMORIA Y CAPACIDAD:", font=f_kicker, fill="#38BDF8")
+    draw.text((cpu_b_x + 14, cpu_b_y + 176), f"• {info['ram_spec'][:36]}", font=f_micro, fill="#FFFFFF")
+    draw.text((cpu_b_x + 14, cpu_b_y + 196), "• Interconexión PCIe Alta Velocidad", font=f_micro, fill="#FFFFFF")
+    draw.text((cpu_b_x + 14, cpu_b_y + 216), "• Fuentes Redundantes Hot-Plug", font=f_micro, fill="#94A3B8")
+    draw.text((cpu_b_x + 14, cpu_b_y + 236), "• Discos Boot M.2 NVMe RAID 1", font=f_micro, fill="#10B981")
+    draw.text((cpu_b_x + 14, cpu_b_y + 258), "• Soporte Empresarial en Sitio MTnet", font=f_micro, fill="#10B981")
 
     pcie_x = cpu_b_x + cpu_b_w + 35
     pcie_y = nic_y
@@ -940,44 +1040,67 @@ def _render_technical_block_diagram(payload: Dict[str, Any]) -> bytes:
     pcie_h = srv_h - 60
     draw.rounded_rectangle([(pcie_x, pcie_y), (pcie_x + pcie_w, pcie_y + pcie_h)], radius=6, fill="#0F172A", outline="#10B981", width=2)
     draw.rectangle([(pcie_x, pcie_y), (pcie_x + pcie_w, pcie_y + 24)], fill="#064E3B")
-    draw.text((pcie_x + 12, pcie_y + 5), "POOL DE ACELERADORES GRÁFICOS NVIDIA GPU & MATRIZ DE ALMACENAMIENTO NVMe DIRECT-ATTACH", font=f_kicker, fill="#A7F3D0")
 
-    gpu_box_w = (pcie_w - 50) // 2
-    gpu_box_h = 135
-    for gi in range(4):
-        gx = pcie_x + 20 + (gi % 2) * (gpu_box_w + 15)
-        gy = pcie_y + 40 + (gi // 2) * (gpu_box_h + 15)
-        draw.rounded_rectangle([(gx, gy), (gx + gpu_box_w, gy + gpu_box_h)], radius=6, fill="#022C22", outline="#059669", width=2)
-        draw.text((gx + 12, gy + 10), f"NVIDIA RTX PRO 6000 GPU #{gi+1}", font=f_h3, fill="#FFFFFF")
-        draw.text((gx + 12, gy + 32), "• 96 GB VRAM GDDR7 con ECC (1,792 GB/s Bandwidth)", font=f_micro, fill="#6EE7B7")
-        draw.text((gx + 12, gy + 50), "• 18,176 CUDA Cores · 568 Tensor Cores Gen 5", font=f_micro, fill="#E2E8F0")
-        draw.text((gx + 12, gy + 68), "• Interfaz PCIe 5.0 x16 (64 GB/s por dirección)", font=f_micro, fill="#E2E8F0")
-        draw.text((gx + 12, gy + 86), "• Inferencia Multimodal: PaddleOCR + LLMs 70B+", font=f_micro, fill="#38BDF8")
-        draw.text((gx + 12, gy + 106), "• Aceleración de Embeddings & Milvus CAGRA", font=f_micro, fill="#FDE68A")
+    if info["is_ai"]:
+        draw.text((pcie_x + 12, pcie_y + 5), "POOL DE ACELERADORES GPU & ALMACENAMIENTO DE ALTA VELOCIDAD", font=f_kicker, fill="#A7F3D0")
+        gpu_label = info["gpu_spec"] or "NVIDIA Enterprise GPU"
+        gpu_box_w = (pcie_w - 50) // 2
+        gpu_box_h = 135
+        for gi in range(4):
+            gx = pcie_x + 20 + (gi % 2) * (gpu_box_w + 15)
+            gy = pcie_y + 40 + (gi // 2) * (gpu_box_h + 15)
+            draw.rounded_rectangle([(gx, gy), (gx + gpu_box_w, gy + gpu_box_h)], radius=6, fill="#022C22", outline="#059669", width=2)
+            draw.text((gx + 12, gy + 10), f"{gpu_label[:26]} #{gi+1}", font=f_h3, fill="#FFFFFF")
+            draw.text((gx + 12, gy + 32), "• Memoria VRAM ECC de Alto Ancho de Banda", font=f_micro, fill="#6EE7B7")
+            draw.text((gx + 12, gy + 50), "• Tensor Cores para Inferencia y Entrenamiento", font=f_micro, fill="#E2E8F0")
+            draw.text((gx + 12, gy + 68), "• Interfaz PCIe Gen 5 x16 Dedicada", font=f_micro, fill="#E2E8F0")
+            draw.text((gx + 12, gy + 86), "• Inferencia Multimodal y Modelos LLM", font=f_micro, fill="#38BDF8")
+            draw.text((gx + 12, gy + 106), "• Aceleración de Embeddings Vectoriales", font=f_micro, fill="#FDE68A")
+    else:
+        draw.text((pcie_x + 12, pcie_y + 5), "NODOS DE CÓMPUTO, VIRTUALIZACIÓN Y EXPANSIÓN PCIe", font=f_kicker, fill="#A7F3D0")
+        box_w = (pcie_w - 50) // 2
+        box_h = 135
+        for ni in range(min(4, max(2, info["srv_qty"]))):
+            gx = pcie_x + 20 + (ni % 2) * (box_w + 15)
+            gy = pcie_y + 40 + (ni // 2) * (box_h + 15)
+            draw.rounded_rectangle([(gx, gy), (gx + box_w, gy + box_h)], radius=6, fill="#0F1E38", outline="#0284C7", width=2)
+            draw.text((gx + 12, gy + 10), f"NODO #{ni+1} · {info['srv_model'][:24]}", font=f_h3, fill="#FFFFFF")
+            draw.text((gx + 12, gy + 34), f"• {info['cpu_spec'][:36]}", font=f_micro, fill="#93C5FD")
+            draw.text((gx + 12, gy + 54), f"• {info['ram_spec'][:36]}", font=f_micro, fill="#E2E8F0")
+            draw.text((gx + 12, gy + 74), "• Puertos 2× 25GbE SFP28 Redundantes", font=f_micro, fill="#E2E8F0")
+            draw.text((gx + 12, gy + 94), "• Clúster Activo-Activo Alta Disponibilidad", font=f_micro, fill="#6EE7B7")
 
-    nvme_y = pcie_y + 2 * (gpu_box_h + 15) + 35
+    nvme_y = pcie_y + 2 * 150 + 35
     nvme_h = pcie_h - (nvme_y - pcie_y) - 15
     draw.rounded_rectangle([(pcie_x + 20, nvme_y), (pcie_x + pcie_w - 20, nvme_y + nvme_h)], radius=6, fill="#172554", outline="#0284C7", width=2)
-    draw.text((pcie_x + 35, nvme_y + 10), "MATRIZ DE DISCOS LOCALES: 12× NVMe E3.S GEN 5 HOT-SWAP (92.16 TB TOTAL)", font=_get_font(11, bold=True), fill="#38BDF8")
-    draw.text((pcie_x + 35, nvme_y + 32), "• Lectura Secuencial: >14,000 MB/s por bahía · Bus Directo conectado a líneas PCIe de AMD EPYC", font=f_body, fill="#FFFFFF")
-    draw.text((pcie_x + 35, nvme_y + 52), "• Pool de Ingesta para millones de fojas judiciales, vectores Milvus y checkpoints de pesos LLM en disco local ultra-rápido.", font=f_micro, fill="#CBD5E1")
+    draw.text((pcie_x + 35, nvme_y + 10), f"SUBSISTEMA DE ALMACENAMIENTO: {info['storage_title'].upper()[:52]}", font=_get_font(11, bold=True), fill="#38BDF8")
+    draw.text((pcie_x + 35, nvme_y + 32), "• Acceso de baja latencia NVMe / SAN con redundancia de controladores y rutas multipathing", font=f_body, fill="#FFFFFF")
+    draw.text((pcie_x + 35, nvme_y + 52), "• Diseñado conforme a las partidas físicas de la cotización oficial y alcance técnico del proyecto.", font=f_micro, fill="#CBD5E1")
 
     draw.line([(nic_x + nic_w // 2, srv_y), (nic_x + nic_w // 2, net_y + net_h)], fill="#00D2FE", width=3)
     draw.text((nic_x + nic_w // 2 + 6, srv_y - 12), "2× 25GbE LACP UPLINK", font=f_micro, fill="#00D2FE")
 
-    # CAPA 4: MIDDLEWARE IA
+    # CAPA 4: MIDDLEWARE / CONTINUIDAD
     app_y = srv_y + srv_h + 18
     app_h = H - app_y - 16
     draw.rounded_rectangle([(50, app_y), (W - 50, app_y + app_h)], radius=8, fill="#0B1A33", outline="#1E3A8A", width=2)
     draw.rectangle([(50, app_y), (W - 50, app_y + 24)], fill="#1E3A8A")
-    draw.text((65, app_y + 5), "CAPA 4: MIDDLEWARE DE INTELIGENCIA ARTIFICIAL, MICROSERVICIOS NVIDIA NIM Y CONSUMO INSTITUCIONAL", font=_get_font(11, bold=True), fill="#FFFFFF")
-
-    sw_blocks = [
-        ("NVIDIA NIM Ingestion", "PaddleOCR & Text Extraction\nConversión a Markdown estructurado\nThroughput: >1,000 pág/min"),
-        ("Milvus Enterprise DB", "Base de Datos Vectorial 48M SLA\nIndexación GPU CAGRA / HNSW\nBúsqueda semántica <10ms"),
-        ("Inferencia LLM 70B+", "NVIDIA NeMo & TensorRT-LLM\nLlama 3.1 70B/405B Air-Gapped\nTTFT <2 seg · Soberanía Total"),
-        ("Plataforma RAG Judicial", "APIs REST documentadas\nIntegración con ERP/Sistemas PJENL\nAsistencia en Dictámenes Judiciales"),
-    ]
+    if info["is_ai"]:
+        draw.text((65, app_y + 5), f"CAPA 4: PLATAFORMA DE IA, ORQUESTACIÓN E INTEGRACIÓN · {company.upper()[:35]}", font=_get_font(11, bold=True), fill="#FFFFFF")
+        sw_blocks = [
+            ("Ingesta y OCR", "Extracción documental\nConversión estructurada\nPipeline automatizado"),
+            (info["l5_m1_title"][:22], "Base de datos vectorial\nIndexación GPU rápida\nBúsqueda semántica"),
+            (info["l5_m2_title"][:22], "Inferencia LLM On-Premise\nEjecución multi-GPU\nSoberanía total de datos"),
+            ("APIs e Integración", f"Consumo para {company[:18]}\nSeguridad y control RBAC\nOperación continua 7×24"),
+        ]
+    else:
+        draw.text((65, app_y + 5), f"CAPA 4: VIRTUALIZACIÓN, RESPALDO Y CONTINUIDAD OPERATIVA · {company.upper()[:35]}", font=_get_font(11, bold=True), fill="#FFFFFF")
+        sw_blocks = [
+            ("Hipervisor / Cómputo", "Consolidación de Cargas\nAlta Disponibilidad HA\nBalanceo Automático"),
+            (info["l5_m1_title"][:22], f"{info['l5_m1_sub'][:28]}\nPolíticas de Protección\nRecuperación Granular"),
+            (info["l5_m2_title"][:22], f"{info['l5_m2_sub'][:28]}\nAlmacenamiento Seguro\nIntegridad de Respaldos"),
+            ("Soporte MTnet", "Puesta en Marcha\nTransferencia Tecnológica\nSoporte Especializado 7×24"),
+        ]
 
     sw_box_w = (W - 140 - 3 * 20) // 4
     for si, (stitle, sdesc) in enumerate(sw_blocks):
