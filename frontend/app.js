@@ -802,6 +802,13 @@ function populateUIFromState() {
   document.getElementById("anx-p-current").value = (ax.pptx_details.current_situation || []).join("\n");
   document.getElementById("anx-p-proposed").value = (ax.pptx_details.proposed_solution || []).join("\n");
 
+  if (ax.architecture_image) {
+    applyDiagramImage(ax.architecture_image);
+    setDiagramBadges("✓ Diagrama Listo para Word y PPTX", "#10B981");
+  } else {
+    resetDiagramPreviewUI();
+  }
+
   recalculateAndRender();
 }
 
@@ -1848,7 +1855,15 @@ async function autoDeduceAnnexes(useVoicePrompt) {
         if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
       }
       if (data.annexes) {
+        const prevArchImg = appState.annexes ? appState.annexes.architecture_image : null;
+        const prevDiagDesc = appState.annexes ? appState.annexes.diagram_description : "";
         appState.annexes = data.annexes;
+        if (prevArchImg && !appState.annexes.architecture_image) {
+          appState.annexes.architecture_image = prevArchImg;
+        }
+        if (prevDiagDesc && !appState.annexes.diagram_description) {
+          appState.annexes.diagram_description = prevDiagDesc;
+        }
       }
       populateUIFromState();
       if (replyEl && data.assistant_reply) {

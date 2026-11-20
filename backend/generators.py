@@ -36,6 +36,37 @@ from pricing_engine import calculate_proposal
 from parsers import _reconstruct_flowing_paragraphs, _convert_licitacion_to_mtnet_proposal
 
 
+def _decode_architecture_image_png(arch_img_data: Any) -> bytes | None:
+    """Decodifica imagen (data URL base64, ruta o bytes) y la normaliza a PNG estándar para Word/PPTX."""
+    if not arch_img_data:
+        return None
+    raw_bytes: bytes | None = None
+    try:
+        if isinstance(arch_img_data, str) and arch_img_data.startswith("data:image"):
+            _, b64_payload = arch_img_data.split(",", 1)
+            raw_bytes = base64.b64decode(b64_payload)
+        elif isinstance(arch_img_data, str) and os.path.exists(arch_img_data):
+            with open(arch_img_data, "rb") as f_img:
+                raw_bytes = f_img.read()
+        elif isinstance(arch_img_data, (bytes, bytearray)):
+            raw_bytes = bytes(arch_img_data)
+    except Exception:
+        return None
+
+    if not raw_bytes:
+        return None
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(raw_bytes))
+        if im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+        out = io.BytesIO()
+        im.save(out, format="PNG")
+        return out.getvalue()
+    except Exception:
+        return raw_bytes
+
+
 def _copy_cell_style(src_cell, dst_cell):
     if src_cell.has_style:
         dst_cell.font = copy.copy(src_cell.font)
@@ -936,48 +967,37 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         alc_raw = str(annex_w.get("alcance_tecnico", ""))
         _render_structured_annex_body(doc, alc_raw, is_en, DARK_NAVY, MTNET_BLUE, SLATE_GRAY)
 
-    # Diagrama de Arquitectura / Render Hiperrealista (siempre presente en la propuesta)
+    # Diagrama de Arquitectura / Render Hiperrealista (solo si fue generado o subido)
     arch_img_data = (
         payload.get("annexes", {}).get("architecture_image")
         or payload.get("architecture_image")
         or annex_w.get("architecture_image")
     )
 
-    if arch_img_data:
+    img_bytes = _decode_architecture_image_png(arch_img_data)
+    if img_bytes:
         try:
-            if isinstance(arch_img_data, str) and arch_img_data.startswith("data:image"):
-                _, b64_payload = arch_img_data.split(",", 1)
-                img_bytes = base64.b64decode(b64_payload)
-            elif isinstance(arch_img_data, str) and os.path.exists(arch_img_data):
-                with open(arch_img_data, "rb") as f_img:
-                    img_bytes = f_img.read()
-            elif isinstance(arch_img_data, bytes):
-                img_bytes = arch_img_data
-            else:
-                img_bytes = None
+            img_buf = io.BytesIO(img_bytes)
+            p_img = doc.add_paragraph()
+            p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_img.paragraph_format.space_before = Pt(14)
+            p_img.paragraph_format.space_after = Pt(4)
+            p_img.add_run().add_picture(img_buf, width=Inches(6.6))
 
-            if img_bytes:
-                img_buf = io.BytesIO(img_bytes)
-                p_img = doc.add_paragraph()
-                p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_img.paragraph_format.space_before = Pt(14)
-                p_img.paragraph_format.space_after = Pt(4)
-                p_img.add_run().add_picture(img_buf, width=Inches(6.6))
-
-                caption_text = (
-                    "Figura 1: Arquitectura de la solución técnica propuesta, conectividad física y topología operativa"
-                    if not is_en
-                    else "Figure 1: Proposed solution technical architecture, physical connectivity, and operational topology"
-                )
-                p_cap = doc.add_paragraph()
-                p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_cap.paragraph_format.space_before = Pt(0)
-                p_cap.paragraph_format.space_after = Pt(12)
-                r_cap = p_cap.add_run(caption_text)
-                r_cap.font.name = "Inter Tight Light"
-                r_cap.font.size = Pt(8.5)
-                r_cap.font.italic = True
-                r_cap.font.color.rgb = SLATE_GRAY
+            caption_text = (
+                "Figura 1: Arquitectura de la solución técnica propuesta, conectividad física y topología operativa"
+                if not is_en
+                else "Figure 1: Proposed solution technical architecture, physical connectivity, and operational topology"
+            )
+            p_cap = doc.add_paragraph()
+            p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_cap.paragraph_format.space_before = Pt(0)
+            p_cap.paragraph_format.space_after = Pt(12)
+            r_cap = p_cap.add_run(caption_text)
+            r_cap.font.name = "Inter Tight Light"
+            r_cap.font.size = Pt(8.5)
+            r_cap.font.italic = True
+            r_cap.font.color.rgb = SLATE_GRAY
         except Exception as e:
             print(f"Warning: could not insert architecture image into docx: {e}")
 
@@ -1353,27 +1373,16 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     )
 
     has_arch_img = False
-    if arch_img_data:
+    img_bytes = _decode_architecture_image_png(arch_img_data)
+    if img_bytes and len(slides) > 5:
         try:
-            if isinstance(arch_img_data, str) and arch_img_data.startswith("data:image"):
-                _, b64_payload = arch_img_data.split(",", 1)
-                img_bytes = base64.b64decode(b64_payload)
-            elif isinstance(arch_img_data, str) and os.path.exists(arch_img_data):
-                with open(arch_img_data, "rb") as f_img:
-                    img_bytes = f_img.read()
-            elif isinstance(arch_img_data, bytes):
-                img_bytes = arch_img_data
-            else:
-                img_bytes = None
-
-            if img_bytes and len(slides) > 5:
-                s6 = slides[5]
-                # Reemplazar la imagen existente Picture 1 con la generada a pantalla completa 16:9
-                if s6.shapes:
-                    sp_elem = s6.shapes[0]._element
-                    sp_elem.getparent().remove(sp_elem)
-                s6.shapes.add_picture(io.BytesIO(img_bytes), 0, 0, prs.slide_width, prs.slide_height)
-                has_arch_img = True
+            s6 = slides[5]
+            # Reemplazar las formas/imágenes de la plantilla en Slide 6 con la generada a pantalla completa 16:9
+            for sh in list(s6.shapes):
+                sp_elem = sh._element
+                sp_elem.getparent().remove(sp_elem)
+            s6.shapes.add_picture(io.BytesIO(img_bytes), 0, 0, prs.slide_width, prs.slide_height)
+            has_arch_img = True
         except Exception as e:
             print(f"Warning: could not insert architecture image into pptx: {e}")
 
