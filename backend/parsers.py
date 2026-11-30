@@ -1506,26 +1506,31 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
             "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
             "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
-            "'current_situation': [str, str, str], 'proposed_solution': [str, str, str]}, "
+            "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
+            "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], "
+            "'justification_footer': str}, "
             "'assistant_reply': str}"
         )
     else:
         sys_inst = (
-            f"Eres el Director de Consultoría e Ingeniería Preventa de Soluciones Empresariales, Centros de Datos e Inteligencia Artificial de MTnet Services. "
-            f"Interpreta conjuntamente las partidas de infraestructura de cómputo/servidores/almacenamiento/IA cotizadas y las instrucciones o dictado del usuario. "
+            f"Eres el Director de Consultoría e Ingeniería Preventa de Soluciones Empresariales y Tecnología de MTnet Services. "
+            f"Interpreta conjuntamente las partidas reales cotizadas (pueden ser computadoras personales/All-in-One, pantallas, routers, Wi-Fi, enlaces satelitales, servidores, almacenamiento, IA, etc.) y las instrucciones o dictado del usuario. "
             f"REGLA DE ORO DE TONO Y VOZ:\n"
-            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, integra y garantiza...', 'Nuestra arquitectura contempla...'). "
-            f"Basa la solución estrictamente en los equipos cotizados en las partidas (ej. servidores empresariales, procesadores, aceleradores GPU, almacenamiento, redes) y en el objetivo de negocio expresado en el dictado (ej. Inteligencia Artificial, análisis masivo, virtualización, soberanía de datos). "
+            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, integra y garantiza...', 'Nuestra solución contempla...'). "
+            f"Basa la solución ESTRICTAMENTE en los equipos y servicios cotizados en las partidas y en el objetivo de negocio expresado en el dictado. "
+            f"PROHIBIDO inventar tecnologías o pólizas que NO estén en las partidas o dictado (por ejemplo, NO menciones IA, GPUs, On-Premise, 100GbE ni ProSupport Plus salvo que aparezcan explícitamente en la cotización o contexto). "
             f"NO menciones normas de cableado estructurado pasivo (TIA-568) a menos que haya partidas de cableado explícitas. "
             f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero. "
-            f"Transforma cualquier requerimiento o pliego en un compromiso directo y formal de MTnet hacia el cliente.\n"
+            f"Transforma cualquier requerimiento en un compromiso directo y formal de MTnet hacia el cliente.\n"
             f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
             "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
             "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
-            "'current_situation': [str, str, str], 'proposed_solution': [str, str, str]}, "
+            "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
+            "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], "
+            "'justification_footer': str}, "
             "'assistant_reply': str}"
         )
 
@@ -1968,17 +1973,35 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "current_situation": curr_sit,
             "proposed_solution": prop_sol,
             "justification_title": "Justificación Tecnológica y Retorno Operativo" if not is_en else "Technological Justification & Operational Value",
-            "justification_bullets": [
-                ("Norma ANSI/TIA" if not is_en else "ANSI/TIA Standards", "Diseño e instalación estricta bajo normas TIA-568, TIA-569 y TIA-942."),
-                ("Certificación Fluke" if not is_en else "Fluke Certification", "Pruebas punto a punto al 100% de enlaces con reflectómetro Fluke DSX-8000."),
-                ("Soporte PoE++" if not is_en else "PoE++ Ready", "Disipación térmica y capacidad para alimentación remota 802.3bt de alta potencia."),
-                ("Garantía 25 Años" if not is_en else "25-Year Warranty", "Garantía de aplicación y componentes registrada directamente ante el fabricante."),
-            ] if is_cabling else [
-                ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
-                ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
-                ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),
-                ("Continuidad 7×24" if not is_en else "Mission-Critical 7×24", "Póliza ProSupport Plus con atención técnica en sitio en 4 horas y refacciones."),
-            ],
+            "justification_bullets": (
+                [
+                    ("Norma ANSI/TIA" if not is_en else "ANSI/TIA Standards", "Diseño e instalación estricta bajo normas TIA-568, TIA-569 y TIA-942."),
+                    ("Certificación Fluke" if not is_en else "Fluke Certification", "Pruebas punto a punto al 100% de enlaces con reflectómetro Fluke DSX-8000."),
+                    ("Soporte PoE++" if not is_en else "PoE++ Ready", "Disipación térmica y capacidad para alimentación remota 802.3bt de alta potencia."),
+                    ("Garantía 25 Años" if not is_en else "25-Year Warranty", "Garantía de aplicación y componentes registrada directamente ante el fabricante."),
+                ]
+                if is_cabling
+                else (
+                    [
+                        ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
+                        ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
+                        ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),
+                        ("Continuidad 7×24" if not is_en else "Mission-Critical 7×24", "Póliza ProSupport Plus con atención técnica en sitio en 4 horas y refacciones."),
+                    ]
+                    if is_folder_ai
+                    else [
+                        (p1_title[:28] or ("Equipamiento" if not is_en else "Core Equipment"), p1_desc[:125] or f"Equipamiento certificado {vendors_str} acorde a los requerimientos de {company}."),
+                        (p2_title[:28] or ("Implementación" if not is_en else "Deployment"), p2_desc[:125] or f"Integración, configuración y puesta en marcha en sitio por ingeniería MTnet."),
+                        ("Alcance Operativo" if not is_en else "Operational Scope", (prop_sol[0] if prop_sol else f"Solución integral lista para operar con entrega estimada en {delivery_time}.")[:125]),
+                        ("Garantía y Soporte" if not is_en else "Warranty & Support", (prop_sol[2] if len(prop_sol) > 2 else f"Cobertura y respaldo técnico de fabricante y MTnet para {company}.")[:125]),
+                    ]
+                )
+            ),
+            "justification_footer": (
+                f"La solución propuesta brinda a {company} equipamiento confiable, integración ordenada y continuidad operativa respaldada por MTnet."
+                if not is_en
+                else f"The proposed solution delivers reliable equipment, structured integration, and operational continuity backed by MTnet for {company}."
+            ),
         },
     }
 

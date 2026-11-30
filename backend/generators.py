@@ -1262,6 +1262,7 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     active_items = [it for it in calc["items"] if float(it.get("qty", 0)) > 0] or calc["items"]
 
     annex_p = dict(calc.get("annexes", {}).get("pptx_details", {}))
+    annex_w = dict(calc.get("annexes", {}).get("word_details", {}))
     annex_xl = dict(calc.get("annexes", {}).get("excel_notes", {}))
     if is_en and ("RENOVACIÓN" in str(annex_p.get("summary_headline", "")).upper() or "CÓMPUTO" in str(annex_p.get("cover_title", "")).upper()):
         from parsers import deduce_annexes_from_proposal
@@ -1395,14 +1396,37 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         )
         _replace_shape_text(
             _find_shape_by_name(s11, "Text 3"),
-            f"RETURN ON INVESTMENT & CONTINUITY · {company.upper()}" if is_en else f"RETORNO DE INVERSIÓN Y CONTINUIDAD · {company.upper()}"
+            f"VALUE PROPOSITION & CONTINUITY · {company.upper()}" if is_en else f"VALOR OPERATIVO Y CONTINUIDAD · {company.upper()}"
         )
-        just_bullets = annex_p.get("justification_bullets") or [
-            ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
-            ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
-            ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),
-            ("Continuidad 7×24" if not is_en else "Mission-Critical 7×24", "Póliza ProSupport Plus con atención técnica en sitio en 4 horas y refacciones."),
-        ]
+
+        raw_just = annex_p.get("justification_bullets")
+        if raw_just and isinstance(raw_just, list) and len(raw_just) >= 4:
+            just_bullets = raw_just[:4]
+        else:
+            # Derivar dinámicamente de los pilares, solución propuesta y justificación técnica capturada por el usuario/IA
+            p1_t = (annex_p.get("pillar_1_title") or ("Equipamiento Cotizado" if not is_en else "Quoted Equipment")).strip()
+            p1_d = (annex_p.get("pillar_1_desc") or (f"Suministro de {len(active_items)} partidas clave seleccionadas para {company}." if not is_en else f"Supply of {len(active_items)} key line items selected for {company}.")).strip()
+            p2_t = (annex_p.get("pillar_2_title") or ("Implementación y Alcance" if not is_en else "Deployment & Scope")).strip()
+            p2_d = (annex_p.get("pillar_2_desc") or (f"Integración, configuración y puesta en marcha conforme al alcance de {project}." if not is_en else f"Integration, configuration, and commissioning aligned with {project}.")).strip()
+
+            just_sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", str(annex_w.get("justificacion_tecnica") or annex_w.get("justificacion") or "").strip()) if len(s.strip()) > 15]
+            c3_d = (
+                (prop_bullets[0] if prop_bullets else "")
+                or (just_sentences[0] if just_sentences else "")
+                or (f"Solución diseñada a la medida de los requerimientos operativos de {company}." if not is_en else f"Solution tailored to {company}'s operational requirements.")
+            )
+            c4_d = (
+                (prop_bullets[1] if len(prop_bullets) > 1 else "")
+                or (just_sentences[1] if len(just_sentences) > 1 else "")
+                or (f"Respaldo técnico MTnet, entregas programadas ({delivery_weeks}) y garantía vigente." if not is_en else f"MTnet engineering support, scheduled delivery ({delivery_weeks}), and active warranty.")
+            )
+            just_bullets = [
+                (re.sub(r"^\d+[\s.\-–·•:]+", "", p1_t).strip()[:36], p1_d[:145]),
+                (re.sub(r"^\d+[\s.\-–·•:]+", "", p2_t).strip()[:36], p2_d[:145]),
+                ("Beneficio Operativo" if not is_en else "Operational Value", c3_d[:145]),
+                ("Respaldo y Entrega" if not is_en else "Delivery & Support", c4_d[:145]),
+            ]
+
         card_map = [("Text 9", "Text 10"), ("Text 12", "Text 13"), ("Text 15", "Text 16"), ("Text 18", "Text 19")]
         for j_i, (t_sh, d_sh) in enumerate(card_map):
             if j_i < len(just_bullets):
@@ -1412,14 +1436,15 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
                 _replace_shape_text(_find_shape_by_name(s11, t_sh), jb_t)
                 _replace_shape_text(_find_shape_by_name(s11, d_sh), jb_d)
 
-        _replace_shape_text(
-            _find_shape_by_name(s11, "Text 20"),
-            (
-                f"The adoption of next-generation dedicated On-Premise infrastructure eliminates technical obsolescence and guarantees high availability for {company}."
-                if is_en
-                else f"La modernización hacia infraestructura dedicada On-Premise de última generación elimina la obsolescencia técnica y garantiza alta disponibilidad para {company}."
+        just_footer = annex_p.get("justification_footer") or (
+            (annex_w.get("justificacion_tecnica") or annex_w.get("justificacion") or "").strip()[:190]
+            or (
+                f"La solución integral de {project} ofrece a {company} equipamiento confiable, integración ordenada y respaldo técnico MTnet."
+                if not is_en
+                else f"The comprehensive {project} solution provides {company} with reliable equipment, structured integration, and MTnet technical support."
             )
         )
+        _replace_shape_text(_find_shape_by_name(s11, "Text 20"), just_footer)
 
     # 6. SLIDE 12: INVERSIÓN CONSOLIDADA
     s12 = slides[11]
@@ -1454,23 +1479,33 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         for it in active_items
     )
 
+    def _clean_item_row_label(it: Dict[str, Any]) -> str:
+        code = str(it.get("code", "")).strip()
+        vendor = str(it.get("vendor", "")).strip()
+        first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+        if vendor and vendor.lower() in first_line.lower():
+            item_name = first_line
+        elif vendor:
+            item_name = f"{vendor} {first_line}"
+        else:
+            item_name = first_line
+        qty = int(float(it.get("qty", 0) or 0))
+        unit = it.get("unit", "ea" if is_en else "pza")
+        return f"{code} {item_name[:56]} ({qty} {unit})".strip()
+
     if is_unified_solution and len(active_items) <= 6:
         # Fila 1: Solución Llave en Mano Consolidada
         top_lbl = f"Solución Llave en Mano: {turnkey_summary[:85]}..." if not is_en else f"Turnkey Solution: {turnkey_summary[:85]}..."
         display_rows.append((top_lbl, f"${float(summary.get('subtotal_sale', 0)):,.2f}"))
         display_rows.append(("Ingeniería de integración, despliegue y puesta en marcha MTnet" if not is_en else "Certified integration, deployment & commissioning by MTnet", "INCLUIDO" if not is_en else "INCLUDED"))
         display_rows.append(("Garantía de fabricante en sitio y transferencia técnica" if not is_en else "On-site manufacturer warranty & knowledge transfer", "INCLUIDO" if not is_en else "INCLUDED"))
-        display_rows.append(("Acompañamiento técnico y soporte especializado 5 años" if not is_en else "5-Year specialized technical support & SLA coverage", "INCLUIDO" if not is_en else "INCLUDED"))
+        display_rows.append(("Acompañamiento técnico y soporte especializado" if not is_en else "Specialized technical support & SLA coverage", "INCLUIDO" if not is_en else "INCLUDED"))
     elif len(active_items) <= 4:
         for it in active_items:
-            first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
-            label = f"{it.get('code', '')} {it.get('vendor', '')} {first_line[:52]} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})"
-            display_rows.append((label, f"${float(it.get('amount', 0)):,.2f}"))
+            display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
     else:
         for it in active_items[:3]:
-            first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
-            label = f"{it.get('code', '')} {it.get('vendor', '')} {first_line[:52]} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})"
-            display_rows.append((label, f"${float(it.get('amount', 0)):,.2f}"))
+            display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
         rest_amt = sum(float(x.get("amount", 0)) for x in active_items[3:])
         add_lbl = f"Additional items ({len(active_items) - 3} complementary items)" if is_en else f"Partidas adicionales ({len(active_items) - 3} conceptos complementarios)"
         display_rows.append((add_lbl, f"${rest_amt:,.2f}"))
@@ -1482,6 +1517,18 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         _replace_shape_text(_find_shape_by_name(s12, c_sh), display_rows[r_i][0])
         _replace_shape_text(_find_shape_by_name(s12, a_sh), display_rows[r_i][1])
 
+    has_prosupport = any("prosupport" in str(it.get("description", "")).lower() for it in active_items)
+    warranty_footer_en = (
+        "Includes certified engineering deployment and ProSupport Plus SLA coverage."
+        if has_prosupport
+        else "Includes supply, integration, and warranty coverage as specified in the quoted line items."
+    )
+    warranty_footer_es = (
+        "Incluye ingeniería de instalación, configuración y cobertura ProSupport Plus en sitio."
+        if has_prosupport
+        else "Incluye suministro, integración y garantías conforme a las partidas y supuestos de la propuesta."
+    )
+
     _replace_shape_text(_find_shape_by_name(s12, "Text 24"), f"CONSOLIDATED SUBTOTAL ({currency})" if is_en else f"SUBTOTAL CONSOLIDADO ({currency})")
     _replace_shape_text(_find_shape_by_name(s12, "Text 25"), f"${float(summary.get('subtotal_sale', 0)):,.2f}")
     _replace_shape_text(
@@ -1489,13 +1536,13 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         (
             f"Prices in {currency} before 16% VAT. Validity: {meta.get('validity_days', 10)} days ({meta.get('expires_date', '')}). "
             f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {delivery_weeks}. "
-            f"Includes certified engineering deployment and ProSupport Plus SLA coverage."
+            f"{warranty_footer_en}"
         )
         if is_en
         else (
             f"Precios en {currency} antes de IVA (16%). Vigencia: {meta.get('validity_days', 10)} días ({meta.get('expires_date', '')}). "
             f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {delivery_weeks}. "
-            f"Incluye ingeniería de instalación, configuración y cobertura ProSupport Plus en sitio."
+            f"{warranty_footer_es}"
         ),
     )
 

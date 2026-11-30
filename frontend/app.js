@@ -891,6 +891,7 @@ function syncAnnexFromUI() {
   const diagDescEl = document.getElementById("tab3-diag-description");
   if (diagDescEl) appState.annexes.diagram_description = diagDescEl.value;
   appState.annexes.word_details = {
+    ...(appState.annexes.word_details || {}),
     section_title: document.getElementById("anx-w-title").value,
     subtitle: document.getElementById("anx-w-subtitle").value,
     antecedentes: document.getElementById("anx-w-antecedentes").value,
@@ -900,6 +901,7 @@ function syncAnnexFromUI() {
     entregables: document.getElementById("anx-w-entregables").value,
   };
   appState.annexes.pptx_details = {
+    ...(appState.annexes.pptx_details || {}),
     cover_title: document.getElementById("anx-p-cover-title").value,
     cover_subtitle: document.getElementById("anx-p-cover-sub").value,
     summary_headline: document.getElementById("anx-p-headline").value,
