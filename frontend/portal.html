@@ -117,19 +117,19 @@
     }
 
     .cards-container {
-      max-width: 1100px;
+      max-width: 1320px;
       margin: 20px auto 60px;
       padding: 0 24px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
-      gap: 30px;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 24px;
     }
 
     .portal-card {
       background: rgba(16, 30, 66, 0.65);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 18px;
-      padding: 32px;
+      padding: 28px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -156,6 +156,10 @@
 
     .portal-card.cabling::before {
       background: linear-gradient(90deg, #10B981, #00D2B4);
+    }
+
+    .portal-card.dc-physical::before {
+      background: linear-gradient(90deg, #8B5CF6, #6366F1);
     }
 
     .portal-card:hover {
@@ -194,6 +198,12 @@
       color: #34D399;
     }
 
+    .dc-physical .card-icon {
+      background: rgba(139, 92, 246, 0.2);
+      border: 1px solid rgba(139, 92, 246, 0.4);
+      color: #A78BFA;
+    }
+
     .card-tag {
       display: inline-block;
       font-size: 11px;
@@ -213,6 +223,11 @@
     .cabling .card-tag {
       background: rgba(52, 211, 153, 0.15);
       color: #34D399;
+    }
+
+    .dc-physical .card-tag {
+      background: rgba(167, 139, 250, 0.15);
+      color: #A78BFA;
     }
 
     .card-title {
@@ -269,6 +284,11 @@
       color: #34D399;
     }
 
+    .dc-physical .features-list li span.bullet {
+      background: rgba(139, 92, 246, 0.25);
+      color: #A78BFA;
+    }
+
     .btn-enter {
       display: flex;
       align-items: center;
@@ -305,6 +325,17 @@
     .cabling .btn-enter:hover {
       background: linear-gradient(135deg, #047857, #0F766E);
       box-shadow: 0 6px 22px rgba(16, 185, 129, 0.5);
+    }
+
+    .dc-physical .btn-enter {
+      background: linear-gradient(135deg, #7C3AED, #4F46E5);
+      color: #FFFFFF;
+      box-shadow: 0 4px 16px rgba(139, 92, 246, 0.35);
+    }
+
+    .dc-physical .btn-enter:hover {
+      background: linear-gradient(135deg, #6D28D9, #4338CA);
+      box-shadow: 0 6px 22px rgba(139, 92, 246, 0.5);
     }
 
     .portal-footer {
@@ -348,11 +379,11 @@
   <!-- HERO BANNER -->
   <section class="hero-section">
     <div class="hero-badge">
-      <span>🚀</span> Dos Motores Especializados · Una Misma Inteligencia Financiera
+      <span>🚀</span> Tres Motores Especializados · Ecosistema MTnet Engineering Suite
     </div>
     <h2 class="hero-title">Selecciona el Módulo de Trabajo</h2>
     <p class="hero-subtitle">
-      Genera propuestas de infraestructura de servidores o diseña redes de cableado estructurado sobre planos arquitectónicos. Ambos módulos comparten la plantilla oficial de Excel con macros, Word membretado y PowerPoint.
+      Cotiza soluciones de infraestructura TI, diseña redes de cableado estructurado sobre planos o proyecta la infraestructura física de un Data Center.
     </p>
   </section>
 
@@ -366,16 +397,16 @@
           <div class="card-icon">🏢</div>
           <div>
             <span class="card-tag">Módulo 1</span>
-            <h3 class="card-title">Infraestructura TI & Datacenter</h3>
+            <h3 class="card-title">Infraestructura TI & Cómputo</h3>
           </div>
         </div>
         <p class="card-desc">
-          Cotizador financiero para servidores de Inteligencia Artificial (Dell PowerEdge XE7745), almacenamiento All-Flash (PowerStore), switches de red Core 100GbE y renders 3D fotorrealistas.
+          Cotizador financiero para servidores, cómputo empresarial, almacenamiento All-Flash, switches de red Core, proyectos de IA y renders 3D fotorrealistas.
         </p>
         <ul class="features-list">
           <li>
             <span class="bullet">✓</span>
-            <span><strong>Analizador IA de Cotizaciones:</strong> Importa PDFs y Excels de Dell, HPE o Cisco.</span>
+            <span><strong>Analizador IA de Cotizaciones:</strong> Importa PDFs y Excels (.xlsx, .xls, .csv) de mayoristas y OEMs.</span>
           </li>
           <li>
             <span class="bullet">✓</span>
@@ -383,7 +414,7 @@
           </li>
           <li>
             <span class="bullet">✓</span>
-            <span><strong>Render 3D Datacenter:</strong> Diagrama fotorrealista con biseles cromados 3D oficiales.</span>
+            <span><strong>Render 3D Datacenter:</strong> Diagrama fotorrealista con Nano Banana Pro y topología técnica.</span>
           </li>
           <li>
             <span class="bullet">✓</span>
@@ -393,7 +424,7 @@
       </div>
       <div>
         <a href="/datacenter" class="btn-enter">
-          <span>Abrir Cotizador de Datacenter</span>
+          <span>Abrir Cotizador de TI</span>
           <span>➔</span>
         </a>
       </div>
@@ -405,7 +436,7 @@
         <div class="card-top">
           <div class="card-icon">🔌</div>
           <div>
-            <span class="card-tag">Módulo 2 · Nuevo</span>
+            <span class="card-tag">Módulo 2</span>
             <h3 class="card-title">Diseño de Cableado Estructurado</h3>
           </div>
         </div>
@@ -435,6 +466,46 @@
         <a href="/cabling" class="btn-enter">
           <span>Abrir Estudio de Cableado</span>
           <span>➔</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- MÓDULO 3: MTNET DATACENTER (INFRAESTRUCTURA FÍSICA) -->
+    <div class="portal-card dc-physical">
+      <div>
+        <div class="card-top">
+          <div class="card-icon">⚡</div>
+          <div>
+            <span class="card-tag">Módulo 3 · Nuevo</span>
+            <h3 class="card-title">MTNet Datacenter (Infraestructura Física)</h3>
+          </div>
+        </div>
+        <p class="card-desc">
+          Diseñador de infraestructura física de centros de datos alineado a TIA-942-C y BICSI 002-2024, multimarca Schneider, Vertiv y CPI.
+        </p>
+        <ul class="features-list">
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Cuestionario Progresivo:</strong> Altitud del sitio, temperatura ASHRAE, dimensiones y sala.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Plano 2D & Diagrama Unifilar:</strong> Layout de sala y esquema eléctrico integrado.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Estándares & Catálogo:</strong> Alineación TIA-942-C / BICSI 002-2024 y fichas oficiales.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Visita Móvil & Pre-BOM:</strong> Checklist de sitio, memoria de cálculo y Pre-BOM MTNet.</span>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <a href="https://mtnet-dc-designer-rlmcotnh7q-uc.a.run.app/" target="_blank" rel="noopener" class="btn-enter">
+          <span>Abrir MTNet Datacenter</span>
+          <span>↗</span>
         </a>
       </div>
     </div>
