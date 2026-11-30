@@ -1692,7 +1692,7 @@ async function fetchLiveDof() {
 async function importSupplierFile(replaceExisting) {
   const fileEl = document.getElementById("supplier-file-input");
   if (!fileEl.files || !fileEl.files[0]) {
-    showToast("Selecciona primero un archivo de cotización (.pdf, .xlsx, .xlsm, .csv, .docx).");
+    showToast("Selecciona primero un archivo de cotización (.pdf, .xlsx, .xlsm, .xls, .csv, .docx).");
     return;
   }
   showToast("Analizando cotización de proveedor y detectando moneda de origen...");

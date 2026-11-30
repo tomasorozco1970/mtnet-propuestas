@@ -184,7 +184,7 @@
                   Ocultar Cant = 0
                 </label>
                 <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.24);font-weight:700;" onclick="toggleImporterPanel()">
-                  📥 Agregar Cotización de Proveedor (.pdf / .xlsx / .docx)
+                  📥 Agregar Cotización de Proveedor (.pdf / .xlsx / .xls / .docx)
                 </button>
                 <button class="btn btn-outline-light btn-xs" onclick="addNewItem()">+ Agregar Partida</button>
                 <button class="btn btn-outline-light btn-xs" onclick="clearAllItems()">Limpiar</button>
@@ -208,7 +208,7 @@
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <input type="file" id="supplier-file-input" class="form-control" style="max-width:440px;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
+                <input type="file" id="supplier-file-input" class="form-control" style="max-width:440px;" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.docx,.txt" />
                 <button class="btn btn-primary btn-xs" style="padding:6px 12px;" onclick="importSupplierFile(true)">
                   🤖 Analizar Archivo y Reemplazar Partidas
                 </button>
@@ -628,9 +628,9 @@
           <!-- OPCIÓN 2: SUBIR ARCHIVO DE ANEXO TÉCNICO -->
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:6px;">
             <div class="form-group">
-              <label>O Subir Documento de Anexo Técnico (.pdf, .docx, .pptx, .txt, .md)</label>
+              <label>O Subir Documento de Anexo Técnico (.pdf, .docx, .pptx, .xlsx, .xls, .txt, .md)</label>
               <div style="display:flex;gap:8px;">
-                <input type="file" id="annex-file-input" class="form-control" accept=".pdf,.docx,.pptx,.txt,.md" />
+                <input type="file" id="annex-file-input" class="form-control" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.csv,.txt,.md" />
                 <select id="annex-target-scope" class="form-control" style="width:185px;">
                   <option value="all">Aplicar a los 3 formatos</option>
                   <option value="excel">Solo Notas para Excel</option>
@@ -1297,6 +1297,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261130_v10" onerror="this.src='app.js?v=20261130_v10'"></script>
+  <script src="/assets/app.js?v=20261130_v11" onerror="this.src='app.js?v=20261130_v11'"></script>
 </body>
 </html>

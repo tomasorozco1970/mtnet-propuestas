@@ -23,6 +23,11 @@ import docx
 import pptx
 
 try:
+    import xlrd
+except ImportError:
+    xlrd = None
+
+try:
     from pypdf import PdfReader
 except ImportError:
     PdfReader = None
@@ -689,15 +694,56 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
                 "source_type": "Plantilla MTnet Excel",
             }
 
-        ws = wb_val.active
-        rows = list(ws.iter_rows(values_only=True))
-        return _parse_tabular_rows(rows, default_currency, "Excel de Proveedor")
+        all_sheets_rows: List[Tuple[str, List[List[Any]]]] = []
+        for sname in wb_val.sheetnames:
+            ws_v = wb_val[sname]
+            ws_f = wb[sname]
+            s_rows: List[List[Any]] = []
+            max_r = max(ws_v.max_row or 0, ws_f.max_row or 0)
+            max_c = max(ws_v.max_column or 0, ws_f.max_column or 0)
+            for r_idx in range(1, max_r + 1):
+                row_vals: List[Any] = []
+                for c_idx in range(1, max_c + 1):
+                    v = ws_v.cell(r_idx, c_idx).value
+                    if v is None:
+                        fv = ws_f.cell(r_idx, c_idx).value
+                        if fv is not None and not (isinstance(fv, str) and fv.startswith("=")):
+                            v = fv
+                    row_vals.append(v)
+                if any(c is not None and str(c).strip() != "" for c in row_vals):
+                    s_rows.append(row_vals)
+            if s_rows:
+                all_sheets_rows.append((sname, s_rows))
+
+        return _parse_excel_sheets_with_ai_fallback(all_sheets_rows, default_currency, is_en, "Excel de Proveedor")
+
+    if fname.endswith(".xls"):
+        if xlrd is None:
+            raise ValueError("Falta la librería xlrd para leer archivos .xls antiguos; guarda como .xlsx o instala xlrd.")
+        book = xlrd.open_workbook(file_contents=content)
+        all_sheets_rows = []
+        for sname in book.sheet_names():
+            sh = book.sheet_by_name(sname)
+            s_rows = []
+            for r_idx in range(sh.nrows):
+                row_vals = sh.row_values(r_idx)
+                if any(c is not None and str(c).strip() != "" for c in row_vals):
+                    s_rows.append(row_vals)
+            if s_rows:
+                all_sheets_rows.append((sname, s_rows))
+        return _parse_excel_sheets_with_ai_fallback(all_sheets_rows, default_currency, is_en, "Excel (.xls) de Proveedor")
 
     elif fname.endswith(".csv"):
-        text = content.decode("utf-8", errors="ignore")
+        text = content.decode("utf-8-sig", errors="ignore")
         reader = csv.reader(io.StringIO(text))
         rows = [row for row in reader if any(c.strip() for c in row)]
-        return _parse_tabular_rows(rows, default_currency, "CSV de Proveedor")
+        res = _parse_tabular_rows(rows, default_currency, "CSV de Proveedor")
+        if not res.get("items") and text.strip():
+            ai_res = parse_supplier_quote_text(text, default_currency, is_en=is_en)
+            if ai_res.get("items"):
+                ai_res["source_type"] = f"CSV de Proveedor IA ({ai_res.get('detected_currency', 'MXN')})"
+                return ai_res
+        return res
 
     elif fname.endswith(".docx"):
         doc = docx.Document(io.BytesIO(content))
@@ -706,71 +752,162 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
             for r in table.rows:
                 rows.append([c.text.strip() for c in r.cells])
         if rows:
-            return _parse_tabular_rows(rows, default_currency, "Tabla Word de Proveedor")
+            res = _parse_tabular_rows(rows, default_currency, "Tabla Word de Proveedor")
+            if res.get("items"):
+                return res
         text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-        return parse_supplier_quote_text(text, default_currency)
+        if rows:
+            text += "\n" + "\n".join(" | ".join(str(c) for c in r if str(c).strip()) for r in rows)
+        return parse_supplier_quote_text(text, default_currency, is_en=is_en)
 
     else:
         text = content.decode("utf-8", errors="ignore")
-        return parse_supplier_quote_text(text, default_currency)
+        return parse_supplier_quote_text(text, default_currency, is_en=is_en)
+
+
+def _rows_to_structured_text(sheets_rows: List[Tuple[str, List[List[Any]]]]) -> str:
+    chunks: List[str] = []
+    for sname, rows in sheets_rows:
+        chunks.append(f"=== HOJA: {sname} ===")
+        for row in rows:
+            cells = [str(c).strip() for c in row if c is not None and str(c).strip() != ""]
+            if cells:
+                chunks.append(" | ".join(cells))
+    return "\n".join(chunks)
+
+
+def _parse_excel_sheets_with_ai_fallback(
+    all_sheets_rows: List[Tuple[str, List[List[Any]]]],
+    default_currency: str,
+    is_en: bool,
+    source_label: str,
+) -> Dict[str, Any]:
+    best_res: Optional[Dict[str, Any]] = None
+    for _, s_rows in all_sheets_rows:
+        res = _parse_tabular_rows(s_rows, default_currency, source_label)
+        if res.get("items") and (best_res is None or len(res["items"]) > len(best_res["items"])):
+            best_res = res
+
+    if best_res and best_res.get("items"):
+        return best_res
+
+    # Fallback inteligente: convertir las hojas de Excel a texto estructurado y analizar con Gemini IA / parser multi-pasada
+    excel_text = _rows_to_structured_text(all_sheets_rows)
+    if excel_text.strip():
+        ai_res = parse_supplier_quote_text(excel_text, default_currency, is_en=is_en)
+        if ai_res.get("items"):
+            ai_res["source_type"] = f"{source_label} IA ({ai_res.get('detected_currency', 'MXN')})"
+            return ai_res
+
+    return best_res or {
+        "items": [],
+        "metadata": {},
+        "detected_currency": default_currency if default_currency in ("USD", "MXN") else "MXN",
+        "source_type": source_label,
+    }
 
 
 def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_label: str = "Tabla") -> Dict[str, Any]:
     header_idx = -1
     col_map: Dict[str, int] = {}
-    all_text = "\n".join(" ".join(str(c or "") for c in r) for r in rows[:40])
+    all_text = "\n".join(" ".join(str(c or "") for c in r) for r in rows[:60])
 
-    for r_i, row in enumerate(rows[:25]):
+    for r_i, row in enumerate(rows[:60]):
         row_strs = [str(c or "").strip().lower() for c in row]
         joined = " ".join(row_strs)
-        if any(k in joined for k in ["descrip", "concepto", "producto", "item", "part", "costo", "precio", "price", "qty", "cant"]):
+        if any(k in joined for k in ["descrip", "concepto", "producto", "artículo", "articulo", "item", "part", "sku", "clave", "costo", "precio", "price", "p.u", "qty", "cant"]):
             header_idx = r_i
             for c_i, val in enumerate(row_strs):
+                if not val:
+                    continue
                 if any(k in val for k in ["proveed", "vendor", "marca", "brand", "fabricante"]):
                     col_map.setdefault("vendor", c_i)
-                elif any(k in val for k in ["descrip", "concepto", "producto", "detalle", "specification"]):
+                elif any(k in val for k in ["descrip", "concepto", "producto", "detalle", "specification", "artículo", "articulo", "nombre"]):
                     col_map.setdefault("description", c_i)
-                elif any(k in val for k in ["parte", "part", "sku", "modelo", "model", "código", "codigo"]):
+                elif any(k in val for k in ["parte", "part", "sku", "modelo", "model", "código", "codigo", "clave", "n/p", "no. parte", "np"]):
                     col_map.setdefault("part_number", c_i)
-                elif any(k in val for k in ["cant", "qty", "cantidad", "unidades"]):
+                elif any(k in val for k in ["cant", "qty", "cantidad", "unidades", "pzas", "piezas"]):
                     col_map.setdefault("qty", c_i)
                 elif any(k in val for k in ["unid", "unit", "uom"]):
                     col_map.setdefault("unit", c_i)
-                elif "usd" in val and any(k in val for k in ["cost", "precio", "price", "unit"]):
+                elif any(k in val for k in ["moneda", "currency", "divisa"]):
+                    col_map.setdefault("currency", c_i)
+                elif "usd" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
+                    col_map.setdefault("total_usd", c_i)
+                elif "mxn" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
+                    col_map.setdefault("total_mxn", c_i)
+                elif any(k in val for k in ["import", "subtotal", "total", "ext price", "extended", "monto"]):
+                    col_map.setdefault("total_generic", c_i)
+                elif "usd" in val and any(k in val for k in ["cost", "precio", "price", "unit", "p.u", "neto"]):
                     col_map.setdefault("cost_usd", c_i)
-                elif "mxn" in val and any(k in val for k in ["cost", "precio", "price", "unit"]):
+                elif "mxn" in val and any(k in val for k in ["cost", "precio", "price", "unit", "p.u", "neto"]):
                     col_map.setdefault("cost_mxn", c_i)
-                elif any(k in val for k in ["costo unit", "precio unit", "unit cost", "unit price", "costo", "precio", "price"]):
+                elif any(k in val for k in ["costo unit", "precio unit", "unit cost", "unit price", "valor unit", "p.u.", "p.u", "pu", "precio neto", "net price", "precio lista", "costo", "precio", "price"]):
                     col_map.setdefault("cost_generic", c_i)
-            break
+            # Requerir al menos descripción/parte + precio/importe para considerar que sí es encabezado de tabla
+            if ("description" in col_map or "part_number" in col_map) and any(
+                k in col_map for k in ("cost_usd", "cost_mxn", "cost_generic", "total_usd", "total_mxn", "total_generic")
+            ):
+                break
+            col_map = {}
+            header_idx = -1
+
+    if header_idx < 0:
+        return {"items": [], "metadata": {}, "detected_currency": "MXN", "source_type": source_label}
 
     detected_curr = default_currency if default_currency in ("USD", "MXN") else detect_currency_from_text(all_text)
     items: List[Dict[str, Any]] = []
-    start_row = header_idx + 1 if header_idx >= 0 else 0
+    start_row = header_idx + 1
 
     for row in rows[start_row:]:
         if not row or all(c is None or str(c).strip() == "" for c in row):
             continue
-        desc_col = col_map.get("description", 1 if len(row) > 1 else 0)
+        desc_col = col_map.get("description", col_map.get("part_number", 0))
         desc = str(row[desc_col] if desc_col < len(row) and row[desc_col] is not None else "").strip()
-        if not desc or _is_noise_or_email_line(desc) or desc.lower() in ("subtotal", "total", "iva", "descripción", "description"):
+        if not desc or _is_noise_or_email_line(desc) or desc.lower() in ("subtotal", "sub-total", "total", "iva", "descripción", "description", "gran total"):
+            continue
+        if desc.lower().startswith(("subtotal", "total ", "gran total", "iva ")):
             continue
 
         vendor = str(row[col_map["vendor"]] if "vendor" in col_map and col_map["vendor"] < len(row) and row[col_map["vendor"]] else ("Dell" if "dell" in desc.lower() else "Proveedor")).strip()
         raw_sku = str(row[col_map["part_number"]] if "part_number" in col_map and col_map["part_number"] < len(row) and row[col_map["part_number"]] else "").strip()
         part_num = raw_sku if raw_sku else _extract_sku_from_block(desc, [], "", len(items) + 1)
-        qty = _clean_number(row[col_map["qty"]]) if "qty" in col_map and col_map["qty"] < len(row) else 1.0
+        qty_raw = _clean_number(row[col_map["qty"]]) if "qty" in col_map and col_map["qty"] < len(row) else 1.0
+        qty = qty_raw if qty_raw > 0 else 1.0
         unit = str(row[col_map["unit"]] if "unit" in col_map and col_map["unit"] < len(row) and row[col_map["unit"]] else "pza").strip()
+
+        row_curr = detected_curr
+        if "currency" in col_map and col_map["currency"] < len(row) and row[col_map["currency"]]:
+            rc_up = str(row[col_map["currency"]]).upper()
+            if "USD" in rc_up or "DLL" in rc_up:
+                row_curr = "USD"
+            elif "MXN" in rc_up or "PESO" in rc_up or "M.N" in rc_up:
+                row_curr = "MXN"
 
         cost_usd = _clean_number(row[col_map["cost_usd"]]) if "cost_usd" in col_map and col_map["cost_usd"] < len(row) else 0.0
         cost_mxn = _clean_number(row[col_map["cost_mxn"]]) if "cost_mxn" in col_map and col_map["cost_mxn"] < len(row) else 0.0
 
         if cost_usd == 0.0 and cost_mxn == 0.0 and "cost_generic" in col_map and col_map["cost_generic"] < len(row):
             val = _clean_number(row[col_map["cost_generic"]])
-            if detected_curr == "USD":
+            if row_curr == "USD":
                 cost_usd = val
             else:
                 cost_mxn = val
+
+        # Si solo viene importe total sin precio unitario, dividir entre cantidad
+        if cost_usd == 0.0 and cost_mxn == 0.0:
+            tot_usd = _clean_number(row[col_map["total_usd"]]) if "total_usd" in col_map and col_map["total_usd"] < len(row) else 0.0
+            tot_mxn = _clean_number(row[col_map["total_mxn"]]) if "total_mxn" in col_map and col_map["total_mxn"] < len(row) else 0.0
+            if tot_usd == 0.0 and tot_mxn == 0.0 and "total_generic" in col_map and col_map["total_generic"] < len(row):
+                tval = _clean_number(row[col_map["total_generic"]])
+                if row_curr == "USD":
+                    tot_usd = tval
+                else:
+                    tot_mxn = tval
+            if tot_usd > 0:
+                cost_usd = round(tot_usd / qty, 4)
+            elif tot_mxn > 0:
+                cost_mxn = round(tot_mxn / qty, 4)
 
         if cost_usd == 0.0 and cost_mxn == 0.0 and items:
             items[-1]["description"] += f"\n- {desc}"
@@ -785,7 +922,7 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
             "vendor": vendor,
             "description": desc,
             "part_number": part_num,
-            "qty": qty if qty > 0 else 1,
+            "qty": qty,
             "unit": unit,
             "cost_type": "Material",
             "base_cost_usd": cost_usd,
@@ -1190,6 +1327,25 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
                     if t and "CONFIDENCIAL - USO INTERNO" not in t:
                         raw_paras.append(t)
         paragraphs = _reconstruct_flowing_paragraphs("\n".join(raw_paras))
+    elif fname.endswith((".xlsx", ".xlsm")):
+        wb_v = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        raw_rows = []
+        for sname in wb_v.sheetnames:
+            for r in wb_v[sname].iter_rows(values_only=True):
+                cells = [str(c).strip() for c in r if c is not None and str(c).strip()]
+                if cells:
+                    raw_rows.append(" | ".join(cells))
+        paragraphs = [p for p in raw_rows if p.strip()]
+    elif fname.endswith(".xls") and xlrd is not None:
+        book = xlrd.open_workbook(file_contents=content)
+        raw_rows = []
+        for sname in book.sheet_names():
+            sh = book.sheet_by_name(sname)
+            for ri in range(sh.nrows):
+                cells = [str(c).strip() for c in sh.row_values(ri) if c is not None and str(c).strip()]
+                if cells:
+                    raw_rows.append(" | ".join(cells))
+        paragraphs = [p for p in raw_rows if p.strip()]
     else:
         raw = content.decode("utf-8", errors="ignore")
         raw = _clean_annex_noise_lines(raw)
