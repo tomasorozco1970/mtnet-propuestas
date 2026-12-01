@@ -150,7 +150,7 @@
                 </div>
                 <div class="form-group">
                   <label>⏱️ Tiempo de Entrega (Semanas)</label>
-                  <input type="text" id="meta-delivery-weeks" class="form-control" value="3 a 4 semanas" placeholder="Ej. 3 a 4 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+                  <input type="text" id="meta-delivery-weeks" class="form-control" value="Por definir" placeholder="Por definir (ej. 3 a 4 semanas)" oninput="handleDeliveryWeeksChange(this.value)" />
                 </div>
                 <div class="form-group">
                   <label>Validez Oferta (Días - N4)</label>
@@ -280,7 +280,7 @@
                   </div>
                   <div style="display:flex;align-items:center;gap:5px;">
                     <label style="font-size:11.5px;font-weight:700;color:var(--mt-navy);">⏱️ Entrega (semanas):</label>
-                    <input type="text" id="trv-delivery-weeks" class="form-control" style="width:115px;padding:3px 6px;font-weight:700;font-size:11.5px;text-align:center;" value="3 a 4 semanas" placeholder="3 a 4 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+                    <input type="text" id="trv-delivery-weeks" class="form-control" style="width:115px;padding:3px 6px;font-weight:700;font-size:11.5px;text-align:center;" value="Por definir" placeholder="Por definir" oninput="handleDeliveryWeeksChange(this.value)" />
                   </div>
                 </div>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
@@ -765,15 +765,27 @@
          TAB 3: SELECTOR DE SALIDA Y VISTA PREVIA DE DOCUMENTOS
          ==================================================================== -->
     <section id="tab-salidas" class="tab-panel">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px;">
         <div>
           <h2 style="font-family:var(--font-heading);font-size:18px;color:var(--mt-navy);">Selecciona el Formato de Salida de tu Propuesta</h2>
-          <p style="font-size:12.5px;color:var(--mt-slate);">Puedes descargar cada documento individualmente o el paquete completo con los 3 formatos.</p>
+          <p style="font-size:12.5px;color:var(--mt-slate);margin-bottom:4px;">Puedes validar la consistencia del proyecto activo, descargar como Borrador para revisión o generar el paquete Listo para cliente.</p>
+          <span id="tab3-version-status" class="badge-tag" style="display:inline-block;background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;font-size:11px;">Folio S/N · Versión v1 · Sin validar</span>
         </div>
-        <button class="btn btn-primary" style="padding:9px 18px;font-size:13px;" onclick="exportDocument('all')">
-          ⬇ Descargar Paquete Completo 3 en 1 (.zip)
-        </button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-secondary" style="padding:9px 14px;font-size:12.5px;" onclick="runProposalValidation(false)">
+            🔍 Validar Consistencia
+          </button>
+          <button type="button" class="btn btn-secondary" style="padding:9px 14px;font-size:12.5px;border-color:#F59E0B;color:#92400E;background:#FFFBEB;" onclick="exportDocument('all', 'draft')">
+            📝 Borrador para Revisión (.zip)
+          </button>
+          <button type="button" id="btn-export-client-bundle" class="btn btn-primary" style="padding:9px 18px;font-size:13px;" onclick="exportDocument('all', 'client')">
+            ✅ Listo para Cliente 3 en 1 (.zip)
+          </button>
+        </div>
       </div>
+
+      <div id="tab3-outdated-banner" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:6px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:12px;"></div>
+      <div id="tab3-validation-panel" style="display:none;margin-bottom:14px;padding:12px 14px;border-radius:8px;font-size:12.5px;"></div>
 
       <!-- MÓDULO DE RENDER HIPERREALISTA / DIAGRAMA EN SELECTOR DE SALIDA -->
       <div class="card" style="margin-bottom:16px;border:1px solid #C7D7FE;background:#F8FAFC;box-shadow:0 2px 12px rgba(0,87,254,0.06);">
@@ -1297,6 +1309,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261130_v11" onerror="this.src='app.js?v=20261130_v11'"></script>
+  <script src="/assets/app.js?v=20261201_v12" onerror="this.src='app.js?v=20261201_v12'"></script>
 </body>
 </html>

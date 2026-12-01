@@ -807,6 +807,47 @@ def _parse_excel_sheets_with_ai_fallback(
     }
 
 
+def _is_summary_or_tax_row(desc: str) -> bool:
+    """Detecta renglones de totales, subtotales, IVA, descuentos o encabezados repetidos que no son productos."""
+    d = re.sub(r"[:\-\.\s]+$", "", str(desc or "").strip().lower())
+    if not d:
+        return True
+    exact_noise = {
+        "subtotal", "sub-total", "sub total", "total", "gran total", "neto", "total neto",
+        "iva", "i.v.a", "impuesto", "impuestos", "tax", "vat", "descuento", "discount",
+        "descripción", "descripcion", "description", "producto", "concepto", "importe",
+    }
+    if d in exact_noise:
+        return True
+    if re.match(r"^(?:sub[\s\-]?total|total(?:\s+general|\s+neto|\s+usd|\s+mxn)?|gran\s+total|i\.?v\.?a\.?(?:\s*\d+%)?|impuestos?|descuento\s+total)\b", d):
+        return True
+    return False
+
+
+def _deduplicate_quote_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Elimina partidas resumen/impuesto coladas y duplicados exactos por SKU, título, cantidad y costo."""
+    cleaned: List[Dict[str, Any]] = []
+    seen: set = set()
+    for it in items:
+        desc = str(it.get("description") or "").strip()
+        if _is_summary_or_tax_row(desc):
+            continue
+        pn = str(it.get("part_number") or "").strip().upper()
+        headline = desc.splitlines()[0].strip().lower()[:80]
+        qty = round(float(it.get("qty") or 0), 3)
+        c_usd = round(float(it.get("base_cost_usd") or 0), 2)
+        c_mxn = round(float(it.get("base_cost_mxn") or 0), 2)
+        if qty <= 0 or (c_usd <= 0 and c_mxn <= 0):
+            continue
+        sig = (pn if pn and pn not in ("S/N", "N/A") else headline, qty, c_usd, c_mxn, headline[:32])
+        if sig in seen:
+            continue
+        seen.add(sig)
+        it["code"] = f"1.{len(cleaned) + 1}"
+        cleaned.append(it)
+    return cleaned
+
+
 def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_label: str = "Tabla") -> Dict[str, Any]:
     header_idx = -1
     col_map: Dict[str, int] = {}
@@ -864,9 +905,7 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
             continue
         desc_col = col_map.get("description", col_map.get("part_number", 0))
         desc = str(row[desc_col] if desc_col < len(row) and row[desc_col] is not None else "").strip()
-        if not desc or _is_noise_or_email_line(desc) or desc.lower() in ("subtotal", "sub-total", "total", "iva", "descripción", "description", "gran total"):
-            continue
-        if desc.lower().startswith(("subtotal", "total ", "gran total", "iva ")):
+        if not desc or _is_noise_or_email_line(desc) or _is_summary_or_tax_row(desc):
             continue
 
         vendor = str(row[col_map["vendor"]] if "vendor" in col_map and col_map["vendor"] < len(row) and row[col_map["vendor"]] else ("Dell" if "dell" in desc.lower() else "Proveedor")).strip()
@@ -933,7 +972,7 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
         })
 
     return {
-        "items": items,
+        "items": _deduplicate_quote_items(items),
         "metadata": {},
         "detected_currency": detected_curr,
         "source_type": f"{source_label} ({detected_curr})",
@@ -998,6 +1037,7 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
                 "gp_var": 0.0,
                 "cost_var": 0.0,
             })
+        out_items = _deduplicate_quote_items(out_items)
         if out_items:
             return {
                 "items": out_items,
@@ -1274,7 +1314,7 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
         })
 
     return {
-        "items": items,
+        "items": _deduplicate_quote_items(items),
         "metadata": detected_meta,
         "detected_currency": detected_curr,
         "source_type": f"Cotización Analizada ({detected_curr})",
@@ -1668,17 +1708,23 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'assistant_reply': str}"
         )
     else:
+        has_service_items = any(
+            it.get("cost_type") in ("MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS")
+            for it in valid_items
+        )
+        scope_l = scope.lower()
+        supply_only = ("solo suministro" in scope_l or "supply only" in scope_l) and not has_service_items
         sys_inst = (
             f"Eres el Director de Consultoría e Ingeniería Preventa de Soluciones Empresariales y Tecnología de MTnet Services. "
-            f"Interpreta conjuntamente las partidas reales cotizadas (pueden ser computadoras personales/All-in-One, pantallas, routers, Wi-Fi, enlaces satelitales, servidores, almacenamiento, IA, etc.) y las instrucciones o dictado del usuario. "
-            f"REGLA DE ORO DE TONO Y VOZ:\n"
-            f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, integra y garantiza...', 'Nuestra solución contempla...'). "
-            f"Basa la solución ESTRICTAMENTE en los equipos y servicios cotizados en las partidas y en el objetivo de negocio expresado en el dictado. "
-            f"PROHIBIDO inventar tecnologías o pólizas que NO estén en las partidas o dictado (por ejemplo, NO menciones IA, GPUs, On-Premise, 100GbE ni ProSupport Plus salvo que aparezcan explícitamente en la cotización o contexto). "
-            f"NO menciones normas de cableado estructurado pasivo (TIA-568) a menos que haya partidas de cableado explícitas. "
-            f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero. "
-            f"Transforma cualquier requerimiento en un compromiso directo y formal de MTnet hacia el cliente.\n"
-            f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
+            f"Interpreta conjuntamente las partidas reales cotizadas y las instrucciones o dictado del usuario. "
+            f"REGLAS ESTRICTAS DE FIDELIDAD:\n"
+            f"1. Escribe en tono afirmativo institucional de MTnet ('Esta propuesta incluye...', 'MTnet suministra...'). NUNCA redactes como pliego de licitación.\n"
+            f"2. Basa TODA afirmación exclusivamente en las partidas activas, metadatos y dictado del proyecto activo.\n"
+            f"3. PROHIBIDO inventar marcas, modelos, capacidades, certificaciones, garantías, soporte 7x24, IA, GPUs, On-Premise, soberanía de datos, 100GbE o ProSupport Plus salvo que aparezcan explícitamente en las partidas o dictado.\n"
+            f"4. CONDICIONES COMERCIALES: Si el tiempo de entrega o hitos de pago (payment_terms_1/2/3) NO aparecen en metadata/dictado/cajas existentes, coloca literalmente '{'To be confirmed' if is_en else 'Por definir'}'. NO inventes '6-8 semanas' ni porcentajes '40%/40%/20%'.\n"
+            f"5. ALCANCE ({scope}): {'ESTE PROYECTO ES SOLO SUMINISTRO (NO incluye servicios ni instalación). NO afirmes llave en mano, instalación en sitio, configuración, ni puesta en marcha.' if supply_only else 'Solo menciona instalación, configuración o soporte si está respaldado por partidas de servicio o el alcance.'}\n"
+            f"6. NO menciones normas de cableado estructurado pasivo (TIA-568/Fluke) salvo que haya partidas de cableado explícitas.\n"
+            f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
@@ -1698,30 +1744,29 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "user_voice_dictation": prompt_raw,
             "existing_form_boxes": existing_text_context,
             "metadata": meta,
-            "items": valid_items[:10],
+            "items": valid_items[:15],
         }, ensure_ascii=False),
     )
     pref_brand = meta.get("preferred_brand") or meta.get("brand") or "Panduit"
     tray_brand = meta.get("tray_brand") or "Charofil"
 
+    existing_xl_in = payload.get("annexes", {}).get("excel_notes", {}) or {}
+    tbd_label = "To be confirmed" if is_en else "Por definir"
+    explicit_deliv = str(meta.get("delivery_weeks") or existing_xl_in.get("delivery_time") or "").strip()
+
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
         new_meta = {**meta, **(ai_res.get("metadata") or {})}
-        default_pay = (
-            {
-                "delivery_time": "6-8 weeks",
-                "payment_terms_1": "40% advance payment invoice upon purchase order receipt.",
-                "payment_terms_2": "40% progress billing upon hardware delivery on site.",
-                "payment_terms_3": "20% final billing upon project completion and sign-off.",
-            }
-            if is_en
-            else {
-                "delivery_time": "6-8 semanas",
-                "payment_terms_1": "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra",
-                "payment_terms_2": "Facturación del 40% contra entrega de material.",
-                "payment_terms_3": "Facturación del 20% al término de los trabajos.",
-            }
-        )
-        xl_n = {**default_pay, **(ai_res.get("excel_notes") or {})}
+        default_pay = {
+            "delivery_time": explicit_deliv or tbd_label,
+            "payment_terms_1": str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label,
+            "payment_terms_2": str(existing_xl_in.get("payment_terms_2") or "").strip() or tbd_label,
+            "payment_terms_3": str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label,
+        }
+        ai_xl = ai_res.get("excel_notes") or {}
+        xl_n = {
+            **default_pay,
+            **{k: v for k, v in ai_xl.items() if str(v or "").strip()},
+        }
         annexes_res = {
             "excel_notes": xl_n,
             "word_details": ai_res["word_details"],
@@ -1736,7 +1781,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         }
 
     deliv_match = re.search(r"(\d+\s*(?:a|-|to)\s*\d+\s*(?:semanas|días|dias|weeks|days)|\d+\s*(?:semanas|días|dias|weeks|days))", prompt_raw, re.IGNORECASE)
-    delivery_time = deliv_match.group(1) if deliv_match else ("6-8 weeks" if is_en else "6-8 semanas")
+    delivery_time = (deliv_match.group(1) if deliv_match else explicit_deliv) or tbd_label
 
     if is_cabling:
         cabling_vendors = sorted(list({
@@ -1746,15 +1791,15 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         }))
         vendors_str = ", ".join(cabling_vendors) if cabling_vendors else f"{pref_brand} y {tray_brand}"
     else:
-        vendors = sorted(list({str(it.get("vendor", "Dell")).strip() for it in valid_items if it.get("vendor") and it.get("vendor") != "Proveedor"}))
-        vendors_str = ", ".join(vendors) if vendors else "Dell Technologies"
+        vendors = sorted(list({str(it.get("vendor", "")).strip() for it in valid_items if it.get("vendor") and str(it.get("vendor", "")).strip().lower() not in ("proveedor", "n/a", "")}))
+        vendors_str = ", ".join(vendors) if vendors else ("Selected Hardware" if is_en else "Marcas Cotizadas")
 
     item_summaries = []
     equip_bullets = []
     for it in valid_items[:6]:
         qty = int(float(it.get("qty", 1) or 1))
         unit = it.get("unit", "ea" if is_en else "pza")
-        vendor = it.get("vendor") or (pref_brand if is_cabling else "Dell")
+        vendor = it.get("vendor") or (pref_brand if is_cabling else "MTnet")
         if is_cabling and vendor in ["Dell", "Dell Technologies", "Proveedor"]:
             vendor = pref_brand
         sku = it.get("part_number", "")
@@ -1765,14 +1810,20 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         equip_bullets.append(f"{qty}× {vendor} {headline[:65]} ({sku}).")
 
     low = prompt_raw.lower()
+    has_services_scope = (
+        any(it.get("cost_type") in ("MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS") for it in valid_items)
+        or any(w in scope.lower() for w in ("instal", "llave", "implement", "servicio", "puesta"))
+    )
     if is_cabling:
         is_ai_case = False
-        is_folder_ai = False
     else:
-        is_ai_case = "inteligencia artificial" in low or " ia " in f" {low} " or "carpeta" in low or "discrepancia" in low or "nvidia" in " ".join(vendors).lower()
-        is_folder_ai = is_ai_case or any(
-            any(k in str(it.get("description", "")).lower() for k in ["poweredge", "xe7745", "nvidia", "rtx", "epyc", "carpeta", "ia", "ai"])
-            for it in valid_items
+        is_ai_case = (
+            "inteligencia artificial" in low
+            or " ia " in f" {low} "
+            or any(
+                any(k in str(it.get("description", "")).lower() for k in ["xe7745", "nvidia ai enterprise", "h100", "h200", "b200"])
+                for it in valid_items
+            )
         )
 
     if is_en:
@@ -1876,64 +1927,55 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "100% On-Premise data residency backed by MTnet and manufacturer mission-critical support.",
             ]
         else:
+            scope_phrase = f"{scope} including supply and configured services" if has_services_scope else f"{scope} (hardware/licensing supply only as itemized)"
             word_section_title = f"BACKGROUND & TECHNICAL SCOPE · {company.upper()}"
-            word_subtitle = f"{project} — {scope} powered by {vendors_str}"
+            word_subtitle = f"{project} — {scope} ({vendors_str})"
             antecedentes_text = (
-                f"{company} is advancing the \"{project}\" initiative to strengthen its technological infrastructure, "
-                f"streamline critical operations, and ensure business continuity through next-generation enterprise hardware and software.\n\n"
-                f"MTnet Services presents this comprehensive proposal integrating {vendors_str} solutions backed by certified engineering "
-                f"and manufacturer warranties."
+                f"{company} is advancing the \"{project}\" initiative to address its operational and technological requirements "
+                f"with reliable equipment aligned to the project scope.\n\n"
+                f"MTnet Services presents this proposal under the {scope.lower()} modality, covering the specific {vendors_str} "
+                f"line items listed in the commercial schedule."
             )
             alcance_text = (
-                f"The technical scope includes the supply and execution of the following items configured for {company}:\n\n"
-                + ("\n".join(item_summaries) if item_summaries else f"• Enterprise hardware and professional services ({vendors_str}).")
+                f"The technical scope covers {scope_phrase} for {company}:\n\n"
+                + ("\n".join(item_summaries) if item_summaries else f"• Items defined in {project} ({vendors_str}).")
             )
             entregables_text = (
-                f"1. Supply of all specified line items ({vendors_str}) according to approved configurations.\n"
-                f"2. Execution under modality: {scope} (Estimated lead time: {delivery_time}).\n"
-                "3. Registered manufacturer warranties, serial number inventory, and formal handover documentation."
+                f"1. Delivery of all specified line items ({vendors_str}) according to approved configurations.\n"
+                f"2. Execution strictly aligned to scope: {scope} (Estimated delivery: {delivery_time}).\n"
+                "3. Serial number listing, manufacturer warranty details per quoted item, and delivery documentation."
             )
             excel_assumptions = (
                 f"Technical and commercial proposal for {company} ({project}). "
-                "Please review and validate site infrastructure requirements (UPS/power, cooling, network, cabling, and licensing). "
-                "Only the items described in this quotation are included; any unspecified items are quoted separately."
+                f"Scope: {scope}. Only the items explicitly quoted are included; any additional installation, cabling, civil works, or services not itemized are quoted separately."
             )
             cover_title = f"{company.upper()} | {project.upper()}"
-            cover_subtitle = f"{scope} · {vendors_str} Enterprise Solution"
-            summary_headline = f"Technological modernization and operational continuity for {company}"
-            p1_title = "01  Core Infrastructure & Equipment"
-            p1_desc = equip_bullets[0] if equip_bullets else f"High-performance {vendors_str} platform."
-            p2_title = "02  Scope, Lead Time & Continuity"
-            p2_desc = f"Scope: {scope}. Estimated delivery time: {delivery_time} with certified MTnet support."
+            cover_subtitle = f"{scope} · {vendors_str}"
+            summary_headline = f"Proposed {project} solution tailored for {company}"
+            p1_title = "01  Quoted Equipment & Solution Scope"
+            p1_desc = equip_bullets[0] if equip_bullets else f"Line items configured in {vendors_str} for {company}."
+            p2_title = "02  Delivery & Commercial Alignment"
+            p2_desc = f"Modality: {scope}. Delivery lead time: {delivery_time}. Backing aligned to quoted warranties."
             curr_sit = [
-                f"Institutional requirement at {company} for the project: {project}.",
-                f"Need for standardized {vendors_str} enterprise infrastructure with high availability.",
-                f"Required execution model ({scope}) with an estimated lead time of {delivery_time}.",
+                f"Requirement at {company} for the project: {project}.",
+                f"Need for vetted {vendors_str} equipment aligned to operational capacity and budget.",
+                f"Agreed execution scope ({scope}) with delivery lead time: {delivery_time}.",
             ]
             prop_sol = equip_bullets[:3] if len(equip_bullets) >= 3 else (equip_bullets + [
-                f"Manufacturer warranty and specialized technical support by {vendors_str} and MTnet.",
-                "Full validation of capacity, compatibility, and operational continuity.",
+                f"Manufacturer warranty coverage strictly as stated in each {vendors_str} line item.",
+                f"Execution aligned to {scope} and confirmed project parameters.",
             ])[:3]
 
         if not is_cabling:
             justificacion_text = (
-                f"The technological justification for upgrading infrastructure lies in the imperative need to automate "
-                f"the analysis and validation of thousands of institutional folders and case files currently saturating operational capacity. "
-                f"Legacy systems suffer from technological obsolescence that prevents running state-of-the-art AI models locally. "
-                f"Maintaining current legacy setups introduces severe bottlenecks in detecting discrepancies and exposes institutional data to compliance risks. "
-                f"Furthermore, public cloud processing is restricted by strict data privacy and sovereign compliance regulations. "
-                f"Investing in dedicated On-Premise GPU-accelerated server architecture with 100GbE connectivity guarantees absolute data sovereignty, "
-                f"accelerates review workflows by more than 80%, and delivers a projected lifespan exceeding 5 years backed by manufacturer warranty and MTnet certified engineering."
-            ) if is_folder_ai else (
-                f"The technological justification for upgrading infrastructure lies in the necessity to eliminate operational bottlenecks, "
-                f"reduce legacy maintenance overhead, and guarantee continuous mission-critical performance. Deploying modern {vendors_str} "
-                f"enterprise-grade systems ensures high availability, robust computing throughput, complete local data sovereignty, and an immediate "
-                f"return on investment backed by 24×7 on-site specialized MTnet support."
+                f"This proposal equips {company} with current-generation {vendors_str} components configured specifically for {project}, "
+                f"eliminating compatibility risks and aligning directly with the technical and commercial scope ({scope}). "
+                f"Every specification and commitment corresponds strictly to the quoted line items."
             )
 
-        pay1 = "40% advance payment invoice upon purchase order receipt."
-        pay2 = "40% progress billing upon hardware/software delivery."
-        pay3 = "20% final billing upon project completion."
+        pay1 = str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label
+        pay2 = str(existing_xl_in.get("payment_terms_2") or "").strip() or tbd_label
+        pay3 = str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label
     else:
         if is_cabling:
             word_section_title = f"CABLEADO ESTRUCTURADO, CANALIZACIONES Y FIBRA ÓPTICA · {company.upper()}"
@@ -2039,68 +2081,55 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "Resguardo 100% local de la información sensible con soporte y garantía empresarial MTnet.",
             ]
         else:
+            scope_phrase_es = f"{scope} conforme a los equipos y servicios cotizados" if has_services_scope else f"{scope} (suministro exclusivo de las partidas especificadas)"
             word_section_title = f"ANTECEDENTES Y ALCANCE · {company.upper()}"
-            word_subtitle = f"{project} — {scope} con tecnología {vendors_str}"
+            word_subtitle = f"{project} — {scope} ({vendors_str})"
             antecedentes_text = (
-                f"{company} impulsa el proyecto \"{project}\" con el objetivo de fortalecer su infraestructura tecnológica, "
-                f"optimizar sus procesos operativos y asegurar la continuidad de sus servicios críticos mediante equipamiento "
-                f"empresarial de última generación.\n\n"
-                f"MTnet Services presenta esta propuesta integral bajo la modalidad de {scope.lower()}, integrando componentes "
-                f"de {vendors_str} respaldados por ingeniería certificada y garantías de fabricante en sitio."
+                f"{company} impulsa el proyecto \"{project}\" con el objetivo de atender sus requerimientos operativos y tecnológicos "
+                f"mediante equipamiento confiable alineado al alcance definido.\n\n"
+                f"MTnet Services presenta esta propuesta bajo la modalidad de {scope.lower()}, integrando únicamente las partidas de {vendors_str} "
+                f"detalladas en la cotización."
             )
             alcance_text = (
-                f"El alcance técnico contempla el {scope.lower()} de las siguientes partidas configuradas para {company}:\n\n"
-                + ("\n".join(item_summaries) if item_summaries else f"• Equipamiento y servicios especializados {vendors_str}.")
+                f"El alcance técnico contempla {scope_phrase_es} para {company}:\n\n"
+                + ("\n".join(item_summaries) if item_summaries else f"• Partidas definidas en {project} ({vendors_str}).")
             )
             entregables_text = (
                 f"1. Suministro de las partidas especificadas ({vendors_str}) conforme a configuraciones autorizadas.\n"
-                f"2. Ejecución bajo modalidad: {scope} (Tiempo estimado de entrega: {delivery_time}).\n"
-                "3. Pólizas de garantía registradas y memoria técnica de números de serie entregados por MTnet."
+                f"2. Ejecución estricta bajo modalidad: {scope} (Tiempo estimado de entrega: {delivery_time}).\n"
+                "3. Relación de números de serie, pólizas de garantía aplicables por partida y documentación de entrega."
             )
             excel_assumptions = (
-                f"Propuesta técnica-comercial para {company} ({project}). "
-                "Favor de revisar y validar infraestructura (energía/UPS, red, cableado y licencias). "
-                "Solo se suministrará lo descrito en la cotización; lo no especificado se cotiza aparte."
+                f"Propuesta técnica-comercial para {company} ({project}). Alcance: {scope}. "
+                "Solo se suministrará lo descrito explícitamente en la cotización; cualquier adecuación, instalación o servicio no desglosado se cotiza por separado."
             )
             cover_title = f"{company.upper()} | {project.upper()}"
-            cover_subtitle = f"{scope} · Solución tecnológica {vendors_str}"
-            summary_headline = f"Modernización tecnológica y continuidad operativa para {company}"
-            p1_title = "01  Equipamiento e Infraestructura Principal"
-            p1_desc = equip_bullets[0] if equip_bullets else f"Suministro de plataforma {vendors_str} de alto desempeño."
-            p2_title = "02  Alcance, Entrega y Continuidad Operativa"
-            p2_desc = f"Modalidad: {scope}. Tiempo estimado de entrega: {delivery_time} con respaldo certificado MTnet."
+            cover_subtitle = f"{scope} · {vendors_str}"
+            summary_headline = f"Propuesta {project} estructurada para {company}"
+            p1_title = "01  Equipamiento y Partidas Cotizadas"
+            p1_desc = equip_bullets[0] if equip_bullets else f"Suministro de partidas {vendors_str} para {company}."
+            p2_title = "02  Alcance y Condiciones de Entrega"
+            p2_desc = f"Modalidad: {scope}. Tiempo estimado de entrega: {delivery_time}. Garantías conforme a partidas."
             curr_sit = [
                 f"Requerimiento de {company} para el proyecto: {project}.",
-                f"Necesidad de infraestructura homologada {vendors_str} con alto rendimiento y disponibilidad.",
-                f"Esquema requerido de {scope.lower()} con entrega estimada de {delivery_time}.",
+                f"Necesidad de equipamiento {vendors_str} alineado a la capacidad operativa requerida.",
+                f"Esquema definido de {scope.lower()} con tiempo de entrega estimado: {delivery_time}.",
             ]
             prop_sol = equip_bullets[:3] if len(equip_bullets) >= 3 else (equip_bullets + [
-                f"Garantía y soporte técnico especializado con respaldo directo de {vendors_str} y MTnet.",
-                "Alineación técnica de capacidad, compatibilidad y continuidad operativa.",
+                f"Garantías de fabricante estrictamente conforme a cada partida {vendors_str}.",
+                f"Alineación técnica y comercial bajo modalidad: {scope}.",
             ])[:3]
 
         if not is_cabling:
             justificacion_text = (
-                f"La justificación del cambio de tecnología radica en la necesidad imperativa de automatizar la dictaminación y "
-                f"análisis de miles de expedientes/carpetas que actualmente saturan la capacidad operativa. La infraestructura "
-                f"anterior presenta obsolescencia tecnológica que impide ejecutar modelos de IA localmente. Mantener el esquema "
-                f"actual genera retrasos críticos en la detección de discrepancias y eleva el riesgo operativo. Adicionalmente, "
-                f"el procesamiento en la nube pública se encuentra restringido por normativas de privacidad y resguardo institucional, "
-                f"por lo que la inversión en servidores dedicados On-Premise con aceleración GPU Blackwell y conectividad de 100 GbE "
-                f"garantiza la soberanía de los datos, reduce los tiempos de revisión en más de un 80% y asegura una vida útil "
-                f"proyectada superior a 5 años con respaldo de fabricante."
-            ) if is_folder_ai else (
-                f"La justificación del cambio de tecnología radica en la necesidad imperativa de modernizar los sistemas "
-                f"existentes, eliminando riesgos por obsolescencia tecnológica, saturación en capacidades de procesamiento "
-                f"y costos elevados de mantenimiento en equipos fuera de garantía. La adopción de esta plataforma empresarial "
-                f"de última generación ({vendors_str}) garantiza alta disponibilidad, procesamiento acelerado de cargas críticas, "
-                f"soberanía absoluta de la información en sitio (On-Premise) y un retorno de inversión inmediato respaldado "
-                f"por soporte técnico especializado en sitio 7×24 de MTnet."
+                f"La presente propuesta dota a {company} de equipamiento {vendors_str} seleccionado específicamente para el proyecto {project}, "
+                f"asegurando compatibilidad técnica, orden operativo y apego estricto al alcance acordado ({scope}). "
+                f"Cada especificación y cobertura corresponde exclusivamente a las partidas activas en la cotización."
             )
 
-        pay1 = "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra"
-        pay2 = "Facturación del 40% contra entrega de material."
-        pay3 = "Facturación del 20% al término de los trabajos."
+        pay1 = str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label
+        pay2 = str(existing_xl_in.get("payment_terms_2") or "").strip() or tbd_label
+        pay3 = str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label
 
     annexes_out = {
         "excel_notes": {
@@ -2139,24 +2168,17 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 if is_cabling
                 else (
                     [
-                        ("Capacidad & IA" if not is_en else "AI & HPC Capacity", "Desempeño local para procesamiento masivo de cargas avanzadas sin saturación."),
-                        ("Soberanía de Datos" if not is_en else "Data Sovereignty", "Procesamiento 100% On-Premise cumpliendo estrictos marcos normativos y de seguridad."),
-                        ("Conectividad 100GbE" if not is_en else "100GbE Networking", "Enlaces redundantes de alto ancho de banda y ultrabaja latencia con óptica SR4."),
-                        ("Continuidad 7×24" if not is_en else "Mission-Critical 7×24", "Póliza ProSupport Plus con atención técnica en sitio en 4 horas y refacciones."),
-                    ]
-                    if is_folder_ai
-                    else [
-                        (p1_title[:28] or ("Equipamiento" if not is_en else "Core Equipment"), p1_desc[:125] or f"Equipamiento certificado {vendors_str} acorde a los requerimientos de {company}."),
-                        (p2_title[:28] or ("Implementación" if not is_en else "Deployment"), p2_desc[:125] or f"Integración, configuración y puesta en marcha en sitio por ingeniería MTnet."),
-                        ("Alcance Operativo" if not is_en else "Operational Scope", (prop_sol[0] if prop_sol else f"Solución integral lista para operar con entrega estimada en {delivery_time}.")[:125]),
-                        ("Garantía y Soporte" if not is_en else "Warranty & Support", (prop_sol[2] if len(prop_sol) > 2 else f"Cobertura y respaldo técnico de fabricante y MTnet para {company}.")[:125]),
+                        (re.sub(r"^\d+[\s.\-–·•:]+", "", p1_title)[:32] or ("Equipamiento" if not is_en else "Equipment"), p1_desc[:135]),
+                        (re.sub(r"^\d+[\s.\-–·•:]+", "", p2_title)[:32] or ("Alcance" if not is_en else "Scope"), p2_desc[:135]),
+                        ("Alcance Operativo" if not is_en else "Operational Scope", (prop_sol[0] if prop_sol else f"Solución alineada a {scope} con entrega: {delivery_time}.")[:135]),
+                        ("Respaldo y Entrega" if not is_en else "Delivery & Backing", (prop_sol[-1] if prop_sol else f"Entrega: {delivery_time}. Cobertura conforme a partidas.")[:135]),
                     ]
                 )
             ),
             "justification_footer": (
-                f"La solución propuesta brinda a {company} equipamiento confiable, integración ordenada y continuidad operativa respaldada por MTnet."
+                f"La solución propuesta brinda a {company} equipamiento confiable y apego estricto al alcance y condiciones de {project}."
                 if not is_en
-                else f"The proposed solution delivers reliable equipment, structured integration, and operational continuity backed by MTnet for {company}."
+                else f"The proposed solution delivers reliable equipment for {company} strictly aligned to the scope and terms of {project}."
             ),
         },
     }

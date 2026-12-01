@@ -441,136 +441,71 @@ def _set_cell_left_border(cell, hex_color: str = "0057FE", sz: str = "36"):
     tcPr.append(borders)
 
 
-def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str:
-    """
-    Construye una narrativa ejecutiva 'contadita' y consolidada de la solución llave en mano
-    para Word y PowerPoint. Distingue automáticamente proyectos de Cableado Estructurado / SCS
-    frente a proyectos de Infraestructura TI y Servidores de Datacenter.
-    """
-    company = meta.get("company", "el cliente" if not is_en else "the client")
-    project_str = str(meta.get("project", "")).lower()
-    scope_str = str(meta.get("scope", "")).lower()
-
-    # Detección explícita de Cableado Estructurado / SCS / Canalizaciones / Fibra Óptica
-    is_cabling = any(
-        k in project_str or k in scope_str
-        for k in ["cableado", "scs", "canaliz", "escalerilla", "charola", "fibra", "panduit", "siemon", "commscope", "nodos", "tia-568", "tia-569", "cabling"]
-    ) or any(
-        any(k in str(it.get("description", "")).lower() for k in ["utp", "jack", "patch panel", "faceplate", "charola", "escalerilla", "bobina", "mpo", "om4", "conduit", "canaleta", "charofil", "cablofil"])
+def _has_service_scope(items: list, meta: dict) -> bool:
+    """Indica si el proyecto realmente contempla servicios/instalación/implementación en partidas o alcance."""
+    scope_l = str(meta.get("scope") or "").lower()
+    has_service_items = any(
+        it.get("cost_type") in ("MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS")
         for it in items
     )
+    if has_service_items:
+        return True
+    if "solo suministro" in scope_l or "supply only" in scope_l:
+        return False
+    return any(w in scope_l for w in ("instal", "llave", "turnkey", "implement", "integraci", "puesta", "servicio"))
 
-    if is_cabling:
-        total_qty = sum(float(it.get("qty", 1)) for it in items)
-        pref_v = meta.get("preferred_brand") or meta.get("brand") or "Panduit"
-        tray_v = meta.get("tray_brand") or "Charofil"
-        brands = sorted(list(set(str(it.get("vendor", "")).strip() for it in items if it.get("vendor") and it.get("vendor") not in ["Proveedor", "Dell", "Dell Technologies"])))
-        b_str = ", ".join(brands) if brands else f"{pref_v} / {tray_v} / Fluke Networks"
-        if is_en:
-            return (
-                f"Turnkey Structured Cabling & Pathway Infrastructure Solution for {company}: Professional deployment of {int(total_qty)} "
-                f"certified connectivity components and containment pathways ({b_str}). Engineered in strict adherence to ANSI/TIA-568.2-D, "
-                f"ANSI/TIA-569-E, and TIA-942 high-density standards. Includes horizontal cabling, modular patch panels, high-performance jacks, "
-                f"wire mesh cable trays with seismic trapeze supports, waterfall drops, TIA-607 grounding system, and 100% digital link certification "
-                f"with Fluke Networks DSX-8000 analyzers backed by MTnet's comprehensive manufacturer warranty."
-            )
+
+def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str:
+    """
+    Construye un resumen ejecutivo estrictamente fiel a las partidas activas y al alcance definido.
+    Nunca inventa especificaciones, marcas, soportes ni servicios que no existan en la cotización.
+    """
+    if not items:
+        return ""
+    company = meta.get("company", "").strip() or ("the client" if is_en else "el cliente")
+    project_str = str(meta.get("project", "")).strip()
+    scope_str = str(meta.get("scope", "")).strip() or ("Supply only" if is_en else "Solo suministro")
+    has_services = _has_service_scope(items, meta)
+
+    item_bits = []
+    vendors = []
+    for it in items[:5]:
+        qty = int(float(it.get("qty", 1) or 1))
+        vendor = str(it.get("vendor") or "").strip()
+        if vendor and vendor.lower() not in ("proveedor", "n/a") and vendor not in vendors:
+            vendors.append(vendor)
+        desc_first = str(it.get("description") or "").splitlines()[0].replace("Modelo:", "").strip()
+        if vendor and vendor.lower() in desc_first.lower():
+            label = desc_first[:55]
+        elif vendor:
+            label = f"{vendor} {desc_first[:48]}"
         else:
-            return (
-                f"Solución Llave en Mano de Cableado Estructurado y Canalizaciones para {company}: Implementación profesional de {int(total_qty)} "
-                f"componentes certificados de conectividad y rutas de canalización ({b_str}). Diseñada y ejecutada bajo normativas oficiales "
-                f"ANSI/TIA-568.2-D, ANSI/TIA-569-E y TIA-942. Comprende el tendido de cableado horizontal, remate en patch panels modulares e IDFs, "
-                f"jacks RJ45, escalerilla troncal tipo malla con soportes trapecio a losa cada 1.5 m, bajantes tipo cascada, sistema de tierras TIA-607 "
-                f"y certificación punto a punto al 100% con equipo Fluke Networks DSX-8000, respaldada por la garantía oficial MTnet."
-            )
+            label = desc_first[:55]
+        item_bits.append(f"{qty}× {label}")
 
-    server_models = []
-    cpu_info = []
-    ram_info = []
-    gpu_info = []
-    storage_info = []
-    net_info = []
-    license_info = []
-    support_info = []
+    if len(items) > 5:
+        extra = len(items) - 5
+        item_bits.append(f"and {extra} additional item(s)" if is_en else f"y {extra} partida(s) adicional(es)")
 
-    for it in items:
-        d = str(it.get("description", ""))
-        p = str(it.get("part_number", ""))
-        v = str(it.get("vendor", ""))
-        qty = int(float(it.get("qty", 1)))
+    items_summary = ", ".join(item_bits)
+    vendors_txt = ", ".join(vendors) if vendors else ("quoted manufacturers" if is_en else "las marcas cotizadas")
 
-        if any(k in d for k in ["PowerEdge", "XE7745", "R760", "R470", "Servidor", "Server"]):
-            model_match = re.search(r"\b(?:PowerEdge\s+[A-Za-z0-9]+|XE[0-9]+|R[0-9]+)\b", d)
-            s_name = model_match.group(0) if model_match else f"{v} {p}"
-            server_models.append(f"{qty}x {v} {s_name}" if qty > 1 else f"{v} {s_name}")
-
-        if "EPYC" in d or "Xeon" in d or "Procesador" in d or "Processor" in d or "GHz" in d:
-            cpu_m = re.search(r"\b(?:AMD\s+EPYC\s+[0-9]+|Intel\s+Xeon\s+[A-Za-z0-9\-]+|[0-9]+\s*N/[0-9]+\s*SP|[0-9]+\s*cores?)\b", d, re.I)
-            if cpu_m:
-                cpu_info.append(cpu_m.group(0))
-            elif "EPYC" in d:
-                cpu_info.append("AMD EPYC 9655 (192 Cores)")
-
-        if "DDR" in d or ("GB" in d and any(k in d for k in ["RAM", "Memory", "Memoria", "RDIMM"])):
-            ram_m = re.search(r"\b([0-9]+\s*(?:GB|TB))\s*(?:DDR[0-9]*)?", d)
-            if ram_m and int(re.sub(r"\D", "", ram_m.group(1))) >= 16:
-                ram_info.append(ram_m.group(0).strip())
-
-        if any(k in d for k in ["RTX", "NVIDIA", "GPU", "H100", "A100", "B200", "L40"]):
-            gpu_m = re.search(r"\b(?:NVIDIA\s+)?(?:RTX\s*[0-9]+(?:\s*Ada)?|H100|A100|B200|L40S?)\b", d, re.I)
-            g_name = gpu_m.group(0) if gpu_m else "NVIDIA AI Accelerators"
-            gpu_info.append(f"{qty}x {g_name}")
-
-        if any(k in d for k in ["NVMe", "SSD", "TB", "SAS", "Disco", "Drive"]) and not any(k in d for k in ["RTX", "GPU"]):
-            st_m = re.search(r"\b([0-9]+(?:\.[0-9]+)?\s*TB\s*(?:NVMe|SSD|SAS)?)\b", d, re.I)
-            if st_m:
-                storage_info.append(st_m.group(0).strip())
-
-        if any(k in d for k in ["100GbE", "100 GbE", "25GbE", "25 GbE", "10GbE", "Broadcom", "ConnectX", "SFP", "QSFP"]):
-            net_info.append("100GbE / 25GbE Redundante con óptica SR4")
-
-        if any(k in d for k in ["Enterprise", "AI Enterprise", "Suscripción", "Subscription", "Licencia", "License"]):
-            license_info.append(f"{qty}x NVIDIA AI Enterprise (5 Años)" if "NVIDIA" in d else f"{qty}x Licenciamiento Empresarial")
-
-        if any(k in d for k in ["ProSupport", "Support", "Soporte", "Business Critical", "Misión Crítica", "Garantía"]):
-            support_info.append("Póliza de Soporte Misión Crítica 7×24 en sitio por 5 años")
-
-    if server_models or gpu_info:
-        s_title = server_models[0] if server_models else "Servidor de Inteligencia Artificial Dell PowerEdge"
-        c_title = cpu_info[0] if cpu_info else "2 procesadores AMD EPYC (192 Cores / 384 Hilos)"
-        r_title = ram_info[0] if ram_info else "768 GB de memoria RAM DDR5-6400 ECC"
-        g_title = gpu_info[0] if gpu_info else "4 aceleradores NVIDIA RTX 6000 Ada Generation (192 GB VRAM)"
-        st_title = storage_info[0] if storage_info else "61.4 TB de almacenamiento de estado sólido NVMe Gen 5 E3.s"
-        n_title = net_info[0] if net_info else "conectividad de alta velocidad de 100 GbE y 25 GbE redundante"
-        l_title = license_info[0] if license_info else "suscripción corporativa NVIDIA AI Enterprise por 5 años"
-        sup_title = support_info[0] if support_info else "servicios de soporte misión crítica y garantía en sitio 7×24 por 5 años"
-
-        if is_en:
-            return (
-                f"Turnkey AI Infrastructure Solution for {company}: Enterprise {s_title} equipped with {c_title}, "
-                f"{r_title}, {g_title}, {st_title} for low-latency processing, {n_title}, {l_title}, "
-                f"and {sup_title}. Includes certified deployment engineering, installation, knowledge transfer, and MTnet specialized technical support."
-            )
-        else:
-            return (
-                f"Solución Llave en Mano de Inteligencia Artificial para {company}: Servidor empresarial {s_title} "
-                f"equipado con {c_title}, {r_title}, {g_title}, {st_title} para procesamiento de baja latencia, "
-                f"{n_title}, {l_title}, y {sup_title}. Incluye ingeniería de integración y despliegue certificado, "
-                f"instalación en sitio, puesta a punto, transferencia de conocimientos y acompañamiento técnico especializado de MTnet."
-            )
+    if is_en:
+        lead = f"Executive Summary for {company}" + (f" ({project_str})" if project_str else "")
+        svc_clause = (
+            "Includes deployment/services as itemized in the commercial schedule."
+            if has_services
+            else f"Scope strictly aligned to {scope_str}, covering exclusively the quoted line items ({vendors_txt})."
+        )
+        return f"{lead}: {items_summary}. {svc_clause}"
     else:
-        v_set = ", ".join(sorted(set(str(it.get("vendor", "")) for it in items if it.get("vendor"))))
-        if is_en:
-            return (
-                f"Consolidated Turnkey Technology Solution for {company}: Comprehensive supply of {len(items)} high-performance "
-                f"hardware, licensing, and infrastructure line items ({v_set or 'MTnet Solutions'}). Includes manufacturer warranty, certified "
-                f"on-site technical engineering, installation, and end-to-end operational support backed by MTnet."
-            )
-        else:
-            return (
-                f"Solución Llave en Mano Consolidada para {company}: Suministro integral de {len(items)} partidas de equipamiento, "
-                f"infraestructura y licenciamiento de alto desempeño ({v_set or 'Soluciones MTnet'}). Incluye garantía de fabricante, "
-                f"ingeniería técnica especializada en sitio, instalación y soporte operativo continuo respaldado por MTnet."
-            )
+        lead = f"Resumen Ejecutivo para {company}" + (f" ({project_str})" if project_str else "")
+        svc_clause = (
+            "Incluye los servicios de implementación/soporte desglosados en la tabla comercial."
+            if has_services
+            else f"Alcance estrictamente bajo modalidad {scope_str}, cubriendo únicamente las partidas cotizadas ({vendors_txt})."
+        )
+        return f"{lead}: {items_summary}. {svc_clause}"
 
 
 def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor, SLATE_GRAY: RGBColor):
@@ -852,12 +787,17 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         size=15, bold=True, color=DARK_NAVY, font_name="Space Grotesk", space_before=0, space_after=8
     )
 
+    tbd_str = "To be confirmed" if is_en else "Por definir"
     delivery_weeks = (
-        meta.get("delivery_weeks")
-        or meta.get("delivery_time")
-        or annex_xl.get("delivery_time")
-        or ("3-4 weeks" if is_en else "3 a 4 semanas")
+        str(meta.get("delivery_weeks") or "").strip()
+        or str(meta.get("delivery_time") or "").strip()
+        or str(annex_xl.get("delivery_time") or "").strip()
+        or tbd_str
     )
+    has_services = _has_service_scope(items, meta)
+    proj_ver = str(meta.get("project_version") or payload.get("project_version") or "1")
+    doc.core_properties.title = f"{meta.get('quote_id', '')} - {meta.get('project', '')}".strip(" -")
+    doc.core_properties.comments = f"quote_id={meta.get('quote_id', '')};project_version={proj_ver};generated_at={datetime.datetime.now(datetime.timezone.utc).isoformat()}"
 
     meta_table = doc.add_table(rows=4, cols=4)
     meta_table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -918,12 +858,8 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 align=WD_ALIGN_PARAGRAPH.JUSTIFY
             )
 
-    # 3. Sección de Justificación Tecnológica y Retorno Operativo (Callout Box Ejecutivo MTnet)
-    justificacion_txt = annex_w.get("justificacion_tecnica") or annex_w.get("justificacion")
-    if not justificacion_txt:
-        from parsers import deduce_annexes_from_proposal
-        ded_tmp = deduce_annexes_from_proposal(payload, "")
-        justificacion_txt = ded_tmp.get("annexes", {}).get("word_details", {}).get("justificacion_tecnica", "")
+    # 3. Sección de Justificación Tecnológica y Retorno Operativo (solo si el proyecto tiene justificación capturada)
+    justificacion_txt = str(annex_w.get("justificacion_tecnica") or annex_w.get("justificacion") or "").strip()
 
     if justificacion_txt:
         j_tbl = doc.add_table(rows=1, cols=1)
@@ -960,8 +896,13 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
 
     # 4. Alcance Técnico de la Solución (Formato con viñetas estructuradas)
     if annex_w.get("alcance_tecnico"):
+        scope_heading = (
+            ("TECHNICAL TURNKEY SOLUTION SCOPE" if has_services else "TECHNICAL SCOPE")
+            if is_en
+            else ("ALCANCE TÉCNICO DE LA SOLUCIÓN LLAVE EN MANO" if has_services else "ALCANCE TÉCNICO DE LA PROPUESTA")
+        )
         add_styled_para(
-            "02. " + ("TECHNICAL SOLUTION SCOPE" if is_en else "ALCANCE TÉCNICO DE LA SOLUCIÓN LLAVE EN MANO"),
+            f"02. {scope_heading}",
             size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
         )
         alc_raw = str(annex_w.get("alcance_tecnico", ""))
@@ -1003,15 +944,27 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
 
     # 5. Entregables Considerados
     if annex_w.get("entregables"):
+        deliv_heading = (
+            ("KEY DELIVERABLES & IMPLEMENTATION" if has_services else "KEY DELIVERABLES & SUPPLY TERMS")
+            if is_en
+            else ("ENTREGABLES Y COMPROMISOS DE IMPLEMENTACIÓN" if has_services else "ENTREGABLES Y CONDICIONES DE SUMINISTRO")
+        )
         add_styled_para(
-            "03. " + ("KEY DELIVERABLES & COMMITMENTS" if is_en else "ENTREGABLES Y COMPROMISOS DE IMPLEMENTACIÓN"),
+            f"03. {deliv_heading}",
             size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
         )
-        deliv_banner = (
-            f"• Lead Time & Delivery: {delivery_weeks} upon official purchase order placement."
-            if is_en
-            else f"• Tiempo de Entrega Comprometido: {delivery_weeks} a partir de la recepción de la orden de compra."
-        )
+        if delivery_weeks and delivery_weeks.lower() not in ("por definir", "to be confirmed"):
+            deliv_banner = (
+                f"• Estimated Lead Time: {delivery_weeks} upon official purchase order placement."
+                if is_en
+                else f"• Tiempo de Entrega Estimado: {delivery_weeks} a partir de la recepción de la orden de compra."
+            )
+        else:
+            deliv_banner = (
+                f"• Estimated Lead Time: {delivery_weeks}."
+                if is_en
+                else f"• Tiempo de Entrega Estimado: {delivery_weeks}."
+            )
         _add_indented_line(doc, deliv_banner, is_en, DARK_NAVY, MTNET_BLUE)
         for line in str(annex_w.get("entregables", "")).splitlines():
             if line.strip() and "entrega" not in line.lower() and "lead time" not in line.lower():
@@ -1020,14 +973,14 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     # Salto de página para que la propuesta económica inicie en hoja limpia y ordenada
     doc.add_page_break()
 
-    # 6. Tabla de Propuesta Económica y Resumen Ejecutivo Contadito
+    # 6. Tabla de Propuesta Económica y Resumen Ejecutivo
     currency = meta.get("currency", "USD")
     add_styled_para(
         "04. " + (f"COMMERCIAL & INVESTMENT SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA Y CRONOGRAMA DE INVERSIÓN ({currency})"),
         size=12.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=8, space_after=6
     )
 
-    # Caja de Resumen Ejecutivo Contadito de la Solución Llave en Mano
+    # Caja de Resumen Ejecutivo
     turnkey_summary = (
         annex_w.get("resumen_ejecutivo")
         or annex_w.get("bundle_narrative")
@@ -1044,7 +997,12 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         p_box_title = c_box.paragraphs[0]
         p_box_title.paragraph_format.space_before = Pt(2)
         p_box_title.paragraph_format.space_after = Pt(3)
-        r_bt = p_box_title.add_run("RESUMEN EJECUTIVO DE LA SOLUCIÓN LLAVE EN MANO" if not is_en else "EXECUTIVE TURNKEY SOLUTION SUMMARY")
+        box_title_txt = (
+            ("EXECUTIVE TURNKEY SOLUTION SUMMARY" if has_services else "EXECUTIVE PROPOSAL SUMMARY")
+            if is_en
+            else ("RESUMEN EJECUTIVO DE LA SOLUCIÓN LLAVE EN MANO" if has_services else "RESUMEN EJECUTIVO DE LA PROPUESTA")
+        )
+        r_bt = p_box_title.add_run(box_title_txt)
         r_bt.font.name = "Space Grotesk"
         r_bt.font.size = Pt(9.5)
         r_bt.font.bold = True
@@ -1145,24 +1103,31 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     r_sub_val.font.color.rgb = WHITE
 
     # 5. Condiciones Comerciales y Supuestos Técnicos
+    raw_pay_terms = [
+        str(annex_xl.get("payment_terms_1") or "").strip(),
+        str(annex_xl.get("payment_terms_2") or "").strip(),
+        str(annex_xl.get("payment_terms_3") or "").strip(),
+    ]
+    non_empty_pay = [p for p in raw_pay_terms if p and p.lower() not in ("por definir", "to be confirmed")]
+    pay_summary_str = " | ".join(non_empty_pay) if non_empty_pay else tbd_str
+    deliv_note_str = str(annex_xl.get("delivery_time") or "").strip() or delivery_weeks
+
     if is_en:
         add_styled_para(
             "COMMERCIAL TERMS & TECHNICAL ASSUMPTIONS",
             size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
         )
         add_styled_para(
-            f"• Estimated Delivery Lead Time: {_translate_es_to_en_fallback(annex_xl.get('delivery_time', '6-8 weeks'))}.",
+            f"• Estimated Delivery Lead Time: {_translate_es_to_en_fallback(deliv_note_str)}.",
             size=9.5, bold=True, color=DARK_NAVY, space_before=0, space_after=3
         )
+        if annex_xl.get("technical_assumptions"):
+            add_styled_para(
+                f"• Technical Assumptions: {_translate_es_to_en_fallback(annex_xl.get('technical_assumptions', ''))}",
+                size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
+            )
         add_styled_para(
-            f"• Technical Assumptions: {_translate_es_to_en_fallback(annex_xl.get('technical_assumptions', ''))}",
-            size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
-        )
-        add_styled_para(
-            f"• Payment & Billing Milestones (Net {meta.get('credit_days', 30)} days): "
-            f"{_translate_es_to_en_fallback(annex_xl.get('payment_terms_1', ''))} | "
-            f"{_translate_es_to_en_fallback(annex_xl.get('payment_terms_2', ''))} | "
-            f"{_translate_es_to_en_fallback(annex_xl.get('payment_terms_3', ''))}",
+            f"• Payment & Billing Milestones (Net {meta.get('credit_days', 30)} days): {_translate_es_to_en_fallback(pay_summary_str)}",
             size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
         )
         add_styled_para(
@@ -1176,16 +1141,16 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             size=10.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=12, space_after=4
         )
         add_styled_para(
-            f"• Tiempo estimado de entrega: {annex_xl.get('delivery_time', '6-8 semanas')}.",
+            f"• Tiempo estimado de entrega: {deliv_note_str}.",
             size=9.5, bold=True, color=DARK_NAVY, space_before=0, space_after=3
         )
+        if annex_xl.get("technical_assumptions"):
+            add_styled_para(
+                f"• Supuestos Técnicos: {annex_xl.get('technical_assumptions', '')}",
+                size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
+            )
         add_styled_para(
-            f"• Supuestos Técnicos: {annex_xl.get('technical_assumptions', '')}",
-            size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
-        )
-        add_styled_para(
-            f"• Términos de pago y facturación (Crédito {meta.get('credit_days', 30)} días): "
-            f"{annex_xl.get('payment_terms_1', '')} | {annex_xl.get('payment_terms_2', '')} | {annex_xl.get('payment_terms_3', '')}",
+            f"• Términos de pago y facturación (Crédito {meta.get('credit_days', 30)} días): {pay_summary_str}",
             size=9.5, bold=False, color=DARK_NAVY, space_before=0, space_after=3
         )
         add_styled_para(
@@ -1276,12 +1241,17 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     project = meta.get("project", "Infrastructure Evolution" if is_en else "Evolución de Infraestructura")
     scope = _translate_es_to_en_fallback(meta.get("scope", "")) if is_en else meta.get("scope", "Propuesta Técnica y Comercial")
     currency = meta.get("currency", "USD")
+    tbd_str = "To be confirmed" if is_en else "Por definir"
     delivery_weeks = (
-        meta.get("delivery_weeks")
-        or meta.get("delivery_time")
-        or annex_xl.get("delivery_time")
-        or ("3-4 weeks" if is_en else "3 a 4 semanas")
+        str(meta.get("delivery_weeks") or "").strip()
+        or str(meta.get("delivery_time") or "").strip()
+        or str(annex_xl.get("delivery_time") or "").strip()
+        or tbd_str
     )
+    has_services = _has_service_scope(active_items, meta)
+    proj_ver = str(meta.get("project_version") or payload.get("project_version") or "1")
+    prs.core_properties.title = f"{meta.get('quote_id', '')} - {project}".strip(" -")
+    prs.core_properties.comments = f"quote_id={meta.get('quote_id', '')};project_version={proj_ver};generated_at={datetime.datetime.now(datetime.timezone.utc).isoformat()}"
 
     # 1. SLIDE 1: Portada Principal
     s1 = slides[0]
@@ -1296,17 +1266,17 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     _replace_shape_text(_find_shape_by_name(s2, "Text 3"), f"{company.upper()} · {project.upper()} ({meta.get('quote_id', '')})")
     _replace_shape_text(
         _find_shape_by_name(s2, "Text 8"),
-        annex_p.get("summary_headline") or (f"End-to-end {project} solution backed by MTnet enterprise support" if is_en else f"Solución integral de {project.lower()} con respaldo y garantía empresarial MTnet"),
+        annex_p.get("summary_headline") or (f"Proposed {project} solution for {company}" if is_en else f"Propuesta de {project} estructurada para {company}"),
     )
-    _replace_shape_text(_find_shape_by_name(s2, "Text 10"), annex_p.get("pillar_1_title") or ("01  Core Infrastructure & Hardware" if is_en else "01  Infraestructura y Equipamiento"))
+    _replace_shape_text(_find_shape_by_name(s2, "Text 10"), annex_p.get("pillar_1_title") or ("01  Quoted Equipment & Line Items" if is_en else "01  Equipamiento y Partidas"))
     _replace_shape_text(
         _find_shape_by_name(s2, "Text 11"),
-        annex_p.get("pillar_1_desc") or (f"Supply of {len(active_items)} core line items for {company}." if is_en else f"Suministro de {len(active_items)} partidas principales para {company}."),
+        annex_p.get("pillar_1_desc") or (f"Supply of {len(active_items)} line item(s) for {company}." if is_en else f"Suministro de {len(active_items)} partida(s) para {company}."),
     )
-    _replace_shape_text(_find_shape_by_name(s2, "Text 13"), annex_p.get("pillar_2_title") or ("02  Warranty, Support & Continuity" if is_en else "02  Garantía, Soporte y Continuidad"))
+    _replace_shape_text(_find_shape_by_name(s2, "Text 13"), annex_p.get("pillar_2_title") or ("02  Scope & Delivery Terms" if is_en else "02  Alcance y Condiciones"))
     _replace_shape_text(
         _find_shape_by_name(s2, "Text 14"),
-        annex_p.get("pillar_2_desc") or (f"Scope: {scope}. Estimated delivery: {delivery_weeks}." if is_en else f"Modalidad: {scope}. Tiempo estimado de entrega: {delivery_weeks}."),
+        annex_p.get("pillar_2_desc") or (f"Scope: {scope}. Lead time: {delivery_weeks}." if is_en else f"Modalidad: {scope}. Tiempo de entrega: {delivery_weeks}."),
     )
     _replace_shape_text(
         _find_shape_by_name(s2, "Text 15"),
@@ -1351,14 +1321,17 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         if c_idx < len(active_items):
             it = active_items[c_idx]
             first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+            vend = str(it.get("vendor", "")).strip()
+            pn = str(it.get("part_number", "")).strip()
+            head_lbl = pn if (not vend or vend.lower() in pn.lower()) else f"{vend} {pn}"
             _replace_shape_text(
                 _find_shape_by_name(s5, title_sh),
-                f"{it.get('vendor', '')} {it.get('part_number', '')} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})",
+                f"{head_lbl} ({int(it.get('qty', 0))} {it.get('unit', 'ea' if is_en else 'pza')})",
             )
             _replace_shape_text(_find_shape_by_name(s5, desc_sh), first_line[:95])
         else:
-            _replace_shape_text(_find_shape_by_name(s5, title_sh), "Support & Warranty" if is_en else "Soporte y Garantía")
-            _replace_shape_text(_find_shape_by_name(s5, desc_sh), f"Lead time: {delivery_weeks}" if is_en else f"Entrega estimada: {delivery_weeks}")
+            _replace_shape_text(_find_shape_by_name(s5, title_sh), "Delivery & Terms" if is_en else "Entrega y Alcance")
+            _replace_shape_text(_find_shape_by_name(s5, desc_sh), f"Lead time: {delivery_weeks}" if is_en else f"Entrega: {delivery_weeks}")
     _replace_shape_text(
         _find_shape_by_name(s5, "Text 20"),
         f"Validated configurations for {company}. Reference Quote ID: {meta.get('quote_id', 'SCJ2926-A01')}."
@@ -1472,13 +1445,6 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     )
 
     display_rows = []
-    # Si las partidas corresponden a una solución integral llave en mano (ej. servidor + GPUs + licencias + soporte)
-    # y el usuario solicitó unir los renglones de forma descriptiva y contadita:
-    is_unified_solution = any(
-        any(k in str(it.get("description", "")) for k in ["PowerEdge", "XE", "GPU", "NVIDIA", "EPYC"])
-        for it in active_items
-    )
-
     def _clean_item_row_label(it: Dict[str, Any]) -> str:
         code = str(it.get("code", "")).strip()
         vendor = str(it.get("vendor", "")).strip()
@@ -1493,14 +1459,7 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         unit = it.get("unit", "ea" if is_en else "pza")
         return f"{code} {item_name[:56]} ({qty} {unit})".strip()
 
-    if is_unified_solution and len(active_items) <= 6:
-        # Fila 1: Solución Llave en Mano Consolidada
-        top_lbl = f"Solución Llave en Mano: {turnkey_summary[:85]}..." if not is_en else f"Turnkey Solution: {turnkey_summary[:85]}..."
-        display_rows.append((top_lbl, f"${float(summary.get('subtotal_sale', 0)):,.2f}"))
-        display_rows.append(("Ingeniería de integración, despliegue y puesta en marcha MTnet" if not is_en else "Certified integration, deployment & commissioning by MTnet", "INCLUIDO" if not is_en else "INCLUDED"))
-        display_rows.append(("Garantía de fabricante en sitio y transferencia técnica" if not is_en else "On-site manufacturer warranty & knowledge transfer", "INCLUIDO" if not is_en else "INCLUDED"))
-        display_rows.append(("Acompañamiento técnico y soporte especializado" if not is_en else "Specialized technical support & SLA coverage", "INCLUIDO" if not is_en else "INCLUDED"))
-    elif len(active_items) <= 4:
+    if len(active_items) <= 4:
         for it in active_items:
             display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
     else:
@@ -1518,16 +1477,15 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         _replace_shape_text(_find_shape_by_name(s12, a_sh), display_rows[r_i][1])
 
     has_prosupport = any("prosupport" in str(it.get("description", "")).lower() for it in active_items)
-    warranty_footer_en = (
-        "Includes certified engineering deployment and ProSupport Plus SLA coverage."
-        if has_prosupport
-        else "Includes supply, integration, and warranty coverage as specified in the quoted line items."
-    )
-    warranty_footer_es = (
-        "Incluye ingeniería de instalación, configuración y cobertura ProSupport Plus en sitio."
-        if has_prosupport
-        else "Incluye suministro, integración y garantías conforme a las partidas y supuestos de la propuesta."
-    )
+    if has_prosupport:
+        warranty_footer_en = "Includes manufacturer ProSupport coverage as specified in the quoted line items."
+        warranty_footer_es = "Incluye cobertura ProSupport conforme a las partidas cotizadas."
+    elif has_services:
+        warranty_footer_en = "Includes supply, services, and warranties strictly as itemized in the commercial schedule."
+        warranty_footer_es = "Incluye suministro, servicios y garantías conforme a las partidas y supuestos de la propuesta."
+    else:
+        warranty_footer_en = f"Scope: {scope}. Equipment/licensing supply strictly as itemized."
+        warranty_footer_es = f"Alcance: {scope}. Suministro conforme a las partidas y supuestos de la propuesta."
 
     _replace_shape_text(_find_shape_by_name(s12, "Text 24"), f"CONSOLIDATED SUBTOTAL ({currency})" if is_en else f"SUBTOTAL CONSOLIDADO ({currency})")
     _replace_shape_text(_find_shape_by_name(s12, "Text 25"), f"${float(summary.get('subtotal_sale', 0)):,.2f}")
@@ -1546,28 +1504,56 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         ),
     )
 
-    # 7. SLIDE 13: Secuencia recomendada de implementación
+    # 7. SLIDE 13: Secuencia recomendada de implementación / entrega
     s13 = slides[12]
-    _replace_shape_text(_find_shape_by_name(s13, "Text 2"), "Recommended Implementation Sequence" if is_en else "Secuencia recomendada de implementación")
-    _replace_shape_text(_find_shape_by_name(s13, "Text 3"), f"TECHNICAL ALIGNMENT & DEPLOYMENT MILESTONES · {company.upper()}" if is_en else f"ALINEACIÓN TÉCNICA Y VALIDACIÓN DE RESULTADOS · {company.upper()}")
-    steps = (
-        [
-            ("Discovery", "Confirm site requirements, locations, and operational scope."),
-            ("Validation", "Approve final factory configurations and purchase order."),
-            ("Supply & Integration", "Controlled hardware delivery and on-site deployment."),
-            ("Testing & Handover", "Verify operation, warranties, and sign-off documentation."),
-        ]
+    _replace_shape_text(
+        _find_shape_by_name(s13, "Text 2"),
+        ("Recommended Implementation Sequence" if has_services else "Recommended Supply & Delivery Sequence")
         if is_en
-        else (
-            annex_p.get("steps")
-            or [
-                ("Levantamiento", "Confirmar requerimientos, sedes y alcance operativo."),
-                ("Validación", "Aprobar configuraciones técnicas y orden de compra."),
-                ("Suministro / Integración", "Entrega controlada y despliegue de equipamiento."),
-                ("Pruebas y Entrega", "Verificar operación, garantías y acta de cierre."),
-            ]
-        )
+        else ("Secuencia recomendada de implementación" if has_services else "Secuencia recomendada de suministro y entrega"),
     )
+    _replace_shape_text(
+        _find_shape_by_name(s13, "Text 3"),
+        f"COMMERCIAL & DELIVERY MILESTONES · {company.upper()}" if is_en else f"ALINEACIÓN COMERCIAL Y ENTREGA · {company.upper()}",
+    )
+    if is_en:
+        steps = (
+            annex_p.get("steps")
+            or (
+                [
+                    ("Discovery", "Confirm site requirements, locations, and operational scope."),
+                    ("Validation", "Approve final configurations and purchase order."),
+                    ("Supply & Integration", "Controlled hardware delivery and on-site deployment."),
+                    ("Testing & Handover", "Verify operation, warranties, and sign-off documentation."),
+                ]
+                if has_services
+                else [
+                    ("Confirmation", "Confirm final specifications, quantities, and delivery address."),
+                    ("Purchase Order", "Receive formal PO and confirm manufacturer lead times."),
+                    ("Logistics & Supply", f"Controlled shipment and delivery ({delivery_weeks})."),
+                    ("Handover", "Serial number registry, invoicing, and manufacturer warranty delivery."),
+                ]
+            )
+        )
+    else:
+        steps = (
+            annex_p.get("steps")
+            or (
+                [
+                    ("Levantamiento", "Confirmar requerimientos, sedes y alcance operativo."),
+                    ("Validación", "Aprobar configuraciones técnicas y orden de compra."),
+                    ("Suministro / Integración", "Entrega controlada y despliegue de equipamiento."),
+                    ("Pruebas y Entrega", "Verificar operación, garantías y acta de cierre."),
+                ]
+                if has_services
+                else [
+                    ("Confirmación", "Confirmar especificaciones, cantidades y domicilio de entrega."),
+                    ("Orden de Compra", "Recepción de OC y confirmación de tiempos con fabricante."),
+                    ("Logística y Entrega", f"Suministro controlado de partidas ({delivery_weeks})."),
+                    ("Cierre Documental", "Entrega de números de serie, facturación y garantías aplicables."),
+                ]
+            )
+        )
     step_shapes = [("Text 10", "Text 11"), ("Text 14", "Text 15"), ("Text 18", "Text 19"), ("Text 22", "Text 23")]
     for idx_s, (st_title_sh, st_desc_sh) in enumerate(step_shapes):
         if idx_s < len(steps):

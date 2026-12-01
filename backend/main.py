@@ -5,6 +5,7 @@ Preparado para despliegue en Google Cloud Run (PORT=8080) y ejecución local.
 
 from __future__ import annotations
 import base64
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -19,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_rate
 from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_annex_content, deduce_annexes_from_proposal
 from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
+from validator import validate_proposal
 from diagrams import generate_architecture_diagram
 from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
 from db import init_db, save_project, list_projects, get_project, delete_project
@@ -317,6 +319,12 @@ def api_delete_project(project_id: str):
     return {"status": "ok", "deleted": True}
 
 
+@app.post("/api/validate-proposal")
+def api_validate_proposal(payload: Dict[str, Any]):
+    """Audita la consistencia del proyecto activo antes de generar o exportar salidas."""
+    return validate_proposal(payload)
+
+
 @app.post("/api/generate/{output_format}")
 def api_generate_document(output_format: str, payload: Dict[str, Any]):
     """
@@ -324,46 +332,95 @@ def api_generate_document(output_format: str, payload: Dict[str, Any]):
     - 'excel': Cotización Excel (.xlsm) con todas las fórmulas vivas y estilos originales.
     - 'word': Propuesta en Hoja Membretada Word (.docx).
     - 'pptx': Presentación Ejecutiva PowerPoint (.pptx).
-    - 'all': Paquete ZIP con las 3 salidas generadas simultáneamente.
+    - 'all': Paquete ZIP con las 3 salidas generadas simultáneamente desde la misma versión.
     """
     fmt = output_format.lower().strip()
-    quote_id = payload.get("metadata", {}).get("quote_id", "SCJ2926-A01").strip() or "Propuesta_MTnet"
-    safe_id = "".join(c for c in quote_id if c.isalnum() or c in ("-", "_"))
+    meta = payload.get("metadata") or {}
+    quote_id = str(meta.get("quote_id") or "SCJ2926-A01").strip() or "Propuesta_MTnet"
+    safe_id = "".join(c for c in quote_id if c.isalnum() or c in ("-", "_")) or "Propuesta_MTnet"
+
+    export_mode = str(payload.get("_export_mode") or "draft").lower().strip()
+    validation = validate_proposal(payload)
+    if export_mode == "client" and not validation.get("ready_for_client", False):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "La propuesta tiene errores bloqueantes y no puede marcarse como Listo para cliente.",
+                "validation": validation,
+            },
+        )
+
+    project_uid = str(payload.get("project_uid") or meta.get("project_uid") or "")
+    project_version = str(payload.get("project_version") or meta.get("project_version") or 1)
+    generated_at = datetime.now(timezone.utc).isoformat()
+    common_headers = {
+        "X-MTnet-Project-Version": project_version,
+        "X-MTnet-Project-UID": project_uid,
+        "X-MTnet-Validation-Status": str(validation.get("status", "ready")),
+        "X-MTnet-Export-Mode": export_mode,
+    }
+    draft_prefix = "BORRADOR_" if export_mode == "draft" and not validation.get("ready_for_client", False) else ""
 
     if fmt == "excel":
         xl_bytes = generate_excel_bytes(payload, get_excel_template_path())
         return StreamingResponse(
             io.BytesIO(xl_bytes),
             media_type="application/vnd.ms-excel.sheet.macroEnabled.12",
-            headers={"Content-Disposition": f'attachment; filename="{safe_id}.xlsm"'},
+            headers={
+                **common_headers,
+                "Content-Disposition": f'attachment; filename="{draft_prefix}{safe_id}.xlsm"',
+            },
         )
     elif fmt == "word":
         doc_bytes = generate_word_bytes(payload, get_word_template_path())
         return StreamingResponse(
             io.BytesIO(doc_bytes),
             media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            headers={"Content-Disposition": f'attachment; filename="{safe_id}_Propuesta_Formal.docx"'},
+            headers={
+                **common_headers,
+                "Content-Disposition": f'attachment; filename="{draft_prefix}{safe_id}_Propuesta_Formal.docx"',
+            },
         )
     elif fmt in ("pptx", "presentation"):
         ppt_bytes = generate_pptx_bytes(payload, get_pptx_template_path())
         return StreamingResponse(
             io.BytesIO(ppt_bytes),
             media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            headers={"Content-Disposition": f'attachment; filename="{safe_id}_Presentacion_Ejecutiva.pptx"'},
+            headers={
+                **common_headers,
+                "Content-Disposition": f'attachment; filename="{draft_prefix}{safe_id}_Presentacion_Ejecutiva.pptx"',
+            },
         )
     elif fmt in ("all", "zip", "bundle"):
         xl_bytes = generate_excel_bytes(payload, get_excel_template_path())
         doc_bytes = generate_word_bytes(payload, get_word_template_path())
         ppt_bytes = generate_pptx_bytes(payload, get_pptx_template_path())
+        pkg_meta = {
+            "quote_id": quote_id,
+            "project_uid": project_uid,
+            "project_version": project_version,
+            "generated_at": generated_at,
+            "export_mode": export_mode,
+            "validation": validation,
+            "files": [
+                f"{draft_prefix}{safe_id}.xlsm",
+                f"{draft_prefix}{safe_id}_Propuesta_Formal.docx",
+                f"{draft_prefix}{safe_id}_Presentacion_Ejecutiva.pptx",
+            ],
+        }
         zbuf = io.BytesIO()
         with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr(f"{safe_id}.xlsm", xl_bytes)
-            zf.writestr(f"{safe_id}_Propuesta_Formal.docx", doc_bytes)
-            zf.writestr(f"{safe_id}_Presentacion_Ejecutiva.pptx", ppt_bytes)
+            zf.writestr(f"{draft_prefix}{safe_id}.xlsm", xl_bytes)
+            zf.writestr(f"{draft_prefix}{safe_id}_Propuesta_Formal.docx", doc_bytes)
+            zf.writestr(f"{draft_prefix}{safe_id}_Presentacion_Ejecutiva.pptx", ppt_bytes)
+            zf.writestr("METADATOS_PROYECTO.json", json.dumps(pkg_meta, ensure_ascii=False, indent=2))
         return StreamingResponse(
             io.BytesIO(zbuf.getvalue()),
             media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{safe_id}_Paquete_Propuesta_MTnet.zip"'},
+            headers={
+                **common_headers,
+                "Content-Disposition": f'attachment; filename="{draft_prefix}{safe_id}_Paquete_Propuesta_MTnet.zip"',
+            },
         )
     else:
         raise HTTPException(status_code=400, detail=f"Formato de salida no soportado: {output_format}")

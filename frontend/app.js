@@ -395,7 +395,13 @@ const PRESETS = {
   },
 };
 
+function generateProjectUid() {
+  return "PRJ-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+}
+
 const CLEAN_PROPOSAL_STATE = {
+  project_uid: "",
+  project_version: 1,
   metadata: {
     quote_id: "SCJ2926-A01",
     company: "",
@@ -409,6 +415,7 @@ const CLEAN_PROPOSAL_STATE = {
     currency: "USD",
     validity_days: 10,
     credit_days: 30,
+    delivery_weeks: "Por definir",
   },
   currency_control: {
     dof_rate: 18.54,
@@ -444,8 +451,10 @@ const CLEAN_PROPOSAL_STATE = {
     { section_id: "1", title: "Equipamiento de Cómputo e Infraestructura" }
   ],
   annexes: {
+    architecture_image: "",
+    diagram_description: "",
     excel_notes: {
-      delivery_time: "6-8 semanas",
+      delivery_time: "Por definir",
       technical_assumptions: "",
       payment_terms_1: "",
       payment_terms_2: "",
@@ -455,8 +464,11 @@ const CLEAN_PROPOSAL_STATE = {
       section_title: "",
       subtitle: "",
       antecedentes: "",
+      justificacion_tecnica: "",
+      justificacion: "",
       alcance_tecnico: "",
       entregables: "",
+      bundle_narrative: "",
     },
     pptx_details: {
       cover_title: "",
@@ -471,12 +483,111 @@ const CLEAN_PROPOSAL_STATE = {
       pillar_3_desc: "",
       pillar_4_title: "",
       pillar_4_desc: "",
+      current_situation: [],
+      proposed_solution: [],
     }
   }
 };
 
 let appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
+appState.project_uid = generateProjectUid();
 let lastCalculated = null;
+let lastValidationResult = null;
+let validatedVersion = null;
+let isSuppressingTouch = false;
+
+function ensureProjectIdentity() {
+  if (!appState.project_uid) appState.project_uid = generateProjectUid();
+  if (!appState.project_version || appState.project_version < 1) appState.project_version = 1;
+}
+
+function renderVersionStatusBadge() {
+  ensureProjectIdentity();
+  const ver = appState.project_version || 1;
+  const folio = (appState.metadata && appState.metadata.quote_id) || "S/N";
+  const badge = document.getElementById("tab3-version-status");
+  if (badge) {
+    const outdated = validatedVersion !== null && validatedVersion !== ver;
+    if (outdated) {
+      badge.textContent = `Folio ${folio} · Versión v${ver} · Cambios pendientes de re-validar`;
+      badge.style.background = "#FEF3C7";
+      badge.style.color = "#92400E";
+      badge.style.borderColor = "#FCD34D";
+    } else if (lastValidationResult && validatedVersion === ver) {
+      if (lastValidationResult.ready_for_client) {
+        badge.textContent = `Folio ${folio} · Versión v${ver} · Validado (${lastValidationResult.warnings.length} advertencia(s))`;
+        badge.style.background = "#ECFDF5";
+        badge.style.color = "#065F46";
+        badge.style.borderColor = "#A7F3D0";
+      } else {
+        badge.textContent = `Folio ${folio} · Versión v${ver} · Bloqueado para cliente (${lastValidationResult.blocking_errors.length} error(es))`;
+        badge.style.background = "#FEF2F2";
+        badge.style.color = "#991B1B";
+        badge.style.borderColor = "#FECACA";
+      }
+    } else {
+      badge.textContent = `Folio ${folio} · Versión v${ver} · Sin validar`;
+      badge.style.background = "#F1F5F9";
+      badge.style.color = "#334155";
+      badge.style.borderColor = "#CBD5E1";
+    }
+  }
+}
+
+function touchProjectVersion(reason) {
+  if (isSuppressingTouch) return;
+  ensureProjectIdentity();
+  appState.project_version = Number(appState.project_version || 1) + 1;
+  renderVersionStatusBadge();
+  const prevBanner = document.getElementById("tab3-outdated-banner");
+  if (prevBanner) {
+    prevBanner.style.display = "block";
+    prevBanner.textContent = `Vista previa actualizada a Versión v${appState.project_version} (${reason || "edición"}). Ejecuta "Validar Consistencia" antes de exportar como Listo para cliente.`;
+  }
+}
+
+function clearTransientProjectInputs() {
+  const textIds = [
+    "chat-voice-input",
+    "annex-raw-input",
+    "supplier-file-input",
+    "annex-file-input",
+    "tab3-diag-upload",
+    "tab3-diag-description",
+  ];
+  textIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const reply = document.getElementById("chat-assistant-reply");
+  if (reply) {
+    reply.innerHTML = "";
+    reply.style.display = "none";
+  }
+  const warn = document.getElementById("tab3-diagram-ai-warning");
+  if (warn) {
+    warn.innerHTML = "";
+    warn.style.display = "none";
+  }
+  const sum = document.getElementById("tab3-diagram-summary");
+  if (sum) {
+    sum.innerHTML = "";
+    sum.style.display = "none";
+  }
+  const prog = document.getElementById("tab3-diagram-progress");
+  if (prog) prog.style.display = "none";
+  const supBadge = document.getElementById("badge-detected-supplier-curr");
+  if (supBadge) supBadge.textContent = "Detección Automática USD / MXN";
+  lastValidationResult = null;
+  validatedVersion = null;
+  const valPanel = document.getElementById("tab3-validation-panel");
+  if (valPanel) {
+    valPanel.style.display = "none";
+    valPanel.innerHTML = "";
+  }
+  const outBanner = document.getElementById("tab3-outdated-banner");
+  if (outBanner) outBanner.style.display = "none";
+}
 
 function fmtMoney(val) {
   const num = Number(val || 0);
@@ -731,85 +842,96 @@ function calculateLocal(state) {
 }
 
 function populateUIFromState() {
-  if (!appState.manual_category_costs) {
-    appState.manual_category_costs = defaultManualCategoryCosts();
+  isSuppressingTouch = true;
+  try {
+    ensureProjectIdentity();
+    if (!appState.manual_category_costs) {
+      appState.manual_category_costs = defaultManualCategoryCosts();
+    }
+    const m = appState.metadata;
+    document.getElementById("ctrl-currency").value = m.currency || "USD";
+    document.getElementById("ctrl-dof-rate").value = appState.currency_control.dof_rate || 18.54;
+    document.getElementById("ctrl-prot-days").value = appState.currency_control.protection_days ?? 90;
+    document.getElementById("ctrl-proj-months").value = appState.currency_control.projected_months ?? 3;
+
+    document.getElementById("meta-quote-id").value = m.quote_id || "";
+    document.getElementById("meta-company").value = m.company || "";
+    document.getElementById("meta-project").value = m.project || "";
+    document.getElementById("meta-scope").value = m.scope || "";
+    document.getElementById("meta-validity").value = m.validity_days ?? 10;
+    document.getElementById("meta-credit").value = m.credit_days ?? 30;
+    const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
+    const tbdStr = isEn ? "To be confirmed" : "Por definir";
+    const delivVal = m.delivery_weeks || (appState.annexes && appState.annexes.excel_notes && appState.annexes.excel_notes.delivery_time) || tbdStr;
+    const delivInput = document.getElementById("meta-delivery-weeks");
+    if (delivInput) delivInput.value = delivVal;
+    const trvDelivInput = document.getElementById("trv-delivery-weeks");
+    if (trvDelivInput) trvDelivInput.value = delivVal;
+    document.getElementById("meta-lang").value = m.language || "Español";
+    document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
+    if (document.getElementById("meta-email")) {
+      document.getElementById("meta-email").value = m.author_email || "info@mtnet.com.mx";
+    }
+
+    const g = appState.gp_config;
+    document.getElementById("gp-mat").value = Math.round((g["Material"] ?? 0.2) * 100);
+    document.getElementById("gp-serv").value = Math.round((g["MT Service"] ?? 0.4) * 100);
+    document.getElementById("gp-spec").value = Math.round((g["Inst. Specialized"] ?? 0.25) * 100);
+    document.getElementById("gp-cond").value = Math.round((g["Inst. Conduit"] ?? 0.25) * 100);
+    document.getElementById("gp-scs").value = Math.round((g["Inst. SCS"] ?? 0.5) * 100);
+    document.getElementById("gp-trav").value = Math.round((g["Travel Expenses"] ?? 0.3) * 100);
+    document.getElementById("gp-add").value = Math.round((g["Additional Expenses"] ?? 0.2) * 100);
+    document.getElementById("gp-disc").value = Math.round((g.general_discount ?? 0) * 100);
+    document.getElementById("rate-mt-serv").value = g.mt_service_rate_usd ?? 52;
+    document.getElementById("rate-mt-cloud").value = g.mt_cloud_rate_usd ?? 78;
+
+    const t = appState.travel_table;
+    document.getElementById("chk-reflect-travel-top").checked = Boolean(t.include_in_summary);
+    document.getElementById("trv-global-personas").value = t.personas ?? 0;
+    document.getElementById("trv-global-dias").value = t.dias ?? 0;
+
+    const ax = appState.annexes || {};
+    const xl = ax.excel_notes || {};
+    const wd = ax.word_details || {};
+    const pt = ax.pptx_details || {};
+    document.getElementById("anx-xl-delivery").value = xl.delivery_time || "";
+    document.getElementById("anx-xl-assumptions").value = xl.technical_assumptions || "";
+    document.getElementById("anx-xl-pay1").value = xl.payment_terms_1 || "";
+    document.getElementById("anx-xl-pay2").value = xl.payment_terms_2 || "";
+    document.getElementById("anx-xl-pay3").value = xl.payment_terms_3 || "";
+
+    document.getElementById("anx-w-title").value = wd.section_title || "";
+    document.getElementById("anx-w-subtitle").value = wd.subtitle || "";
+    document.getElementById("anx-w-antecedentes").value = wd.antecedentes || "";
+    const justEl = document.getElementById("anx-w-justificacion");
+    if (justEl) justEl.value = wd.justificacion_tecnica || wd.justificacion || "";
+    document.getElementById("anx-w-alcance").value = wd.alcance_tecnico || "";
+    document.getElementById("anx-w-entregables").value = wd.entregables || "";
+    const diagDescInput = document.getElementById("tab3-diag-description");
+    if (diagDescInput) diagDescInput.value = ax.diagram_description || "";
+
+    document.getElementById("anx-p-cover-title").value = pt.cover_title || "";
+    document.getElementById("anx-p-cover-sub").value = pt.cover_subtitle || "";
+    document.getElementById("anx-p-headline").value = pt.summary_headline || "";
+    document.getElementById("anx-p-p1-title").value = pt.pillar_1_title || "";
+    document.getElementById("anx-p-p1-desc").value = pt.pillar_1_desc || "";
+    document.getElementById("anx-p-p2-title").value = pt.pillar_2_title || "";
+    document.getElementById("anx-p-p2-desc").value = pt.pillar_2_desc || "";
+    document.getElementById("anx-p-current").value = (pt.current_situation || []).join("\n");
+    document.getElementById("anx-p-proposed").value = (pt.proposed_solution || []).join("\n");
+
+    if (ax.architecture_image) {
+      applyDiagramImage(ax.architecture_image);
+      setDiagramBadges("✓ Diagrama Listo para Word y PPTX", "#10B981");
+    } else {
+      resetDiagramPreviewUI();
+    }
+
+    recalculateAndRender();
+    renderVersionStatusBadge();
+  } finally {
+    isSuppressingTouch = false;
   }
-  const m = appState.metadata;
-  document.getElementById("ctrl-currency").value = m.currency || "USD";
-  document.getElementById("ctrl-dof-rate").value = appState.currency_control.dof_rate || 18.54;
-  document.getElementById("ctrl-prot-days").value = appState.currency_control.protection_days ?? 90;
-  document.getElementById("ctrl-proj-months").value = appState.currency_control.projected_months ?? 3;
-
-  document.getElementById("meta-quote-id").value = m.quote_id || "";
-  document.getElementById("meta-company").value = m.company || "";
-  document.getElementById("meta-project").value = m.project || "";
-  document.getElementById("meta-scope").value = m.scope || "";
-  document.getElementById("meta-Validity") ? null : null;
-  document.getElementById("meta-validity").value = m.validity_days ?? 10;
-  document.getElementById("meta-credit").value = m.credit_days ?? 30;
-  const delivVal = m.delivery_weeks || (appState.annexes && appState.annexes.excel_notes && appState.annexes.excel_notes.delivery_time) || "3 a 4 semanas";
-  const delivInput = document.getElementById("meta-delivery-weeks");
-  if (delivInput) delivInput.value = delivVal;
-  const trvDelivInput = document.getElementById("trv-delivery-weeks");
-  if (trvDelivInput) trvDelivInput.value = delivVal;
-  document.getElementById("meta-lang").value = m.language || "Español";
-  document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
-  if (document.getElementById("meta-email")) {
-    document.getElementById("meta-email").value = m.author_email || "info@mtnet.com.mx";
-  }
-
-  const g = appState.gp_config;
-  document.getElementById("gp-mat").value = Math.round((g["Material"] ?? 0.2) * 100);
-  document.getElementById("gp-serv").value = Math.round((g["MT Service"] ?? 0.4) * 100);
-  document.getElementById("gp-spec").value = Math.round((g["Inst. Specialized"] ?? 0.25) * 100);
-  document.getElementById("gp-cond").value = Math.round((g["Inst. Conduit"] ?? 0.25) * 100);
-  document.getElementById("gp-scs").value = Math.round((g["Inst. SCS"] ?? 0.5) * 100);
-  document.getElementById("gp-trav").value = Math.round((g["Travel Expenses"] ?? 0.3) * 100);
-  document.getElementById("gp-add").value = Math.round((g["Additional Expenses"] ?? 0.2) * 100);
-  document.getElementById("gp-disc").value = Math.round((g.general_discount ?? 0) * 100);
-  document.getElementById("rate-mt-serv").value = g.mt_service_rate_usd ?? 52;
-  document.getElementById("rate-mt-cloud").value = g.mt_cloud_rate_usd ?? 78;
-
-  const t = appState.travel_table;
-  document.getElementById("chk-reflect-travel-top").checked = Boolean(t.include_in_summary);
-  document.getElementById("trv-global-personas").value = t.personas ?? 1;
-  document.getElementById("trv-global-dias").value = t.dias ?? 8;
-
-  const ax = appState.annexes;
-  document.getElementById("anx-xl-delivery").value = ax.excel_notes.delivery_time || "";
-  document.getElementById("anx-xl-assumptions").value = ax.excel_notes.technical_assumptions || "";
-  document.getElementById("anx-xl-pay1").value = ax.excel_notes.payment_terms_1 || "";
-  document.getElementById("anx-xl-pay2").value = ax.excel_notes.payment_terms_2 || "";
-  document.getElementById("anx-xl-pay3").value = ax.excel_notes.payment_terms_3 || "";
-
-  document.getElementById("anx-w-title").value = ax.word_details.section_title || "";
-  document.getElementById("anx-w-subtitle").value = ax.word_details.subtitle || "";
-  document.getElementById("anx-w-antecedentes").value = ax.word_details.antecedentes || "";
-  const justEl = document.getElementById("anx-w-justificacion");
-  if (justEl) justEl.value = ax.word_details.justificacion_tecnica || ax.word_details.justificacion || "";
-  document.getElementById("anx-w-alcance").value = ax.word_details.alcance_tecnico || "";
-  document.getElementById("anx-w-entregables").value = ax.word_details.entregables || "";
-  const diagDescInput = document.getElementById("tab3-diag-description");
-  if (diagDescInput) diagDescInput.value = ax.diagram_description || "";
-
-  document.getElementById("anx-p-cover-title").value = ax.pptx_details.cover_title || "";
-  document.getElementById("anx-p-cover-sub").value = ax.pptx_details.cover_subtitle || "";
-  document.getElementById("anx-p-headline").value = ax.pptx_details.summary_headline || "";
-  document.getElementById("anx-p-p1-title").value = ax.pptx_details.pillar_1_title || "";
-  document.getElementById("anx-p-p1-desc").value = ax.pptx_details.pillar_1_desc || "";
-  document.getElementById("anx-p-p2-title").value = ax.pptx_details.pillar_2_title || "";
-  document.getElementById("anx-p-p2-desc").value = ax.pptx_details.pillar_2_desc || "";
-  document.getElementById("anx-p-current").value = (ax.pptx_details.current_situation || []).join("\n");
-  document.getElementById("anx-p-proposed").value = (ax.pptx_details.proposed_solution || []).join("\n");
-
-  if (ax.architecture_image) {
-    applyDiagramImage(ax.architecture_image);
-    setDiagramBadges("✓ Diagrama Listo para Word y PPTX", "#10B981");
-  } else {
-    resetDiagramPreviewUI();
-  }
-
-  recalculateAndRender();
 }
 
 function syncStateFromUI() {
@@ -826,7 +948,8 @@ function syncStateFromUI() {
   appState.metadata.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
   const delivInput = document.getElementById("meta-delivery-weeks");
   if (delivInput) {
-    const dVal = delivInput.value.trim() || "3 a 4 semanas";
+    const isEnLang = String(document.getElementById("meta-lang").value || "Español").toLowerCase().startsWith("ingl");
+    const dVal = delivInput.value.trim() || (isEnLang ? "To be confirmed" : "Por definir");
     appState.metadata.delivery_weeks = dVal;
     if (!appState.annexes) appState.annexes = {};
     if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
@@ -912,11 +1035,17 @@ function syncAnnexFromUI() {
     current_situation: document.getElementById("anx-p-current").value.split("\n").filter((x) => x.trim()),
     proposed_solution: document.getElementById("anx-p-proposed").value.split("\n").filter((x) => x.trim()),
   };
+  touchProjectVersion("anexos");
   updateLivePreviews();
 }
 
 function recalculateAndRender() {
   lastCalculated = calculateLocal(appState);
+  if (!isSuppressingTouch) {
+    touchProjectVersion("cotización");
+  } else {
+    renderVersionStatusBadge();
+  }
   const curr = appState.metadata.currency || "USD";
   const m = appState.metadata;
   const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
@@ -1659,7 +1788,10 @@ function clearAllItems() {
 function loadPreset(presetName) {
   if (!PRESETS[presetName]) return;
   openSubCostRows = {};
+  clearTransientProjectInputs();
   appState = JSON.parse(JSON.stringify(PRESETS[presetName]));
+  appState.project_uid = generateProjectUid();
+  appState.project_version = 1;
   populateUIFromState();
   showToast(`Plantilla cargada: ${appState.metadata.company} (${appState.metadata.quote_id})`);
 }
@@ -2225,15 +2357,49 @@ function showPreviewSub(which) {
   if (btnPptx) btnPptx.className = which === "pptx" ? "btn btn-primary btn-xs" : "btn btn-secondary btn-xs";
 }
 
+function computeHasServicesScope(items, meta) {
+  const scopeStr = String((meta && meta.scope) || "").toLowerCase();
+  const active = (items || []).filter((it) => Number(it.qty || 0) > 0);
+  const serviceCats = new Set(["MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS"]);
+  if (active.some((it) => serviceCats.has(it.cost_type))) return true;
+  if (scopeStr.includes("solo suministro") || scopeStr.includes("supply only")) return false;
+  if (/llave en mano|turnkey|instalaci|implementaci|configuraci|puesta en marcha|servicio/i.test(scopeStr)) return true;
+  return active.some((it) =>
+    /instalaci|implementaci|configuraci|puesta en marcha|mano de obra|cableado/i.test(String(it.description || "").toLowerCase())
+  );
+}
+
+function buildDynamicExecutiveSummary(items, meta, isEn) {
+  const active = (items || []).filter((it) => Number(it.qty || 0) > 0);
+  const client = (meta && meta.company) || (isEn ? "Client" : "Cliente");
+  const hasServices = computeHasServicesScope(active, meta);
+  if (!active.length) {
+    return isEn
+      ? `Commercial proposal for ${client} (${(meta && meta.project) || "Active project"}): no active line items configured yet.`
+      : `Propuesta comercial para ${client} (${(meta && meta.project) || "Proyecto activo"}): aún no hay partidas activas registradas.`;
+  }
+  const summaryParts = active.slice(0, 4).map((it) => {
+    const firstLine = String(it.description || "").split("\n")[0].replace(/^Modelo:\s*/i, "").trim().slice(0, 75);
+    return `${it.qty} ${it.unit || "pza"} ${it.vendor || ""} ${firstLine}`.trim();
+  });
+  const extraCount = active.length > 4 ? ` (+${active.length - 4} ${isEn ? "additional items" : "partidas adicionales"})` : "";
+  const scopeLabel = hasServices
+    ? (isEn ? "Technical & commercial solution" : "Solución técnica y comercial")
+    : (isEn ? "Equipment & supply proposal" : "Propuesta de suministro de equipamiento");
+  return `${scopeLabel} ${isEn ? "for" : "para"} ${client}: ${summaryParts.join("; ")}${extraCount}.`;
+}
+
 function updateLivePreviews() {
   if (!lastCalculated) return;
   const m = appState.metadata;
   const curr = m.currency || "USD";
   const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
-  const w = appState.annexes.word_details;
-  const xl = appState.annexes.excel_notes;
+  const tbdStr = isEn ? "To be confirmed" : "Por definir";
+  const w = appState.annexes.word_details || {};
+  const xl = appState.annexes.excel_notes || {};
   const activeItems = lastCalculated.items.filter((it) => it.qty > 0);
   const itemsToShow = activeItems.length ? activeItems : lastCalculated.items;
+  const hasServices = computeHasServicesScope(itemsToShow, m);
 
   const rowsHtml = itemsToShow
     .map(
@@ -2250,13 +2416,22 @@ function updateLivePreviews() {
     )
     .join("");
 
+  const execSummaryText =
+    (w.bundle_narrative && w.bundle_narrative.trim()) ||
+    (w.resumen_ejecutivo && w.resumen_ejecutivo.trim()) ||
+    buildDynamicExecutiveSummary(itemsToShow, m, isEn);
+
+  const delivDisplay = (xl.delivery_time && xl.delivery_time.trim()) || (m.delivery_weeks && m.delivery_weeks.trim()) || tbdStr;
+  const techAssumpDisplay = (xl.technical_assumptions && xl.technical_assumptions.trim()) || tbdStr;
+  const payDisplay = [xl.payment_terms_1, xl.payment_terms_2, xl.payment_terms_3].filter((x) => x && String(x).trim()).join(" · ") || tbdStr;
+
   document.getElementById("word-preview-content").innerHTML = `
     <div style="margin-bottom:14px;">
       <div style="font-family:var(--font-heading);color:#0057FE;font-weight:700;font-size:13px;">
-        ${isEn ? "TECHNICAL & COMMERCIAL PROPOSAL" : "PROPUESTA TÉCNICA Y ECONÓMICA"} · ${escapeHtml(m.quote_id)}
+        ${isEn ? "TECHNICAL & COMMERCIAL PROPOSAL" : "PROPUESTA TÉCNICA Y ECONÓMICA"} · ${escapeHtml(m.quote_id)} · v${appState.project_version || 1}
       </div>
       <div style="font-family:var(--font-heading);color:#162139;font-weight:700;font-size:18px;">
-        ${escapeHtml(m.company)} — ${escapeHtml(m.project)}
+        ${escapeHtml(m.company || (isEn ? "Client to define" : "Cliente por definir"))} — ${escapeHtml(m.project || (isEn ? "Project to define" : "Proyecto por definir"))}
       </div>
     </div>
 
@@ -2267,7 +2442,7 @@ function updateLivePreviews() {
       ${escapeHtml(w.subtitle || "")}
     </div>
     <p style="font-size:12px;text-align:justify;margin-bottom:10px;white-space:pre-line;">
-      ${escapeHtml(w.antecedentes || "")}
+      ${escapeHtml(w.antecedentes || tbdStr)}
     </p>
 
     ${(w.justificacion_tecnica || w.justificacion) ? `
@@ -2283,28 +2458,24 @@ function updateLivePreviews() {
       ${isEn ? "TECHNICAL SOLUTION SCOPE" : "ALCANCE TÉCNICO DE LA SOLUCIÓN"}
     </div>
     <p style="font-size:12px;text-align:justify;margin-bottom:12px;white-space:pre-line;">
-      ${escapeHtml(w.alcance_tecnico || "")}
+      ${escapeHtml(w.alcance_tecnico || tbdStr)}
     </p>
 
     ${appState.annexes.architecture_image ? `
       <div style="text-align:center;margin:14px 0;background:#0B1120;padding:10px;border-radius:8px;">
         <img src="${appState.annexes.architecture_image}" style="max-width:100%;max-height:260px;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,0.25);" />
         <div style="font-size:11px;color:#94A3B8;margin-top:6px;font-style:italic;">
-          ${isEn ? "Figure 1: Proposed Turnkey Infrastructure Architecture, High-Speed Connectivity & Acceleration" : "Figura 1: Arquitectura de Infraestructura, Conectividad y Aceleración de Cómputo Propuesta"}
+          ${isEn ? "Figure 1: Proposed Architecture Diagram" : "Figura 1: Diagrama de Arquitectura Propuesta"}
         </div>
       </div>
     ` : ""}
 
     <div style="background:#F0F4FA;border:1px solid #D6E3F8;border-left:4px solid #0057FE;padding:10px 14px;border-radius:6px;margin:14px 0 10px;">
       <div style="font-family:var(--font-heading);font-size:11.5px;font-weight:700;color:#0057FE;margin-bottom:4px;">
-        ${isEn ? "EXECUTIVE TURNKEY SOLUTION SUMMARY" : "RESUMEN EJECUTIVO DE LA SOLUCIÓN LLAVE EN MANO"}
+        ${hasServices ? (isEn ? "EXECUTIVE SOLUTION SUMMARY" : "RESUMEN EJECUTIVO DE LA SOLUCIÓN") : (isEn ? "PROPOSAL SUMMARY (SUPPLY ONLY)" : "RESUMEN DE LA PROPUESTA (SOLO SUMINISTRO)")}
       </div>
       <div style="font-size:11.5px;text-align:justify;color:#162139;line-height:1.45;">
-        ${escapeHtml(w.bundle_narrative || w.resumen_ejecutivo || (
-          isEn
-            ? `Turnkey Technology Solution for ${m.company}: Enterprise-grade computing platform configured for low-latency mission-critical workloads, redundant high-speed networking, full on-premise data sovereignty, and 5-year SLA ProSupport Plus coverage with MTnet certified deployment engineering.`
-            : `Solución Llave en Mano para ${m.company}: Servidor de cómputo empresarial y aceleración local para cargas críticas de IA y dictaminación de expedientes con soberanía de datos, conectividad redundante de alta velocidad, licenciamiento especializado y póliza de soporte misión crítica en sitio 7×24 de 5 años con ingeniería MTnet.`
-        ))}
+        ${escapeHtml(execSummaryText)}
       </div>
     </div>
 
@@ -2333,8 +2504,9 @@ function updateLivePreviews() {
     </table>
 
     <div style="font-size:11.5px;color:#162139;">
-      <strong>${isEn ? "Estimated delivery lead time:" : "Tiempo estimado de entrega:"}</strong> ${escapeHtml(xl.delivery_time)}<br>
-      <strong>${isEn ? "Technical assumptions:" : "Supuestos técnicos:"}</strong> ${escapeHtml(xl.technical_assumptions)}
+      <strong>${isEn ? "Estimated delivery lead time:" : "Tiempo estimado de entrega:"}</strong> ${escapeHtml(delivDisplay)}<br>
+      <strong>${isEn ? "Payment terms:" : "Condiciones de pago:"}</strong> ${escapeHtml(payDisplay)}<br>
+      <strong>${isEn ? "Technical assumptions:" : "Supuestos técnicos:"}</strong> ${escapeHtml(techAssumpDisplay)}
     </div>
   `;
 
@@ -2369,7 +2541,7 @@ function updateLivePreviews() {
               MTnet ≈ Plantilla de Cotización SCJ2926 (${curr})
             </div>
             <div style="font-size:11.5px;color:var(--mt-slate);margin-top:2px;">
-              ${escapeHtml(m.company)} · ${escapeHtml(m.project)} · Folio: <strong>${escapeHtml(m.quote_id)}</strong>
+              ${escapeHtml(m.company || tbdStr)} · ${escapeHtml(m.project || tbdStr)} · Folio: <strong>${escapeHtml(m.quote_id)}</strong> · v${appState.project_version || 1}
             </div>
           </div>
           <div style="text-align:right;font-size:11px;background:#F0F6FF;padding:6px 12px;border-radius:6px;border:1px solid #BFDBFE;">
@@ -2408,8 +2580,8 @@ function updateLivePreviews() {
 
         <div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#F8FAFC;padding:10px 14px;border-radius:6px;font-size:11px;border:1px solid #E2E8F0;">
           <div>
-            <strong>${isEn ? "Lead Time:" : "Tiempo de Entrega:"}</strong> ${escapeHtml(xl.delivery_time)}<br>
-            <strong>${isEn ? "Payment Terms:" : "Condiciones de Pago:"}</strong> ${escapeHtml(xl.payment_terms_1)}
+            <strong>${isEn ? "Lead Time:" : "Tiempo de Entrega:"}</strong> ${escapeHtml(delivDisplay)}<br>
+            <strong>${isEn ? "Payment Terms:" : "Condiciones de Pago:"}</strong> ${escapeHtml(payDisplay)}
           </div>
           <div style="text-align:right;">
             <strong>${isEn ? "Total Direct Cost:" : "Costo Total:"}</strong> ${fmtMoney(lastCalculated.totalCost)} ${curr} · 
@@ -2432,8 +2604,8 @@ function updateLivePreviews() {
 
   const hasArch = Boolean(appState.annexes && appState.annexes.architecture_image);
   document.getElementById("ppt-prev-kicker").textContent = isEn
-    ? `COMMERCIAL PROPOSAL SCHEDULE · ${curr} (QUOTE ${m.quote_id}) · ${hasArch ? "Slide 8" : "Slide 7"} (Preceded by Justification)`
-    : `IMPORTES DE LA PROPUESTA COMERCIAL · ${curr} (FOLIO ${m.quote_id}) · ${hasArch ? "Diapositiva 8" : "Diapositiva 7"} (Precedida por Justificación)`;
+    ? `COMMERCIAL PROPOSAL SCHEDULE · ${curr} (QUOTE ${m.quote_id}) · ${hasArch ? "Slide 8" : "Slide 7"} · v${appState.project_version || 1}`
+    : `IMPORTES DE LA PROPUESTA COMERCIAL · ${curr} (FOLIO ${m.quote_id}) · ${hasArch ? "Diapositiva 8" : "Diapositiva 7"} · v${appState.project_version || 1}`;
   document.getElementById("ppt-prev-col-curr").textContent = isEn ? `AMOUNT (${curr})` : `IMPORTE (${curr})`;
   document.getElementById("ppt-prev-total-lbl").textContent = isEn ? `CONSOLIDATED SUBTOTAL (${curr})` : `SUBTOTAL CONSOLIDADO (${curr})`;
   document.getElementById("ppt-prev-total-val").textContent = fmtMoney(lastCalculated.subtotalSale);
@@ -2452,30 +2624,139 @@ function updateLivePreviews() {
     })
     .join("");
 
+  const valDaysStr = Number(m.validity_days || 0) > 0 ? `${m.validity_days} ${isEn ? "days" : "días"}` : tbdStr;
+  const credDaysStr = Number(m.credit_days || 0) > 0 ? `${isEn ? "Net " : ""}${m.credit_days} ${isEn ? "days" : "días"}` : tbdStr;
+  const scopeFoot = hasServices
+    ? (isEn ? "Includes services/engineering as itemized." : "Incluye servicios/instalación según partidas activas.")
+    : (isEn ? "Supply only (excludes installation/configuration unless itemized)." : "Solo suministro (no incluye instalación ni puesta en marcha salvo partida expresa).");
   document.getElementById("ppt-prev-footnote").textContent = isEn
-    ? `Total active line items in ${curr} before 16% VAT. Validity: ${m.validity_days} days. Credit: Net ${m.credit_days} days. Lead time: ${xl.delivery_time}.`
-    : `Total aritmético de las partidas activas en ${curr} antes de IVA (16%). Vigencia: ${m.validity_days} días. Crédito: ${m.credit_days} días. Tiempo de entrega: ${xl.delivery_time}.`;
+    ? `Total active line items in ${curr} before 16% VAT. Validity: ${valDaysStr}. Credit: ${credDaysStr}. Lead time: ${delivDisplay}. ${scopeFoot}`
+    : `Total aritmético de las partidas activas en ${curr} antes de IVA (16%). Vigencia: ${valDaysStr}. Crédito: ${credDaysStr}. Entrega: ${delivDisplay}. ${scopeFoot}`;
+
+  renderVersionStatusBadge();
 }
 
-async function exportDocument(format) {
+function renderValidationPanel(result) {
+  const panel = document.getElementById("tab3-validation-panel");
+  if (!panel) return;
+  if (!result) {
+    panel.style.display = "none";
+    panel.innerHTML = "";
+    return;
+  }
+  const errors = result.blocking_errors || [];
+  const warnings = result.warnings || [];
+  const status = result.status || "ready";
+  const borderCol = status === "blocked" ? "#EF4444" : (status === "warning" ? "#F59E0B" : "#10B981");
+  const bgCol = status === "blocked" ? "#FEF2F2" : (status === "warning" ? "#FFFBEB" : "#ECFDF5");
+  const titleCol = status === "blocked" ? "#991B1B" : (status === "warning" ? "#92400E" : "#065F46");
+  const icon = status === "blocked" ? "⛔" : (status === "warning" ? "⚠️" : "✅");
+  const headline = status === "blocked"
+    ? `Exportación "Listo para cliente" bloqueada (${errors.length} error(es) bloqueante(s), ${warnings.length} advertencia(s))`
+    : (status === "warning"
+      ? `Listo para cliente con ${warnings.length} advertencia(s) por revisar`
+      : `Validación exitosa · Versión v${appState.project_version || 1} lista para cliente`);
+
+  const renderList = (items, badgeBg, badgeFg, label) => {
+    if (!items.length) return "";
+    return items.map((it) => `
+      <li style="margin-bottom:6px;">
+        <span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:700;background:${badgeBg};color:${badgeFg};margin-right:6px;">${escapeHtml(label)} · ${escapeHtml(it.document || "Proyecto")} / ${escapeHtml(it.section || "General")}</span>
+        <span style="color:#0F172A;">${escapeHtml(it.message || "")}</span>
+        ${it.claim ? `<div style="font-size:11px;color:#475569;margin-top:2px;">Detalle detectado: <code>${escapeHtml(it.claim)}</code></div>` : ""}
+      </li>
+    `).join("");
+  };
+
+  panel.style.display = "block";
+  panel.style.border = `1px solid ${borderCol}`;
+  panel.style.borderLeft = `5px solid ${borderCol}`;
+  panel.style.background = bgCol;
+  panel.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="font-weight:700;color:${titleCol};font-size:13px;">${icon} ${escapeHtml(headline)}</div>
+      <div style="font-size:11px;color:#475569;">Folio: <strong>${escapeHtml((appState.metadata && appState.metadata.quote_id) || "S/N")}</strong> · Versión: <strong>v${appState.project_version || 1}</strong></div>
+    </div>
+    ${(errors.length || warnings.length) ? `
+      <ul style="margin:8px 0 0;padding-left:18px;font-size:12px;">
+        ${renderList(errors, "#FEE2E2", "#991B1B", "BLOQUEANTE")}
+        ${renderList(warnings, "#FEF3C7", "#92400E", "ADVERTENCIA")}
+      </ul>
+    ` : `<div style="font-size:12px;color:#065F46;margin-top:4px;">Sin contradicciones detectadas entre partidas, alcance, condiciones y anexos.</div>`}
+  `;
+}
+
+async function runProposalValidation(silent = false) {
   syncStateFromUI();
   syncAnnexFromUI();
-
-  // El diagrama solo se incluye si fue generado o subido explícitamente por el usuario
-  const labels = {
-    excel: "Excel (.xlsm)",
-    word: "Word Hoja Membretada (.docx)",
-    pptx: "Presentación Ejecutiva (.pptx)",
-    all: "Paquete Completo 3 en 1 (.zip)",
-  };
-  showToast(`Generando ${labels[format] || format}...`);
-
+  ensureProjectIdentity();
+  if (!silent) showToast("Validando consistencia del proyecto activo...");
   try {
-    const resp = await fetch(`${API_BASE}/api/generate/${format}`, {
+    const resp = await fetch(`${API_BASE}/api/validate-proposal`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(appState),
     });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    lastValidationResult = data;
+    validatedVersion = appState.project_version || 1;
+    renderValidationPanel(data);
+    renderVersionStatusBadge();
+    const outBanner = document.getElementById("tab3-outdated-banner");
+    if (outBanner) outBanner.style.display = "none";
+    if (!silent) {
+      if (!data.ready_for_client) {
+        showToast(`⚠️ Validación detectó ${(data.blocking_errors || []).length} error(es) bloqueante(s). Revisa el detalle antes de enviar al cliente.`);
+      } else if ((data.warnings || []).length > 0) {
+        showToast(`Validación completada con ${data.warnings.length} advertencia(s).`);
+      } else {
+        showToast("✅ Validación exitosa: paquete listo para cliente.");
+      }
+    }
+    return data;
+  } catch (err) {
+    showToast(`Error al validar propuesta: ${err.message}`);
+    return null;
+  }
+}
+
+async function exportDocument(format, exportMode = "draft") {
+  const val = await runProposalValidation(true);
+  if (val && exportMode === "client" && !val.ready_for_client) {
+    showToast("⛔ Exportación bloqueada: corrige los errores críticos o descarga como Borrador para revisión.");
+    const panel = document.getElementById("tab3-validation-panel");
+    if (panel) panel.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+
+  const labels = {
+    excel: "Excel (.xlsm)",
+    word: "Word Hoja Membretada (.docx)",
+    pptx: "Presentación Ejecutiva (.pptx)",
+    all: exportMode === "client" ? "Paquete Listo para Cliente 3 en 1 (.zip)" : "Paquete Borrador para Revisión (.zip)",
+  };
+  showToast(`Generando ${labels[format] || format} (v${appState.project_version || 1})...`);
+
+  try {
+    const payloadToSend = { ...appState, _export_mode: exportMode };
+    const resp = await fetch(`${API_BASE}/api/generate/${format}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payloadToSend),
+    });
+    if (resp.status === 422) {
+      const errData = await resp.json().catch(() => ({}));
+      const serverVal = errData && errData.detail && errData.detail.validation;
+      if (serverVal) {
+        lastValidationResult = serverVal;
+        validatedVersion = appState.project_version || 1;
+        renderValidationPanel(serverVal);
+        renderVersionStatusBadge();
+      }
+      showToast("⛔ El servidor bloqueó la descarga Listo para cliente por inconsistencias.");
+      return;
+    }
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
     }
@@ -2483,11 +2764,12 @@ async function exportDocument(format) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     const qid = (appState.metadata.quote_id || "SCJ2926-A01").replace(/[^a-zA-Z0-9_-]/g, "");
+    const draftPrefix = (exportMode === "draft" && val && !val.ready_for_client) ? "BORRADOR_" : "";
     const extMap = {
-      excel: `${qid}.xlsm`,
-      word: `${qid}_Propuesta_Formal.docx`,
-      pptx: `${qid}_Presentacion_Ejecutiva.pptx`,
-      all: `${qid}_Paquete_Propuesta_MTnet.zip`,
+      excel: `${draftPrefix}${qid}.xlsm`,
+      word: `${draftPrefix}${qid}_Propuesta_Formal.docx`,
+      pptx: `${draftPrefix}${qid}_Presentacion_Ejecutiva.pptx`,
+      all: `${draftPrefix}${qid}_Paquete_Propuesta_MTnet.zip`,
     };
     a.href = url;
     a.download = extMap[format] || `${qid}.bin`;
@@ -2495,9 +2777,10 @@ async function exportDocument(format) {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast(`Descarga lista: ${extMap[format]}`);
+    const modeTag = exportMode === "client" ? "Listo para cliente" : (val && !val.ready_for_client ? "Borrador para revisión" : "Generado");
+    showToast(`${modeTag} (v${appState.project_version || 1}): ${extMap[format]}`);
   } catch (err) {
-    showToast("Error al descargar archivo desde el servidor local.");
+    showToast("Error al descargar archivo desde el servidor.");
   }
 }
 
@@ -2611,6 +2894,10 @@ function handleDeliveryWeeksChange(val) {
   if (!appState.annexes) appState.annexes = {};
   if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
   appState.annexes.excel_notes.delivery_time = v;
+  const anxEl = document.getElementById("anx-xl-delivery");
+  if (anxEl && anxEl.value !== v) anxEl.value = v;
+  touchProjectVersion("entrega");
+  updateLivePreviews();
 }
 
 function handleManualQuoteIdChange() {
@@ -2656,11 +2943,13 @@ function resetDiagramPreviewUI() {
 
 function createNewProjectClean() {
   appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
+  appState.project_uid = generateProjectUid();
+  appState.project_version = 1;
   openSubCostRows = {};
   delete appState._id;
+  clearTransientProjectInputs();
   resetDiagramPreviewUI();
   populateUIFromState();
-  recalculateAndRender();
   showToast("✨ Proyecto nuevo iniciado. Todos los datos están listos y limpios.");
 }
 
@@ -2773,8 +3062,10 @@ async function loadSavedProject(id) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     if (data.project && data.project.payload) {
+      clearTransientProjectInputs();
       appState = data.project.payload;
       appState._id = data.project.id;
+      ensureProjectIdentity();
       openSubCostRows = {};
       populateUIFromState();
       if (appState.annexes && appState.annexes.architecture_image) {
@@ -2783,7 +3074,6 @@ async function loadSavedProject(id) {
       } else {
         resetDiagramPreviewUI();
       }
-      recalculateAndRender();
       closeSavedProjectsModal();
       showToast(`¡Proyecto ${escapeHtml(appState.metadata.quote_id)} (${escapeHtml(appState.metadata.company)}) cargado con éxito!`);
     }
