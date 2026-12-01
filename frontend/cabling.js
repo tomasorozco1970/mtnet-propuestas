@@ -1917,6 +1917,7 @@ function populateNarrativeUI() {
   if (!appState.annexes) return;
   const wd = appState.annexes.word_details || {};
   const xn = appState.annexes.excel_notes || {};
+  const pd = appState.annexes.pptx_details || {};
 
   if (document.getElementById("narrative-antecedentes")) {
     document.getElementById("narrative-antecedentes").value = wd.antecedentes || "";
@@ -1932,6 +1933,12 @@ function populateNarrativeUI() {
   }
   if (document.getElementById("narrative-assumptions")) {
     document.getElementById("narrative-assumptions").value = xn.technical_assumptions || "";
+  }
+  if (document.getElementById("narrative-steps")) {
+    document.getElementById("narrative-steps").value = (pd.steps || [])
+      .map((st) => (Array.isArray(st) ? `${st[0] || ""} | ${st[1] || ""}` : `${st.title || ""} | ${st.desc || ""}`))
+      .filter((s) => s.replace("|", "").trim())
+      .join("\n");
   }
 }
 
@@ -1954,6 +1961,18 @@ function syncNarrativeToState() {
   }
   if (document.getElementById("narrative-entregables")) wd.entregables = document.getElementById("narrative-entregables").value;
   if (document.getElementById("narrative-assumptions")) xn.technical_assumptions = document.getElementById("narrative-assumptions").value;
+  if (document.getElementById("narrative-steps")) {
+    pd.steps = document.getElementById("narrative-steps").value
+      .split("\n")
+      .map((ln) => ln.trim())
+      .filter(Boolean)
+      .map((ln) => {
+        const pipeIdx = ln.indexOf("|");
+        return pipeIdx >= 0
+          ? [ln.slice(0, pipeIdx).trim(), ln.slice(pipeIdx + 1).trim()]
+          : [ln, ""];
+      });
+  }
   touchProjectVersion();
 }
 

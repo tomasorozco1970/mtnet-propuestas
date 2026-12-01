@@ -1505,56 +1505,78 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         ),
     )
 
-    # 7. SLIDE 13: Secuencia recomendada de implementación / entrega
+    # 7. SLIDE 13: Secuencia recomendada contextualizada al proyecto
     s13 = slides[12]
+    is_cabling_ppt = bool(meta.get("is_cabling") or any(str(it.get("cost_type") or "") in ("Inst. Conduit", "Inst. SCS") for it in active_items))
+    vendors_list = sorted({str(it.get("vendor") or "").strip() for it in active_items if str(it.get("vendor") or "").strip() and str(it.get("vendor") or "").strip().lower() not in ("proveedor", "n/a", "")})
+    vendors_txt = ", ".join(vendors_list[:3]) if vendors_list else ("manufacturer" if is_en else "fabricante")
+
+    default_seq_title = (
+        ("Recommended Cabling Execution Sequence" if is_cabling_ppt else ("Recommended Implementation Sequence" if has_services else "Recommended Supply & Delivery Sequence"))
+        if is_en
+        else ("Secuencia recomendada de ejecución de cableado" if is_cabling_ppt else ("Secuencia recomendada de implementación" if has_services else "Secuencia recomendada de suministro y entrega"))
+    )
     _replace_shape_text(
         _find_shape_by_name(s13, "Text 2"),
-        ("Recommended Implementation Sequence" if has_services else "Recommended Supply & Delivery Sequence")
-        if is_en
-        else ("Secuencia recomendada de implementación" if has_services else "Secuencia recomendada de suministro y entrega"),
+        str(annex_p.get("sequence_title") or "").strip() or default_seq_title,
     )
     _replace_shape_text(
         _find_shape_by_name(s13, "Text 3"),
         f"COMMERCIAL & DELIVERY MILESTONES · {company.upper()}" if is_en else f"ALINEACIÓN COMERCIAL Y ENTREGA · {company.upper()}",
     )
-    if is_en:
-        steps = (
-            annex_p.get("steps")
-            or (
-                [
-                    ("Discovery", "Confirm site requirements, locations, and operational scope."),
-                    ("Validation", "Approve final configurations and purchase order."),
-                    ("Supply & Integration", "Controlled hardware delivery and on-site deployment."),
-                    ("Testing & Handover", "Verify operation, warranties, and sign-off documentation."),
-                ]
-                if has_services
-                else [
-                    ("Confirmation", "Confirm final specifications, quantities, and delivery address."),
-                    ("Purchase Order", "Receive formal PO and confirm manufacturer lead times."),
-                    ("Logistics & Supply", f"Controlled shipment and delivery ({delivery_weeks})."),
-                    ("Handover", "Serial number registry, invoicing, and manufacturer warranty delivery."),
-                ]
-            )
-        )
+
+    raw_steps = annex_p.get("steps") if isinstance(annex_p.get("steps"), list) else []
+    cleaned_steps = [
+        st for st in raw_steps
+        if (isinstance(st, (list, tuple)) and len(st) >= 2 and str(st[0] or "").strip())
+        or (isinstance(st, dict) and str(st.get("title") or "").strip())
+    ]
+    if cleaned_steps:
+        steps = cleaned_steps
+    elif is_en:
+        if is_cabling_ppt:
+            steps = [
+                ("Site Kickoff", f"Confirm site access, routes, and pathway plans at {company}."),
+                ("Purchase Order & Materials", f"Process PO and stage {vendors_txt} cabling & hardware."),
+                ("Pathway & Termination", "Install containment, pull cabling, dress IDF/MDF racks, and terminate ports."),
+                ("Fluke Certification & Handover", "Deliver passing certification reports, labels, and as-built closure."),
+            ]
+        elif has_services:
+            steps = [
+                ("Purchase Order & Kickoff", f"Receive PO and confirm site conditions and schedule for {project}."),
+                ("Manufacturer Processing", f"Place orders with {vendors_txt} and coordinate shipment ({delivery_weeks})."),
+                ("Delivery & Integration", "Receive hardware on site, install, configure, and run validation tests."),
+                ("Commissioning & Handover", "Transfer serial numbers, warranties, documentation, and sign-off."),
+            ]
+        else:
+            steps = [
+                ("Purchase Order", f"Receive PO and confirm delivery address and schedule for {company}."),
+                ("Manufacturer Processing", f"Place order with {vendors_txt} and lock production & allocation."),
+                ("Manufacturing & Transit", f"Track factory build, import logistics, and customs clearance ({delivery_weeks})."),
+                ("Arrival & Final Delivery", "Deliver equipment to site with serial numbers, invoice, and warranty."),
+            ]
     else:
-        steps = (
-            annex_p.get("steps")
-            or (
-                [
-                    ("Levantamiento", "Confirmar requerimientos, sedes y alcance operativo."),
-                    ("Validación", "Aprobar configuraciones técnicas y orden de compra."),
-                    ("Suministro / Integración", "Entrega controlada y despliegue de equipamiento."),
-                    ("Pruebas y Entrega", "Verificar operación, garantías y acta de cierre."),
-                ]
-                if has_services
-                else [
-                    ("Confirmación", "Confirmar especificaciones, cantidades y domicilio de entrega."),
-                    ("Orden de Compra", "Recepción de OC y confirmación de tiempos con fabricante."),
-                    ("Logística y Entrega", f"Suministro controlado de partidas ({delivery_weeks})."),
-                    ("Cierre Documental", "Entrega de números de serie, facturación y garantías aplicables."),
-                ]
-            )
-        )
+        if is_cabling_ppt:
+            steps = [
+                ("Orden de Compra e Inicio", f"Validación de accesos, trayectorias y programa de obra en {company}."),
+                ("Abasto de Materiales", f"Procesamiento con {vendors_txt} y recepción de cableado y canalización."),
+                ("Canalización, Tendido y Remate", "Instalación de tubería/charola, tendido, peinado y remate en IDF/MDF."),
+                ("Certificación Fluke y Entrega", "Entrega de memorias de certificación, etiquetado y acta de cierre."),
+            ]
+        elif has_services:
+            steps = [
+                ("Orden de Compra y Arranque", f"Recepción de OC, validación técnica y ventana de trabajo en {company}."),
+                ("Procesamiento con Fabricante", f"Colocación de pedido con {vendors_txt} y seguimiento de embarque ({delivery_weeks})."),
+                ("Recepción e Implementación", "Llegada de equipamiento a sitio, instalación, configuración y pruebas."),
+                ("Entrega y Garantías", "Entrega de números de serie, memoria técnica, pólizas y acta de cierre."),
+            ]
+        else:
+            steps = [
+                ("Orden de Compra", f"Recepción formal de OC y confirmación de domicilio de entrega en {company}."),
+                ("Procesamiento con Fabricante", f"Colocación de orden ante {vendors_txt} y confirmación de fecha de despacho."),
+                ("Fabricación y Tránsito", f"Seguimiento de manufactura, importación y logística controlada ({delivery_weeks})."),
+                ("Llegada y Entrega", "Entrega en sitio, relación de números de serie, facturación y garantías."),
+            ]
     step_shapes = [("Text 10", "Text 11"), ("Text 14", "Text 15"), ("Text 18", "Text 19"), ("Text 22", "Text 23")]
     for idx_s, (st_title_sh, st_desc_sh) in enumerate(step_shapes):
         if idx_s < len(steps):
@@ -1564,21 +1586,25 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
             _replace_shape_text(_find_shape_by_name(s13, st_title_sh), st_t)
             _replace_shape_text(_find_shape_by_name(s13, st_desc_sh), st_d)
 
+    default_seq_footer = (
+        f"Estimated delivery schedule ({delivery_weeks}) confirmed upon Purchase Order receipt."
+        if is_en
+        else f"Secuencia estimada sujeta a recepción de Orden de Compra y tiempos de entrega acordados ({delivery_weeks})."
+    )
     _replace_shape_text(
         _find_shape_by_name(s13, "Text 24"),
-        "Timeline and milestones will be defined upon approval of final technical scope."
-        if is_en
-        else "La calendarización se establecerá una vez aprobados el alcance y las condiciones técnicas de cada frente.",
+        str(annex_p.get("sequence_footer") or "").strip() or default_seq_footer,
     )
 
     keep_nidec_diagrams = bool(annex_p.get("keep_all_template_slides", False))
     if not keep_nidec_diagrams:
         # Si se generó o adjuntó el render hiperrealista / diagrama de arquitectura, conservamos Slide 6 (index 5)
         # Y SIEMPRE conservamos Slide 11 (index 10) que es la Justificación Tecnológica antes de Inversión Consolidada.
+        # Removemos también Slide 18 (index 17, "Experiencia de MTnet" texto blanco sobre fondo blanco).
         if has_arch_img:
-            indices_to_remove = [16, 15, 14, 13, 9, 8, 7, 6]
+            indices_to_remove = [17, 16, 15, 14, 13, 9, 8, 7, 6]
         else:
-            indices_to_remove = [16, 15, 14, 13, 9, 8, 7, 6, 5]
+            indices_to_remove = [17, 16, 15, 14, 13, 9, 8, 7, 6, 5]
 
         sldIdLst = prs.slides._sldIdLst
         for rem_idx in indices_to_remove:

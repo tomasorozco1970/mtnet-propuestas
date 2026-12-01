@@ -704,7 +704,7 @@
               <textarea id="anx-w-antecedentes" class="form-control" rows="4" oninput="syncAnnexFromUI()"></textarea>
             </div>
             <div class="form-group">
-              <label>Justificación Tecnológica y Retorno Operativo (Por qué renovar / Soberanía IA)</label>
+              <label>Justificación Tecnológica y Valor Operativo</label>
               <textarea id="anx-w-justificacion" class="form-control" rows="4" oninput="syncAnnexFromUI()"></textarea>
             </div>
             <div class="form-group">
@@ -754,6 +754,14 @@
             <div class="form-group">
               <label>Puntos Solución Propuesta (Slide 4 - 1 por línea)</label>
               <textarea id="anx-p-proposed" class="form-control" rows="3" oninput="syncAnnexFromUI()"></textarea>
+            </div>
+            <div class="form-group">
+              <label>Título Secuencia Slide Final (PPTX)</label>
+              <input type="text" id="anx-p-seq-title" class="form-control" placeholder="Ej. Secuencia recomendada de suministro y entrega" oninput="syncAnnexFromUI()" />
+            </div>
+            <div class="form-group">
+              <label>Pasos Secuencia Slide Final (1 por línea: Título | Descripción)</label>
+              <textarea id="anx-p-steps" class="form-control" rows="4" placeholder="Orden de Compra | Recepción de OC y validación técnica&#10;Procesamiento con Fabricante | Colocación de pedido y asignación&#10;Fabricación y Tránsito | Seguimiento de embarque y aduanas&#10;Llegada y Entrega | Entrega en sitio y garantías" oninput="syncAnnexFromUI()"></textarea>
             </div>
           </div>
         </div>
@@ -1309,6 +1317,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261201_v14" onerror="this.src='app.js?v=20261201_v14'"></script>
+  <script src="/assets/app.js?v=20261201_v15" onerror="this.src='app.js?v=20261201_v15'"></script>
 </body>
 </html>

@@ -1599,7 +1599,8 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
         "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
         "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
-        "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}], 'justification_footer': str}}"
+        "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}], 'justification_footer': str, "
+        "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}}"
     )
     ai_res = _call_gemini_json(
         system_instruction=sys_inst,
@@ -1653,6 +1654,15 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
                     if b
                 ][:4],
                 "justification_footer": str(pt_ai.get("justification_footer") or ""),
+                "sequence_title": str(pt_ai.get("sequence_title") or ""),
+                "steps": [
+                    [str(s.get("title", "")).strip(), str(s.get("desc", "")).strip()]
+                    if isinstance(s, dict)
+                    else [str(s[0]).strip(), str(s[1]).strip()]
+                    for s in (pt_ai.get("steps") or [])
+                    if s and (isinstance(s, dict) or (isinstance(s, (list, tuple)) and len(s) >= 2))
+                ][:4],
+                "sequence_footer": str(pt_ai.get("sequence_footer") or ""),
             },
         }
 
@@ -1703,50 +1713,73 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
             "justification_title": "Resumen y Valor Operativo",
             "justification_bullets": [],
             "justification_footer": "",
+            "sequence_title": "Secuencia recomendada de entrega" if "solo suministro" in (target_scope or "").lower() else "Secuencia recomendada del proyecto",
+            "steps": (
+                [
+                    ["Orden de Compra", "Recepción formal de OC y validación final de partidas del anexo técnico."],
+                    ["Procesamiento con Fabricante", "Colocación de pedido y asignación de producción conforme al anexo."],
+                    ["Fabricación y Tránsito", f"Seguimiento logístico e importación controlada ({delivery_time})."],
+                    ["Llegada y Entrega", "Entrega en sitio, números de serie y póliza de garantía aplicable."],
+                ]
+                if "solo suministro" in (target_scope or "").lower()
+                else [
+                    ["Confirmación Técnica", "Validación de especificaciones y programa conforme al anexo técnico."],
+                    ["Orden de Compra y Abasto", "Colocación con fabricante y logística controlada hacia sitio."],
+                    ["Ejecución / Despliegue", "Suministro, integración y/o pruebas operativas definidas en el anexo."],
+                    ["Entrega y Cierre", "Liberación documental, garantías y acta de entrega-recepción."],
+                ]
+            ),
+            "sequence_footer": f"Tiempo de entrega estimado: {delivery_time}. Secuencia alineada estrictamente al anexo técnico proporcionado.",
         },
     }
 
 
 def _extract_entities_from_voice_prompt(prompt: str, current_meta: Dict[str, Any], is_en: bool = False) -> Tuple[str, str, str]:
-    company = current_meta.get("company", "Cliente").strip() or "Cliente"
-    project = current_meta.get("project", "Infraestructura Tecnológica").strip() or "Infraestructura Tecnológica"
-    scope = current_meta.get("scope", "Suministro e Implementación").strip() or "Suministro e Implementación"
+    raw_company = str(current_meta.get("company") or "").strip()
+    raw_project = str(current_meta.get("project") or "").strip()
+    raw_scope = str(current_meta.get("scope") or "").strip()
+
+    company = raw_company or "Cliente"
+    project = raw_project or "Infraestructura Tecnológica"
+    scope = raw_scope or "Solo suministro"
 
     if not prompt:
         return company, project, scope
 
-    client_patterns = [
-        r"para\s+el\s+(gobierno\s+del\s+estado\s+de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
-        r"para\s+el\s+(gobierno\s+de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
-        r"para\s+la\s+((?:secretar[ií]a|fiscal[ií]a|universidad|empresa|compañ[ií]a)\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s]{3,35}?)(?=\s+este|\s+ellos|\s+que|\s+con|\s+para|,|\.|$)",
-        r"(?:cliente|empresa|for\s+client)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s]{2,35}?)(?=\s+este|\s+ellos|\s+que|\s+con|\s+para|,|\.|$)",
-    ]
-    for pat in client_patterns:
-        m = re.search(pat, prompt, re.IGNORECASE)
-        if m:
-            raw_c = m.group(1).strip()
-            raw_c = re.split(r"\b(?:este|ellos|donde|que|para|tienen|quieren)\b", raw_c, flags=re.IGNORECASE)[0].strip()
-            if len(raw_c) >= 3:
-                words = raw_c.split()
-                small = {"de", "del", "la", "el", "los", "las", "y", "en", "of", "the"}
-                company = " ".join(w.capitalize() if (i == 0 or w.lower() not in small) else w.lower() for i, w in enumerate(words))
-                break
+    if not raw_company or raw_company.lower() in ("cliente", "cliente sin nombre", "client"):
+        client_patterns = [
+            r"para\s+el\s+(gobierno\s+del\s+estado\s+de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
+            r"para\s+el\s+(gobierno\s+de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
+            r"para\s+la\s+((?:secretar[ií]a|fiscal[ií]a|universidad|empresa|compañ[ií]a)\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s]{3,35}?)(?=\s+este|\s+ellos|\s+que|\s+con|\s+para|,|\.|$)",
+            r"(?:cliente|empresa|for\s+client)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s]{2,35}?)(?=\s+este|\s+ellos|\s+que|\s+con|\s+para|,|\.|$)",
+        ]
+        for pat in client_patterns:
+            m = re.search(pat, prompt, re.IGNORECASE)
+            if m:
+                raw_c = m.group(1).strip()
+                raw_c = re.split(r"\b(?:este|ellos|donde|que|para|tienen|quieren)\b", raw_c, flags=re.IGNORECASE)[0].strip()
+                if len(raw_c) >= 3:
+                    words = raw_c.split()
+                    small = {"de", "del", "la", "el", "los", "las", "y", "en", "of", "the"}
+                    company = " ".join(w.capitalize() if (i == 0 or w.lower() not in small) else w.lower() for i, w in enumerate(words))
+                    break
 
     low = prompt.lower()
-    if "inteligencia artificial" in low or " ia " in f" {low} " or "ai " in f" {low} ":
-        if any(w in low for w in ["carpeta", "folder", "expediente", "caso", "discrepancia", "documento"]):
-            project = "On-Premise AI Servers for Automated Case File Analysis" if is_en else "Servidores Locales de IA para Análisis Automatizado de Expedientes"
-        else:
-            project = "Enterprise AI Server Infrastructure" if is_en else "Infraestructura de Servidores para Inteligencia Artificial"
-    elif "virtualizaci" in low or "clúster" in low or "cluster" in low:
-        project = "Virtualization Cluster Expansion & Evolution" if is_en else "Ampliación y Evolución de Clúster de Virtualización"
-    elif "respaldo" in low or "replicaci" in low or "contingencia" in low:
-        project = "Data Protection & Replication Infrastructure" if is_en else "Infraestructura de Protección de Datos y Replicación"
-    elif "red" in low or "switch" in low or "cableado" in low:
-        project = "Enterprise Network & Connectivity Modernization" if is_en else "Modernización de Red y Conectividad Empresarial"
+    if not raw_project or raw_project.lower() in ("infraestructura tecnológica", "proyecto", "proyecto sin título"):
+        if "inteligencia artificial" in low or " ia " in f" {low} " or "ai " in f" {low} ":
+            project = "Enterprise AI Infrastructure" if is_en else "Infraestructura de Cómputo e IA"
+        elif "virtualizaci" in low or "clúster" in low or "cluster" in low:
+            project = "Virtualization Cluster Infrastructure" if is_en else "Infraestructura de Virtualización"
+        elif "respaldo" in low or "replicaci" in low or "contingencia" in low:
+            project = "Data Protection & Replication Infrastructure" if is_en else "Infraestructura de Respaldo y Protección"
+        elif "cableado" in low:
+            project = "Structured Cabling Infrastructure" if is_en else "Infraestructura de Cableado Estructurado"
 
-    if "soberan" in low or "locales" in low or "on-premise" in low or "sitio" in low:
-        scope = "On-Premise Supply & Deployment (Data Sovereignty)" if is_en else "Suministro e Implementación Local (Soberanía de Datos)"
+    if not raw_scope:
+        if any(k in low for k in ["solo suministro", "supply only", "únicamente suministro", "unicamente suministro"]):
+            scope = "Supply Only" if is_en else "Solo suministro"
+        elif any(k in low for k in ["instalación", "instalacion", "implementación", "implementacion", "puesta en marcha", "llave en mano"]):
+            scope = "Supply and Implementation" if is_en else "Suministro e Implementación"
 
     return company, project, scope
 
@@ -1893,14 +1926,15 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, canaliza, conectoriza y certifica...', 'Nuestra ingeniería contempla...').\n"
             f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero (está prohibido escribir 'El licitante deberá', 'El proveedor debe', 'Se deberá contar con'). "
             f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
-            "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
+            f"Devuelve JSON con: {{'metadata': {{'company': str, 'project': str, 'scope': str}}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
             "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
             "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
             "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
             "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], "
-            "'justification_footer': str}, "
+            "'justification_footer': str, "
+            "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}, "
             "'assistant_reply': str}"
         )
     else:
@@ -1916,11 +1950,13 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"REGLAS ESTRICTAS DE FIDELIDAD:\n"
             f"1. Escribe en tono afirmativo institucional de MTnet ('Esta propuesta incluye...', 'MTnet suministra...'). NUNCA redactes como pliego de licitación.\n"
             f"2. Basa TODA afirmación exclusivamente en las partidas activas, metadatos y dictado del proyecto activo.\n"
-            f"3. PROHIBIDO inventar marcas, modelos, capacidades, certificaciones, garantías, soporte 7x24, IA, GPUs, On-Premise, soberanía de datos, 100GbE o ProSupport Plus salvo que aparezcan explícitamente en las partidas o dictado.\n"
+            f"3. PROHIBIDO inventar marcas, modelos, capacidades, certificaciones, garantías, soporte 7x24, IA, GPUs, On-Premise, soberanía de datos, 100GbE o ProSupport Plus salvo que aparezcan explícitamente en las partidas o dictado. NUNCA agregues '(Soberanía de Datos)' ni inventes textos en el campo scope.\n"
             f"4. CONDICIONES COMERCIALES: Si el tiempo de entrega o hitos de pago (payment_terms_1/2/3) NO aparecen en metadata/dictado/cajas existentes, coloca literalmente '{'To be confirmed' if is_en else 'Por definir'}'. NO inventes '6-8 semanas' ni porcentajes '40%/40%/20%'.\n"
             f"5. ALCANCE ({scope}): {'ESTE PROYECTO ES SOLO SUMINISTRO (NO incluye servicios ni instalación). NO afirmes llave en mano, instalación en sitio, configuración, ni puesta en marcha.' if supply_only else 'Solo menciona instalación, configuración o soporte si está respaldado por partidas de servicio o el alcance.'}\n"
             f"6. NO menciones normas de cableado estructurado pasivo (TIA-568/Fluke) salvo que haya partidas de cableado explícitas.\n"
             f"7. DETALLES DEL DICTADO (ej. paquetes o modalidad de entrega): Si el dictado del usuario explica cómo se agrupan o conforman los equipos en la descripción (ej. 'armado por paquete de 3 unidades'), redáctalo con claridad en los textos de Word, PPTX y notas, respetando siempre las partidas y totales reales de la cotización.\n"
+            f"8. SECUENCIA DE ENTREGA / IMPLEMENTACIÓN ('sequence_title', 'steps', 'sequence_footer'): Genera exactamente 4 pasos reales y concretos acordes al proyecto y su alcance (NO genéricos): "
+            f"{'siendo SOLO SUMINISTRO, usa la ruta real de abastecimiento y logística (ej. 1. Recepción de Orden de Compra, 2. Procesamiento de pedido con fabricante/mayorista, 3. Fabricación, embarque y tránsito, 4. Llegada y entrega al cliente con garantías)' if supply_only else 'adapta los 4 pasos estrictamente a los equipos, servicios, entrega y puesta en marcha reales del proyecto'}.\n"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -1929,7 +1965,8 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
             "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
             "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], "
-            "'justification_footer': str}, "
+            "'justification_footer': str, "
+            "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}, "
             "'assistant_reply': str}"
         )
 
@@ -1952,7 +1989,19 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     explicit_deliv = str(meta.get("delivery_weeks") or existing_xl_in.get("delivery_time") or "").strip()
 
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
-        new_meta = {**meta, **(ai_res.get("metadata") or {})}
+        ai_meta = ai_res.get("metadata") or {}
+        new_meta = dict(meta)
+        orig_company = str(payload.get("metadata", {}).get("company") or "").strip()
+        orig_project = str(payload.get("metadata", {}).get("project") or "").strip()
+        orig_scope = str(payload.get("metadata", {}).get("scope") or "").strip()
+        if (not orig_company or orig_company.lower() in ("cliente", "cliente sin nombre")) and ai_meta.get("company"):
+            new_meta["company"] = str(ai_meta["company"]).strip()
+        if (not orig_project or orig_project.lower() in ("infraestructura tecnológica", "proyecto")) and ai_meta.get("project"):
+            new_meta["project"] = str(ai_meta["project"]).strip()
+        if not orig_scope and ai_meta.get("scope"):
+            ai_sc = str(ai_meta["scope"]).strip()
+            if "soberan" not in ai_sc.lower() or "soberan" in prompt_raw.lower():
+                new_meta["scope"] = ai_sc
         default_pay = {
             "delivery_time": explicit_deliv or tbd_label,
             "payment_terms_1": str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label,
@@ -2078,52 +2127,6 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "100% field testing and link validation using Fluke Networks DSX-8000 cable analyzers.",
                 "Turnkey execution with as-built drawings, LinkWare reports, and 25-year manufacturer warranty.",
             ]
-        elif is_ai_case:
-            word_section_title = f"BACKGROUND & AI ARCHITECTURE SCOPE · {company.upper()}"
-            word_subtitle = (
-                "On-Premise Artificial Intelligence Server Platform for Automated Case File Analysis, "
-                "Discrepancy Detection, and Full Data Sovereignty"
-            )
-            antecedentes_text = (
-                f"{company} requires the modernization and automation of its document review workflows through the deployment "
-                f"of a dedicated Artificial Intelligence platform designed for comprehensive analysis of institutional folders and case files. "
-                f"The primary objective is to automatically detect discrepancies, inconsistencies, or findings across uploaded records, "
-                f"accelerating decision-making and improving operational accuracy.\n\n"
-                f"To strictly comply with information security, confidentiality, and data sovereignty policies, the architecture is deployed "
-                f"on local On-Premise servers, ensuring all sensitive files and AI models remain 100% within {company}'s controlled infrastructure."
-            )
-            alcance_text = (
-                f"The solution proposed by MTnet Services encompasses the supply and integration of high-performance enterprise infrastructure "
-                f"({vendors_str}) sized for local AI workloads, document ingestion, and automated validation reporting:\n\n"
-                + ("\n".join(item_summaries) if item_summaries else f"• High-performance {vendors_str} enterprise servers for local AI processing.")
-            )
-            entregables_text = (
-                f"1. On-site supply and integration of {vendors_str} AI server infrastructure and software subscriptions.\n"
-                f"2. Secure On-Premise environment readiness aligned with {company}'s data sovereignty and security standards.\n"
-                "3. Technical architecture documentation, knowledge transfer, and manufacturer enterprise support warranties."
-            )
-            excel_assumptions = (
-                f"On-Premise AI server solution for {company} focused on automated folder/case analysis with full local data sovereignty. "
-                "Please validate rack space, regulated power/UPS, cooling, and LAN connectivity at the data center. "
-                "Only the items explicitly listed in this quote are included; additional licensing or civil works are quoted separately."
-            )
-            cover_title = f"{company.upper()} | ON-PREMISE AI SERVERS"
-            cover_subtitle = "Automated case file analysis, discrepancy detection, and full data sovereignty"
-            summary_headline = "Intelligent folder analysis with automated discrepancy detection and 100% local data sovereignty"
-            p1_title = "01  Automated AI Case & Folder Analytics"
-            p1_desc = "High-speed ingestion and AI analysis of institutional folders to automatically detect discrepancies and generate actionable reports."
-            p2_title = "02  On-Premise Servers & Data Sovereignty"
-            p2_desc = f"Dedicated local infrastructure ({vendors_str}) ensuring strict regulatory security, privacy, and full control over sensitive data."
-            curr_sit = [
-                f"Need at {company} to automate the review of folders/case files and rapidly identify discrepancies.",
-                "Strict data sovereignty and security requirements mandating 100% local On-Premise processing.",
-                "Demand for GPU-accelerated enterprise compute capable of running advanced AI models locally.",
-            ]
-            prop_sol = equip_bullets[:3] if len(equip_bullets) >= 2 else [
-                "Deployment of high-density local AI servers with GPU acceleration and enterprise AI software.",
-                "Secure platform for folder ingestion, automated case analysis, and discrepancy reporting.",
-                "100% On-Premise data residency backed by MTnet and manufacturer mission-critical support.",
-            ]
         else:
             scope_phrase = f"{scope} including supply and configured services" if has_services_scope else f"{scope} (hardware/licensing supply only as itemized)"
             word_section_title = f"BACKGROUND & TECHNICAL SCOPE · {company.upper()}"
@@ -2230,54 +2233,6 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 "Certificación electrónica del 100% de enlaces con analizadores de cable Fluke Networks DSX-8000.",
                 "Entrega de planos as-built, reportes de pruebas LinkWare y registro de garantía de fabricante por 25 años.",
             ]
-        elif is_ai_case:
-            word_section_title = f"ANTECEDENTES Y ARQUITECTURA DE IA · {company.upper()}"
-            word_subtitle = (
-                "Plataforma de Servidores Locales para Inteligencia Artificial, Automatización del Análisis de Expedientes "
-                "y Detección de Discrepancias bajo Esquema de Soberanía de Datos"
-            )
-            antecedentes_text = (
-                f"{company} requiere modernizar y automatizar sus procesos sustantivos de revisión documental mediante la implementación "
-                f"de una solución de Inteligencia Artificial dedicada al análisis integral de expedientes y carpetas institucionales. "
-                f"El objetivo central es identificar de forma automatizada posibles discrepancias, inconsistencias o hallazgos dentro de "
-                f"los expedientes cargados, agilizando la dictaminación y elevando la precisión operativa.\n\n"
-                f"Por razones estratégicas de seguridad de la información, confidencialidad y soberanía de datos, la arquitectura se diseña "
-                f"sobre servidores locales en sitio (On-Premise), garantizando que la totalidad de las carpetas y modelos analíticos se procesen "
-                f"dentro de la infraestructura controlada por {company}."
-            )
-            alcance_text = (
-                f"La solución propuesta por MTnet Services contempla el suministro y configuración de infraestructura de cómputo de alto desempeño "
-                f"({vendors_str}) dimensionada para el procesamiento local de cargas de Inteligencia Artificial, ingesta documental de carpetas "
-                f"y generación de resultados de validación:\n\n"
-                + ("\n".join(item_summaries) if item_summaries else f"• Servidores empresariales {vendors_str} de alto rendimiento para procesamiento local de IA y almacenamiento seguro de expedientes.")
-            )
-            entregables_text = (
-                f"1. Suministro e integración en sitio de la infraestructura de servidores {vendors_str} para procesamiento local de IA.\n"
-                f"2. Habilitación de entorno seguro On-Premise cumpliendo los criterios de soberanía y resguardo de datos de {company}.\n"
-                "3. Memoria técnica de arquitectura, transferencia de conocimiento y pólizas de garantía empresarial en sitio."
-            )
-            excel_assumptions = (
-                f"Solución de servidores locales de IA para {company} orientada al análisis automatizado de carpetas/expedientes con soberanía de datos en sitio. "
-                "Favor de validar requerimientos de energía regulada/UPS, enfriamiento, espacio en rack y red LAN en el centro de datos. "
-                "Solo se suministrará lo descrito en la cotización; licenciamiento adicional o adecuaciones físicas no especificadas se cotizan por separado."
-            )
-            cover_title = f"{company.upper()} | SERVIDORES LOCALES PARA IA"
-            cover_subtitle = "Automatización de análisis de expedientes, detección de discrepancias y soberanía de datos"
-            summary_headline = "Análisis inteligente de carpetas con detección automatizada de discrepancias y soberanía total de datos"
-            p1_title = "01  Automatización e IA Analítica de Expedientes"
-            p1_desc = "Carga y procesamiento inteligente de carpetas institucionales para detectar discrepancias automáticamente y emitir resultados confiables."
-            p2_title = "02  Servidores Locales y Soberanía de Datos"
-            p2_desc = f"Infraestructura dedicada en sitio ({vendors_str}) que garantiza seguridad normativa, privacidad y control absoluto de la información."
-            curr_sit = [
-                f"Necesidad en {company} de automatizar la revisión de carpetas/expedientes y detectar discrepancias con rapidez.",
-                "Requerimiento estricto de soberanía de datos y seguridad que exige procesamiento local en sitio (On-Premise).",
-                "Demanda de cómputo especializado de alto desempeño capaz de ejecutar modelos de Inteligencia Artificial localmente.",
-            ]
-            prop_sol = equip_bullets[:3] if len(equip_bullets) >= 2 else [
-                "Despliegue de servidores locales de alto rendimiento dimensionados para cargas de Inteligencia Artificial.",
-                "Plataforma segura para ingesta de carpetas, análisis automatizado de casos y emisión de reportes de discrepancias.",
-                "Resguardo 100% local de la información sensible con soporte y garantía empresarial MTnet.",
-            ]
         else:
             scope_phrase_es = f"{scope} conforme a los equipos y servicios cotizados" if has_services_scope else f"{scope} (suministro exclusivo de las partidas especificadas)"
             word_section_title = f"ANTECEDENTES Y ALCANCE · {company.upper()}"
@@ -2377,6 +2332,67 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 f"La solución propuesta brinda a {company} equipamiento confiable y apego estricto al alcance y condiciones de {project}."
                 if not is_en
                 else f"The proposed solution delivers reliable equipment for {company} strictly aligned to the scope and terms of {project}."
+            ),
+            "sequence_title": (
+                ("Cabling, Pathway & Certification Sequence" if is_cabling else ("Supply & Implementation Sequence" if has_services_scope else "Supply & Delivery Sequence"))
+                if is_en
+                else ("Secuencia de canalización, cableado y certificación" if is_cabling else ("Secuencia de suministro e implementación" if has_services_scope else "Secuencia recomendada de suministro y entrega"))
+            ),
+            "steps": (
+                (
+                    [
+                        ("Site & Layout Check", f"Confirm cable routes, IDF placement, and {vendors_str} pathway details."),
+                        ("Material Supply", f"Purchase order processing and delivery of {vendors_str} cabling and trays."),
+                        ("Installation & Dressing", "Tray mounting, cable pulling, dressing, and rack termination."),
+                        ("Fluke Testing & Handover", "100% Fluke DSX-8000 link certification, labeling, and As-Built closure."),
+                    ]
+                    if is_cabling
+                    else (
+                        [
+                            ("Order & Readiness", f"PO reception and site/operational readiness check for {company}."),
+                            ("Vendor Processing", f"Equipment/licensing order placement with {vendors_str}."),
+                            ("Delivery & Setup", f"Controlled delivery ({delivery_time}) and on-site installation as itemized."),
+                            ("Validation & Handover", "Operational testing, warranties delivery, and final sign-off."),
+                        ]
+                        if has_services_scope
+                        else [
+                            ("Purchase Order", f"Receive formal PO from {company} and confirm delivery address."),
+                            ("Vendor Processing", f"Place order and confirm allocation with manufacturers/distributors ({vendors_str})."),
+                            ("Transit & Logistics", f"Manufacturing, import, and inbound shipment tracking ({delivery_time})."),
+                            ("Arrival & Delivery", "Physical delivery, serial number registry, and applicable warranty handover."),
+                        ]
+                    )
+                )
+                if is_en
+                else (
+                    [
+                        ("Levantamiento de Rutas", f"Validar trayectorias en plano, cuarto IDF y accesorios {vendors_str}."),
+                        ("Suministro de Materiales", f"Gestión de orden de compra y arribo de cableado y charola {vendors_str}."),
+                        ("Canalización y Tendido", "Montaje de escalerilla, tendido ordenado, peinado y remate en racks."),
+                        ("Certificación y Cierre", "Pruebas al 100% con Fluke DSX-8000, etiquetado y entrega As-Built."),
+                    ]
+                    if is_cabling
+                    else (
+                        [
+                            ("Orden y Preparación", f"Recepción de OC y confirmación de sitio/requerimientos con {company}."),
+                            ("Gestión con Fabricante", f"Colocación de pedido y asignación de partidas ({vendors_str})."),
+                            ("Entrega e Instalación", f"Recepción controlada ({delivery_time}) y despliegue conforme a partidas."),
+                            ("Pruebas y Cierre", "Verificación operativa, entrega de garantías y acta de recepción."),
+                        ]
+                        if has_services_scope
+                        else [
+                            ("Orden de Compra", f"Recepción de OC de {company} y confirmación de especificaciones/domicilio."),
+                            ("Procesamiento con Fabricante", f"Colocación de pedido y asignación con marcas/mayoristas ({vendors_str})."),
+                            ("Fabricación y Envío", f"Seguimiento de fabricación, importación y tránsito ({delivery_time})."),
+                            ("Llegada y Entrega", "Arribo a almacén, entrega física, relación de series y garantías."),
+                        ]
+                    )
+                )
+            ),
+            "sequence_footer": (
+                f"Estimated lead time ({delivery_time}) applies from formal purchase order confirmation."
+                if is_en
+                else f"El tiempo estimado de entrega ({delivery_time}) corre a partir de la confirmación formal de la orden de compra."
             ),
         },
     }

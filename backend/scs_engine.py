@@ -1264,7 +1264,15 @@ def convert_scs_bom_to_mtnet_proposal(
                 f"Neat trunk pathway deployment of {tray_m} m of {t_brand} wire mesh tray.",
                 f"Installation, dressing, and termination of {total_ports} high-density {pref_brand} links.",
                 "Delivery of comprehensive engineering records and digital Fluke Networks certification."
-            ]
+            ],
+            "sequence_title": f"Recommended Cabling Execution Sequence ({total_ports} Drops)",
+            "steps": [
+                ["Site Survey & Access", f"Verify tray routes, IDF/MDF clearances, and work permits at {comp}."],
+                ["PO & Material Staging", f"Receive PO and stage {pref_brand} cabling and {t_brand} pathway hardware."],
+                ["Pathway, Pull & Termination", f"Deploy {tray_m} m trunk tray, pull cabling, dress racks, and terminate {total_ports} ports."],
+                ["Fluke Certification & Handover", "Execute DSX-8000 certification, apply TIA-606 labels, and deliver as-built docs."],
+            ],
+            "sequence_footer": f"Estimated execution schedule ({deliv_en}) confirmed upon PO receipt and site readiness.",
         }
     else:
         word_details = {
@@ -1325,7 +1333,15 @@ def convert_scs_bom_to_mtnet_proposal(
                 f"Tendido troncal ordenado de {tray_m} m de escalerilla tipo malla {t_brand}.",
                 f"Instalación y peinado de {total_ports} enlaces {pref_brand} de alta densidad.",
                 "Entrega de memoria técnica y certificación digital Fluke Networks."
-            ]
+            ],
+            "sequence_title": f"Secuencia recomendada de ejecución ({total_ports} Nodos)",
+            "steps": [
+                ["Levantamiento y Accesos", f"Validación de trayectorias, alturas IDF/MDF y ventanas de obra en {comp}."],
+                ["Orden de Compra y Abasto", f"Recepción de OC y suministro de cableado {pref_brand} y canalización {t_brand}."],
+                ["Canalización, Tendido y Remate", f"Instalación de {tray_m} m de charola, tendido, peinado y remate de {total_ports} nodos."],
+                ["Certificación Fluke y Cierre", "Pruebas punto a punto DSX-8000, etiquetado TIA-606 y entrega de memoria técnica."],
+            ],
+            "sequence_footer": f"Programa sujeto a recepción de Orden de Compra, disponibilidad de áreas y tiempo acordado ({deliv_es}).",
         }
 
     # Si el usuario dictó o editó textos específicos de anexos, respetarlos prioritariamente

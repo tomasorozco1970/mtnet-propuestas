@@ -485,6 +485,9 @@ const CLEAN_PROPOSAL_STATE = {
       pillar_4_desc: "",
       current_situation: [],
       proposed_solution: [],
+      sequence_title: "",
+      steps: [],
+      sequence_footer: "",
     }
   }
 };
@@ -919,6 +922,15 @@ function populateUIFromState() {
     document.getElementById("anx-p-p2-desc").value = pt.pillar_2_desc || "";
     document.getElementById("anx-p-current").value = (pt.current_situation || []).join("\n");
     document.getElementById("anx-p-proposed").value = (pt.proposed_solution || []).join("\n");
+    const seqTitleEl = document.getElementById("anx-p-seq-title");
+    if (seqTitleEl) seqTitleEl.value = pt.sequence_title || "";
+    const stepsEl = document.getElementById("anx-p-steps");
+    if (stepsEl) {
+      stepsEl.value = (pt.steps || [])
+        .map((st) => (Array.isArray(st) ? `${st[0] || ""} | ${st[1] || ""}` : `${st.title || ""} | ${st.desc || ""}`))
+        .filter((s) => s.replace("|", "").trim())
+        .join("\n");
+    }
 
     if (ax.architecture_image) {
       applyDiagramImage(ax.architecture_image);
@@ -1023,6 +1035,21 @@ function syncAnnexFromUI() {
     alcance_tecnico: document.getElementById("anx-w-alcance").value,
     entregables: document.getElementById("anx-w-entregables").value,
   };
+  const seqTitleEl = document.getElementById("anx-p-seq-title");
+  const stepsEl = document.getElementById("anx-p-steps");
+  const parsedSteps = stepsEl
+    ? stepsEl.value
+        .split("\n")
+        .map((ln) => ln.trim())
+        .filter(Boolean)
+        .map((ln) => {
+          const pipeIdx = ln.indexOf("|");
+          return pipeIdx >= 0
+            ? [ln.slice(0, pipeIdx).trim(), ln.slice(pipeIdx + 1).trim()]
+            : [ln, ""];
+        })
+    : undefined;
+
   appState.annexes.pptx_details = {
     ...(appState.annexes.pptx_details || {}),
     cover_title: document.getElementById("anx-p-cover-title").value,
@@ -1034,6 +1061,8 @@ function syncAnnexFromUI() {
     pillar_2_desc: document.getElementById("anx-p-p2-desc").value,
     current_situation: document.getElementById("anx-p-current").value.split("\n").filter((x) => x.trim()),
     proposed_solution: document.getElementById("anx-p-proposed").value.split("\n").filter((x) => x.trim()),
+    ...(seqTitleEl ? { sequence_title: seqTitleEl.value.trim() } : {}),
+    ...(parsedSteps !== undefined ? { steps: parsedSteps } : {}),
   };
   touchProjectVersion("anexos");
   updateLivePreviews();
