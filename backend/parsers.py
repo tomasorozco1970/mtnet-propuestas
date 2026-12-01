@@ -506,10 +506,10 @@ def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_e
     - Evita crear partidas fantasmas a partir de direcciones postales de Ciudad Juárez, RFC o números sueltos.
     """
     low_text = text.lower()
-    is_dell = any(k in low_text for k in [
-        "propuesta de dell", "dell inc", "poweredge", "chasis xe", "amer_xe", "idrac", "prosupport"
-    ])
-    if not is_dell:
+    is_dell_xe_server = any(k in low_text for k in [
+        "xe7745", "nvidia ai enterprise", "731-ai7007", "chasis xe"
+    ]) and any(k in low_text for k in ["propuesta de dell", "dell inc", "poweredge"])
+    if not is_dell_xe_server:
         return None
 
     # 1. Metadata
@@ -775,6 +775,12 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
         reader = csv.reader(io.StringIO(text))
         rows = [row for row in reader if any(c.strip() for c in row)]
         res = _parse_tabular_rows(rows, default_currency, "CSV de Proveedor")
+        if res.get("items"):
+            refined_items, ai_meta = _refine_quote_items_with_ai(res["items"], context_text=text[:3000], is_en=is_en)
+            res["items"] = _deduplicate_quote_items(refined_items)
+            if ai_meta:
+                res["metadata"] = {**(res.get("metadata") or {}), **{k: v for k, v in ai_meta.items() if str(v or "").strip()}}
+            return res
         if not res.get("items") and text.strip():
             ai_res = parse_supplier_quote_text(text, default_currency, is_en=is_en)
             if ai_res.get("items"):
@@ -788,11 +794,16 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
         for table in doc.tables:
             for r in table.rows:
                 rows.append([c.text.strip() for c in r.cells])
+        doc_text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
         if rows:
             res = _parse_tabular_rows(rows, default_currency, "Tabla Word de Proveedor")
             if res.get("items"):
+                refined_items, ai_meta = _refine_quote_items_with_ai(res["items"], context_text=doc_text[:3000], is_en=is_en)
+                res["items"] = _deduplicate_quote_items(refined_items)
+                if ai_meta:
+                    res["metadata"] = {**(res.get("metadata") or {}), **{k: v for k, v in ai_meta.items() if str(v or "").strip()}}
                 return res
-        text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+        text = doc_text
         if rows:
             text += "\n" + "\n".join(" | ".join(str(c) for c in r if str(c).strip()) for r in rows)
         return parse_supplier_quote_text(text, default_currency, is_en=is_en)
@@ -813,6 +824,121 @@ def _rows_to_structured_text(sheets_rows: List[Tuple[str, List[List[Any]]]]) -> 
     return "\n".join(chunks)
 
 
+def _clean_tabular_desc_and_sku(desc: str, raw_sku: str, vendor: str, fallback_idx: int) -> Tuple[str, str]:
+    """Limpia texto crudo tabular y separa el número de parte exacto sin duplicar marca ni SKU en la descripción."""
+    d = str(desc or "").strip()
+    sku = str(raw_sku or "").strip()
+
+    # Quitar numeración inicial ("1.1 ", "1. ", "2) ")
+    d = re.sub(r"^(?:\d+\.\d+\s*[.\-–):]?\s*|\d+\s*[.\-–)]\s*)", "", d).strip()
+
+    # Si no viene SKU en columna dedicada, extraerlo si está explícito (ej. "N/P: ABC-123" o "(QC24251)")
+    if not sku:
+        m_np = re.search(r"(?:N/P|P/N|SKU|Part\s*No\.?|Núm\.?\s*Parte)\s*[:#]?\s*([A-Za-z0-9._\-/+]{3,32})", d, re.IGNORECASE)
+        if m_np:
+            sku = m_np.group(1).strip(".,;:")
+            d = (d[:m_np.start()] + " " + d[m_np.end():]).strip()
+
+    if not sku:
+        sku = _extract_sku_from_block(d, [], "", fallback_idx)
+
+    # Eliminar etiquetas redundantes del mismo SKU dentro de la descripción
+    if sku and not sku.startswith("SKU-"):
+        d = re.sub(rf"\(\s*{re.escape(sku)}\s*\)", "", d, flags=re.IGNORECASE)
+        d = re.sub(rf"(?:N/P|P/N|SKU|Part\s*No\.?)\s*[:#]?\s*{re.escape(sku)}\b", "", d, flags=re.IGNORECASE)
+
+    # Evitar marca duplicada ("Dell Dell Pro 24" -> "Dell Pro 24")
+    if vendor and vendor.lower() != "proveedor":
+        d = re.sub(rf"\b({re.escape(vendor)})(?:\s+\1)+\b", r"\1", d, flags=re.IGNORECASE)
+
+    d = re.sub(r"\s{2,}", " ", d).strip(" -–|,;:")
+    return d or desc.strip(), sku
+
+
+def _refine_quote_items_with_ai(
+    items: List[Dict[str, Any]],
+    context_text: str = "",
+    is_en: bool = False,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """
+    Normaliza y limpia con Gemini 3.8 Flash las partidas extraídas de Excel/CSV/Word:
+    - Separa exactamente `vendor`, `part_number` (tal cual en la cotización) y `description` limpia.
+    - Nunca modifica cantidades ni costos numéricos originales.
+    """
+    if not items:
+        return items, {}
+
+    compact_rows = [
+        {
+            "idx": i,
+            "vendor": it.get("vendor", ""),
+            "part_number": it.get("part_number", ""),
+            "description": it.get("description", ""),
+            "qty": it.get("qty", 1),
+            "unit": it.get("unit", "pza"),
+        }
+        for i, it in enumerate(items[:40])
+    ]
+
+    lang_lbl = "English" if is_en else "Español"
+    sys_inst = (
+        f"Eres un ingeniero de preventa experto de MTnet Services. Te entregamos partidas extraídas crudas de una cotización de proveedor (idioma objetivo: {lang_lbl}).\n"
+        "TU TAREA ES PROCESAR Y NORMALIZAR CADA PARTIDA (NO copiarla tal cual en bruto):\n"
+        "1. `vendor`: identifica la marca real del fabricante (ej. Dell, Samsung, TP-Link, Panduit, Charofil, Cisco, HPE, Lenovo, Starlink, APC). Nunca repitas la marca dentro de la descripción si ya es redundante como 'Dell Dell Pro 24'.\n"
+        "2. `part_number`: extrae y conserva el NÚMERO DE PARTE / SKU / MODELO EXACTO tal cual aparece en la partida o texto del proveedor (sin modificar letras/dígitos ni inventar códigos). Si el número de parte venía incrustado dentro de la descripción cruda, sácalo a `part_number` exacto.\n"
+        "3. `description`: redacta una descripción técnica limpia, comercial y profesional (nombre real del equipo/servicio + especificaciones técnicas clave en máximo 2-3 líneas o viñetas). QUITA de `description` el número de parte si ya quedó en `part_number`, quita numeraciones iniciales ('1.1 ', 'Item 1'), quita precios/monedas o basura de celdas.\n"
+        "4. `is_valid_item`: pon `false` SOLO si la fila es realmente un subtotal, impuesto/IVA, nota al pie o texto administrativo que no es un producto/servicio.\n"
+        "5. `metadata`: si el encabezado de contexto menciona cliente (`company`), proyecto (`project`) o folio del proveedor (`supplier_quote_id`), inclúyelos; si no, déjalos vacíos.\n"
+        "Devuelve JSON válido: {'metadata': {'company': str, 'project': str, 'supplier_quote_id': str}, "
+        "'items': [{'idx': int, 'is_valid_item': bool, 'vendor': str, 'part_number': str, 'description': str, 'cost_type': 'Material'|'MT Service'|'Inst. Specialized'|'Inst. Conduit'|'Inst. SCS'}]}"
+    )
+
+    ai_res = _call_gemini_json(
+        system_instruction=sys_inst,
+        user_content=json.dumps(
+            {
+                "header_context": context_text[:3000],
+                "items": compact_rows,
+            },
+            ensure_ascii=False,
+        ),
+    )
+    if not ai_res or not isinstance(ai_res.get("items"), list):
+        return items, {}
+
+    by_idx: Dict[int, Dict[str, Any]] = {}
+    for row in ai_res["items"]:
+        if isinstance(row, dict) and "idx" in row:
+            try:
+                by_idx[int(row["idx"])] = row
+            except (TypeError, ValueError):
+                pass
+
+    refined: List[Dict[str, Any]] = []
+    for i, orig in enumerate(items):
+        upd = by_idx.get(i)
+        if upd is not None and upd.get("is_valid_item") is False:
+            continue
+        item_copy = dict(orig)
+        if upd:
+            new_vendor = str(upd.get("vendor") or "").strip()
+            new_pn = str(upd.get("part_number") or "").strip()
+            new_desc = str(upd.get("description") or "").strip()
+            new_ct = str(upd.get("cost_type") or "").strip()
+            if new_vendor and new_vendor.lower() not in ("proveedor", "n/a"):
+                item_copy["vendor"] = new_vendor
+            if new_pn and new_pn.upper() not in ("N/A", "S/N", "NONE"):
+                item_copy["part_number"] = new_pn
+            if new_desc:
+                item_copy["description"] = new_desc
+            if new_ct in ("Material", "MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS", "Travel Expenses", "Additional Expenses"):
+                item_copy["cost_type"] = new_ct
+        item_copy["code"] = f"1.{len(refined) + 1}"
+        refined.append(item_copy)
+
+    return refined or items, (ai_res.get("metadata") or {})
+
+
 def _parse_excel_sheets_with_ai_fallback(
     all_sheets_rows: List[Tuple[str, List[List[Any]]]],
     default_currency: str,
@@ -825,11 +951,20 @@ def _parse_excel_sheets_with_ai_fallback(
         if res.get("items") and (best_res is None or len(res["items"]) > len(best_res["items"])):
             best_res = res
 
+    excel_text = _rows_to_structured_text(all_sheets_rows)
     if best_res and best_res.get("items"):
+        refined_items, ai_meta = _refine_quote_items_with_ai(
+            best_res["items"],
+            context_text=excel_text[:3000],
+            is_en=is_en,
+        )
+        best_res["items"] = _deduplicate_quote_items(refined_items)
+        if ai_meta:
+            clean_meta = {k: v for k, v in ai_meta.items() if str(v or "").strip()}
+            best_res["metadata"] = {**(best_res.get("metadata") or {}), **clean_meta}
         return best_res
 
     # Fallback inteligente: convertir las hojas de Excel a texto estructurado y analizar con Gemini IA / parser multi-pasada
-    excel_text = _rows_to_structured_text(all_sheets_rows)
     if excel_text.strip():
         ai_res = parse_supplier_quote_text(excel_text, default_currency, is_en=is_en)
         if ai_res.get("items"):
@@ -898,19 +1033,10 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
             for c_i, val in enumerate(row_strs):
                 if not val:
                     continue
-                if any(k in val for k in ["proveed", "vendor", "marca", "brand", "fabricante"]):
-                    col_map.setdefault("vendor", c_i)
-                elif any(k in val for k in ["descrip", "concepto", "producto", "detalle", "specification", "artículo", "articulo", "nombre"]):
-                    col_map.setdefault("description", c_i)
-                elif any(k in val for k in ["parte", "part", "sku", "modelo", "model", "código", "codigo", "clave", "n/p", "no. parte", "np"]):
-                    col_map.setdefault("part_number", c_i)
-                elif any(k in val for k in ["cant", "qty", "cantidad", "unidades", "pzas", "piezas"]):
-                    col_map.setdefault("qty", c_i)
-                elif any(k in val for k in ["unid", "unit", "uom"]):
-                    col_map.setdefault("unit", c_i)
-                elif any(k in val for k in ["moneda", "currency", "divisa"]):
-                    col_map.setdefault("currency", c_i)
-                elif "usd" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
+                is_money_hdr = any(k in val for k in [
+                    "cost", "precio", "price", "p.u", "pu", "import", "subtot", "total", "monto", "valor", "neto", "ext price", "extended"
+                ])
+                if "usd" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
                     col_map.setdefault("total_usd", c_i)
                 elif "mxn" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
                     col_map.setdefault("total_mxn", c_i)
@@ -920,8 +1046,26 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
                     col_map.setdefault("cost_usd", c_i)
                 elif "mxn" in val and any(k in val for k in ["cost", "precio", "price", "unit", "p.u", "neto"]):
                     col_map.setdefault("cost_mxn", c_i)
-                elif any(k in val for k in ["costo unit", "precio unit", "unit cost", "unit price", "valor unit", "p.u.", "p.u", "pu", "precio neto", "net price", "precio lista", "costo", "precio", "price"]):
+                elif any(k in val for k in ["costo unit", "precio unit", "p. unit", "unit cost", "unit price", "valor unit", "p.u.", "p.u", "pu", "precio neto", "net price", "precio lista", "costo", "precio", "price"]):
                     col_map.setdefault("cost_generic", c_i)
+                elif any(k in val for k in ["proveed", "vendor", "marca", "brand", "fabricante"]):
+                    col_map.setdefault("vendor", c_i)
+                elif any(k in val for k in ["descrip", "concepto", "producto", "detalle", "specification", "artículo", "articulo", "nombre"]):
+                    col_map.setdefault("description", c_i)
+                elif not is_money_hdr and (
+                    any(k in val for k in ["parte", "part", "sku", "modelo", "model", "código", "codigo", "clave", "n/p", "p/n", "no. parte"])
+                    or re.search(r"\bnp\b", val)
+                ):
+                    col_map.setdefault("part_number", c_i)
+                elif any(k in val for k in ["cant", "qty", "cantidad", "unidades", "pzas", "piezas"]):
+                    col_map.setdefault("qty", c_i)
+                elif not is_money_hdr and ("unitario" not in val) and (
+                    any(k in val for k in ["unidad", "unid.", "unid", "uom"])
+                    or re.search(r"\bunits?\b", val)
+                ):
+                    col_map.setdefault("unit", c_i)
+                elif any(k in val for k in ["moneda", "currency", "divisa"]):
+                    col_map.setdefault("currency", c_i)
             # Requerir al menos descripción/parte + precio/importe para considerar que sí es encabezado de tabla
             if ("description" in col_map or "part_number" in col_map) and any(
                 k in col_map for k in ("cost_usd", "cost_mxn", "cost_generic", "total_usd", "total_mxn", "total_generic")
@@ -947,7 +1091,7 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
 
         vendor = str(row[col_map["vendor"]] if "vendor" in col_map and col_map["vendor"] < len(row) and row[col_map["vendor"]] else ("Dell" if "dell" in desc.lower() else "Proveedor")).strip()
         raw_sku = str(row[col_map["part_number"]] if "part_number" in col_map and col_map["part_number"] < len(row) and row[col_map["part_number"]] else "").strip()
-        part_num = raw_sku if raw_sku else _extract_sku_from_block(desc, [], "", len(items) + 1)
+        desc, part_num = _clean_tabular_desc_and_sku(desc, raw_sku, vendor, len(items) + 1)
         qty_raw = _clean_number(row[col_map["qty"]]) if "qty" in col_map and col_map["qty"] < len(row) else 1.0
         qty = qty_raw if qty_raw > 0 else 1.0
         unit = str(row[col_map["unit"]] if "unit" in col_map and col_map["unit"] < len(row) and row[col_map["unit"]] else "pza").strip()
@@ -1043,9 +1187,8 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
             "agrega esos componentes como viñetas ('- ...') dentro de la descripción de la partida principal correspondiente.\n"
             "3. Ignora por completo encabezados de correo (De, Para, Asunto), direcciones de envío/facturación (ej. Ciudad Juárez, "
             "32472, RFC MTN040706LVA, teléfonos, Régimen Tributario) y fechas de entrega.\n"
-            "4. En 'part_number' coloca el SKU o Número de Parte real del producto/licencia (ej. '210-BNYH', '731-AI7007', 'P3CMI60', 'QBT1250'), "
-            "NUNCA pongas el número de presupuesto o cotización de Dell (ej. 3000208240853.1) como part_number.\n"
-            "5. En 'description' pon el nombre real del equipo o suscripción (NUNCA pongas 'Modelo: 1' ni 'Modelo: 4') seguido de sus viñetas técnicas.\n"
+            "4. En 'part_number' coloca el SKU o Número de Parte EXACTO del producto/licencia tal cual figura en la cotización (ej. '210-BNYH', 'QC24251', 'U8200HF', 'Archer AX55'). Si viene dentro de la descripción cruda, extráelo aquí sin modificarlo y NO pongas el número de cotización/presupuesto.\n"
+            "5. En 'description' procesa y redacta de forma ejecutiva el nombre real del equipo o servicio seguido de sus especificaciones técnicas clave en viñetas ('- ...'). NO pongas texto crudo sin procesar, NO dupliques la marca (ej. nunca 'Dell Dell Pro 24') y NO dejes pegado el número de parte dentro de la descripción si ya está en 'part_number'.\n"
             "Devuelve JSON con: {'detected_currency': 'MXN'|'USD', 'metadata': {'company': str, 'project': str, 'supplier_quote_id': str}, "
             "'items': [{'vendor': str, 'part_number': str, 'description': str, 'qty': number, 'unit': 'pza'|'srv'|'lic', "
             "'cost_type': 'Material'|'MT Service', 'unit_cost': number}]}"
@@ -1059,12 +1202,15 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
             uc = float(it.get("unit_cost", 0) or 0)
             if uc <= 0:
                 continue
+            v_str = str(it.get("vendor") or "Proveedor").strip()
+            pn_str = str(it.get("part_number") or f"SKU-{idx+1:02d}").strip()
+            d_clean, pn_clean = _clean_tabular_desc_and_sku(str(it.get("description") or ""), pn_str, v_str, len(out_items) + 1)
             out_items.append({
                 "section": 1,
                 "code": f"1.{len(out_items)+1}",
-                "vendor": it.get("vendor", "Dell"),
-                "description": it.get("description", ""),
-                "part_number": it.get("part_number", f"SKU-{idx+1:02d}"),
+                "vendor": v_str,
+                "description": d_clean,
+                "part_number": pn_clean,
                 "qty": float(it.get("qty", 1) or 1),
                 "unit": it.get("unit", "pza"),
                 "cost_type": it.get("cost_type", "Material"),
