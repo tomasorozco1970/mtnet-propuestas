@@ -508,54 +508,6 @@ def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str
         return f"{lead}: {items_summary}. {svc_clause}"
 
 
-def _package_presentation_config(items: list, meta: dict, summary: dict, is_en: bool = False) -> Dict[str, Any]:
-    """Calcula la configuración compartida de presentación por paquete u ocultamiento de total."""
-    disp_mode = str(meta.get("economic_display_mode") or "detailed").strip().lower()
-    is_package = disp_mode == "package" and len(items) > 0
-    try:
-        pkg_count = max(1, int(float(meta.get("package_count") or 1)))
-    except (TypeError, ValueError):
-        pkg_count = 1
-    pkg_label = str(meta.get("package_label") or "").strip() or (
-        "Equipment Package" if is_en else "Paquete de Equipamiento"
-    )
-    hide_total = bool(meta.get("hide_total", False))
-    subtotal = float(summary.get("subtotal_sale") or sum(float(it.get("amount", 0) or 0) for it in items))
-    pkg_unit_price = subtotal / pkg_count if pkg_count > 0 else subtotal
-
-    component_lines: list[str] = []
-    short_components: list[str] = []
-    vendors: list[str] = []
-    for it in items:
-        vend = str(it.get("vendor") or "").strip()
-        if vend and vend not in vendors:
-            vendors.append(vend)
-        qty_raw = float(it.get("qty", 0) or 0)
-        unit = str(it.get("unit") or ("ea" if is_en else "pza"))
-        if is_en and unit.lower() == "pza":
-            unit = "ea"
-        per_pkg_qty = qty_raw / pkg_count if (pkg_count > 1 and qty_raw >= pkg_count and qty_raw % pkg_count == 0) else qty_raw
-        qty_str = f"{per_pkg_qty:,.0f}" if per_pkg_qty == int(per_pkg_qty) else f"{per_pkg_qty:,.2f}"
-        first_line = str(it.get("description") or "").splitlines()[0].replace("Modelo:", "").strip()
-        sku = str(it.get("part_number") or "").strip()
-        label_core = first_line if (vend and vend.lower() in first_line.lower()) else f"{vend} {first_line}".strip()
-        sku_suffix = f" ({sku})" if sku else ""
-        component_lines.append(f"• {qty_str} {unit} — {label_core}{sku_suffix}")
-        short_components.append(f"{qty_str} {unit} · {label_core[:46]}")
-
-    return {
-        "is_package": is_package,
-        "pkg_count": pkg_count,
-        "pkg_label": pkg_label,
-        "hide_total": hide_total,
-        "subtotal": subtotal,
-        "pkg_unit_price": pkg_unit_price,
-        "vendors_str": " / ".join(vendors[:3]) or "MTnet",
-        "component_lines": component_lines,
-        "short_components": short_components,
-    }
-
-
 def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor, SLATE_GRAY: RGBColor):
     """
     Formatea el Anexo Técnico con jerarquía visual ejecutiva y profesional:
@@ -1070,18 +1022,10 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         p_sep.paragraph_format.space_before = Pt(0)
         p_sep.paragraph_format.space_after = Pt(4)
 
-    pkg_cfg = _package_presentation_config(items, meta, summary, is_en=is_en)
-    col8_hdr = (
-        f"Package Price ({currency})" if (pkg_cfg["is_package"] and pkg_cfg["hide_total"])
-        else f"Extended ({currency})"
-    ) if is_en else (
-        f"Precio Paquete ({currency})" if (pkg_cfg["is_package"] and pkg_cfg["hide_total"])
-        else f"Monto ({currency})"
-    )
     headers = (
-        ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", col8_hdr]
+        ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
         if is_en
-        else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", f"P. Unitario ({currency})", col8_hdr]
+        else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", f"P. Unitario ({currency})", f"Monto ({currency})"]
     )
     col_widths = [Inches(0.55), Inches(0.65), Inches(3.15), Inches(0.85), Inches(0.50), Inches(0.55), Inches(1.05), Inches(1.15)]
 
@@ -1101,106 +1045,62 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         run.font.bold = True
         run.font.color.rgb = WHITE
 
-    if pkg_cfg["is_package"]:
-        pkg_rows = [
-            [
-                "1",
-                pkg_cfg["vendors_str"],
-                f"{pkg_cfg['pkg_label']}\n" + "\n".join(pkg_cfg["component_lines"]),
-                "BUNDLE" if is_en else "PAQUETE",
-                f"{pkg_cfg['pkg_count']:,.0f}",
-                "pkg" if is_en else "paq",
-                f"${pkg_cfg['pkg_unit_price']:,.2f}",
-                ("Per pkg" if is_en else "Por paq.") if (pkg_cfg["hide_total"] and pkg_cfg["pkg_count"] > 1) else f"${pkg_cfg['pkg_unit_price' if pkg_cfg['hide_total'] else 'subtotal']:,.2f}",
-            ]
+    for idx, item in enumerate(items):
+        row_cells = tbl.add_row().cells
+        bg_hex = "FFFFFF" if idx % 2 == 0 else "F7F9FC"
+        unit_val = str(item.get("unit", "pza"))
+        if is_en and unit_val.lower() == "pza":
+            unit_val = "ea"
+        vals = [
+            str(item.get("code", f"1.{idx+1}")),
+            str(item.get("vendor", "")),
+            str(item.get("description", "")),
+            str(item.get("part_number", "")),
+            f"{float(item.get('qty', 0)):,.0f}",
+            unit_val,
+            f"${float(item.get('unit_price', 0)):,.2f}",
+            f"${float(item.get('amount', 0)):,.2f}",
         ]
-        for idx, vals in enumerate(pkg_rows):
-            row_cells = tbl.add_row().cells
-            for c_i, val in enumerate(vals):
-                row_cells[c_i].width = col_widths[c_i]
-                _set_cell_background(row_cells[c_i], "FFFFFF")
-                _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
-                p = row_cells[c_i].paragraphs[0]
-                if c_i in (6, 7):
-                    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                elif c_i in (0, 1, 3, 4, 5):
-                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                else:
-                    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                run = p.add_run(val)
-                run.font.name = "Inter Tight Light"
-                run.font.size = Pt(8.5 if c_i == 2 and len(val) > 120 else 9.0)
-                run.font.bold = c_i in (0, 6, 7)
-                run.font.color.rgb = DARK_NAVY
-    else:
-        for idx, item in enumerate(items):
-            row_cells = tbl.add_row().cells
-            bg_hex = "FFFFFF" if idx % 2 == 0 else "F7F9FC"
-            unit_val = str(item.get("unit", "pza"))
-            if is_en and unit_val.lower() == "pza":
-                unit_val = "ea"
-            vals = [
-                str(item.get("code", f"1.{idx+1}")),
-                str(item.get("vendor", "")),
-                str(item.get("description", "")),
-                str(item.get("part_number", "")),
-                f"{float(item.get('qty', 0)):,.0f}",
-                unit_val,
-                f"${float(item.get('unit_price', 0)):,.2f}",
-                ("Unit only" if is_en else "Solo P.U.") if pkg_cfg["hide_total"] else f"${float(item.get('amount', 0)):,.2f}",
-            ]
-            for c_i, val in enumerate(vals):
-                row_cells[c_i].width = col_widths[c_i]
-                _set_cell_background(row_cells[c_i], bg_hex)
-                _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
-                p = row_cells[c_i].paragraphs[0]
-                if c_i in (6, 7):
-                    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                elif c_i in (0, 1, 3, 4, 5):
-                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                else:
-                    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                run = p.add_run(val)
-                run.font.name = "Inter Tight Light"
-                run.font.size = Pt(8.5 if c_i == 2 and len(val) > 120 else 9.0)
-                run.font.bold = c_i in (0, 7)
-                run.font.color.rgb = DARK_NAVY
+        for c_i, val in enumerate(vals):
+            row_cells[c_i].width = col_widths[c_i]
+            _set_cell_background(row_cells[c_i], bg_hex)
+            _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
+            p = row_cells[c_i].paragraphs[0]
+            if c_i in (6, 7):
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            elif c_i in (0, 1, 3, 4, 5):
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            else:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            run = p.add_run(val)
+            run.font.name = "Inter Tight Light"
+            run.font.size = Pt(8.5 if c_i == 2 and len(val) > 120 else 9.0)
+            run.font.bold = c_i in (0, 7)
+            run.font.color.rgb = DARK_NAVY
 
-    if not pkg_cfg["hide_total"]:
-        sub_cells = tbl.add_row().cells
-        for c_i in range(6):
-            _set_cell_background(sub_cells[c_i], "EEF0F5")
-        _set_cell_background(sub_cells[6], "0057FE")
-        _set_cell_background(sub_cells[7], "0056FF")
-        _set_cell_margins(sub_cells[6], 90, 90, 80, 80)
-        _set_cell_margins(sub_cells[7], 90, 90, 80, 80)
+    sub_cells = tbl.add_row().cells
+    for c_i in range(6):
+        _set_cell_background(sub_cells[c_i], "EEF0F5")
+    _set_cell_background(sub_cells[6], "0057FE")
+    _set_cell_background(sub_cells[7], "0056FF")
+    _set_cell_margins(sub_cells[6], 90, 90, 80, 80)
+    _set_cell_margins(sub_cells[7], 90, 90, 80, 80)
 
-        p_sub_lbl = sub_cells[6].paragraphs[0]
-        p_sub_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        r_sub_lbl = p_sub_lbl.add_run(f"Subtotal ({currency})")
-        r_sub_lbl.font.name = "Space Grotesk"
-        r_sub_lbl.font.size = Pt(9.5)
-        r_sub_lbl.font.bold = True
-        r_sub_lbl.font.color.rgb = WHITE
+    p_sub_lbl = sub_cells[6].paragraphs[0]
+    p_sub_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    r_sub_lbl = p_sub_lbl.add_run(f"Subtotal ({currency})")
+    r_sub_lbl.font.name = "Space Grotesk"
+    r_sub_lbl.font.size = Pt(9.5)
+    r_sub_lbl.font.bold = True
+    r_sub_lbl.font.color.rgb = WHITE
 
-        p_sub_val = sub_cells[7].paragraphs[0]
-        p_sub_val.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        r_sub_val = p_sub_val.add_run(f"${float(summary.get('subtotal_sale', 0)):,.2f}")
-        r_sub_val.font.name = "Inter Tight Light"
-        r_sub_val.font.size = Pt(10.0)
-        r_sub_val.font.bold = True
-        r_sub_val.font.color.rgb = WHITE
-    else:
-        p_hide_note = add_styled_para(
-            (
-                f"Unit/package pricing expressed in {currency} before 16% VAT (grand total omitted as requested)."
-                if is_en
-                else f"Precios por paquete/unidad expresados en {currency} antes de IVA (16%) (sin total general consolidado)."
-            ),
-            size=8.5, bold=False, color=SLATE_GRAY, font_name="Inter Tight Light", space_before=4, space_after=4
-        )
-        for r in p_hide_note.runs:
-            r.font.italic = True
+    p_sub_val = sub_cells[7].paragraphs[0]
+    p_sub_val.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    r_sub_val = p_sub_val.add_run(f"${float(summary.get('subtotal_sale', 0)):,.2f}")
+    r_sub_val.font.name = "Inter Tight Light"
+    r_sub_val.font.size = Pt(10.0)
+    r_sub_val.font.bold = True
+    r_sub_val.font.color.rgb = WHITE
 
     # 5. Condiciones Comerciales y Supuestos Técnicos
     raw_pay_terms = [
@@ -1544,7 +1444,6 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         or build_turnkey_narrative(active_items, meta, is_en)
     )
 
-    pkg_cfg = _package_presentation_config(active_items, meta, summary, is_en=is_en)
     display_rows = []
 
     def _clean_item_row_label(it: Dict[str, Any]) -> str:
@@ -1561,40 +1460,18 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         unit = it.get("unit", "ea" if is_en else "pza")
         return f"{code} {item_name[:56]} ({qty} {unit})".strip()
 
-    if pkg_cfg["is_package"]:
-        pkg_unit_tag = "pkg" if is_en else "paq"
-        display_rows.append((
-            f"{pkg_cfg['pkg_label']} ({pkg_cfg['pkg_count']} {pkg_unit_tag})",
-            f"${pkg_cfg['pkg_unit_price']:,.2f}",
-        ))
-        incl_tag = "Included" if is_en else "Incluido"
-        for comp in pkg_cfg["short_components"][:3]:
-            display_rows.append((f"  • {comp[:56]}", incl_tag))
-        while len(display_rows) < 4:
-            display_rows.append(("—", ""))
+    if len(active_items) <= 4:
+        for it in active_items:
+            display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
     else:
-        if len(active_items) <= 4:
-            for it in active_items:
-                val_col = (
-                    f"${float(it.get('unit_price', 0)):,.2f} c/u"
-                    if pkg_cfg["hide_total"]
-                    else f"${float(it.get('amount', 0)):,.2f}"
-                )
-                display_rows.append((_clean_item_row_label(it), val_col))
-        else:
-            for it in active_items[:3]:
-                val_col = (
-                    f"${float(it.get('unit_price', 0)):,.2f} c/u"
-                    if pkg_cfg["hide_total"]
-                    else f"${float(it.get('amount', 0)):,.2f}"
-                )
-                display_rows.append((_clean_item_row_label(it), val_col))
-            rest_amt = sum(float(x.get("amount", 0)) for x in active_items[3:])
-            add_lbl = f"Additional items ({len(active_items) - 3} complementary items)" if is_en else f"Partidas adicionales ({len(active_items) - 3} conceptos complementarios)"
-            display_rows.append((add_lbl, ("—" if pkg_cfg["hide_total"] else f"${rest_amt:,.2f}")))
+        for it in active_items[:3]:
+            display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
+        rest_amt = sum(float(x.get("amount", 0)) for x in active_items[3:])
+        add_lbl = f"Additional items ({len(active_items) - 3} complementary items)" if is_en else f"Partidas adicionales ({len(active_items) - 3} conceptos complementarios)"
+        display_rows.append((add_lbl, f"${rest_amt:,.2f}"))
 
-        while len(display_rows) < 4:
-            display_rows.append(("—", "" if pkg_cfg["hide_total"] else "$0.00"))
+    while len(display_rows) < 4:
+        display_rows.append(("—", "$0.00"))
 
     for r_i, (c_sh, a_sh) in enumerate(row_shape_pairs):
         _replace_shape_text(_find_shape_by_name(s12, c_sh), display_rows[r_i][0])
@@ -1611,19 +1488,8 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         warranty_footer_en = f"Scope: {scope}. Equipment/licensing supply strictly as itemized."
         warranty_footer_es = f"Alcance: {scope}. Suministro conforme a las partidas y supuestos de la propuesta."
 
-    if pkg_cfg["hide_total"]:
-        if pkg_cfg["is_package"]:
-            bar_lbl = f"PACKAGE UNIT PRICE ({currency})" if is_en else f"PRECIO UNITARIO POR PAQUETE ({currency})"
-            bar_val = f"${pkg_cfg['pkg_unit_price']:,.2f}"
-        else:
-            bar_lbl = f"UNIT PRICING ({currency})" if is_en else f"PRECIOS UNITARIOS ({currency})"
-            bar_val = "Before 16% VAT" if is_en else "Antes de IVA"
-    else:
-        bar_lbl = f"CONSOLIDATED SUBTOTAL ({currency})" if is_en else f"SUBTOTAL CONSOLIDADO ({currency})"
-        bar_val = f"${float(summary.get('subtotal_sale', 0)):,.2f}"
-
-    _replace_shape_text(_find_shape_by_name(s12, "Text 24"), bar_lbl)
-    _replace_shape_text(_find_shape_by_name(s12, "Text 25"), bar_val)
+    _replace_shape_text(_find_shape_by_name(s12, "Text 24"), f"CONSOLIDATED SUBTOTAL ({currency})" if is_en else f"SUBTOTAL CONSOLIDADO ({currency})")
+    _replace_shape_text(_find_shape_by_name(s12, "Text 25"), f"${float(summary.get('subtotal_sale', 0)):,.2f}")
     _replace_shape_text(
         _find_shape_by_name(s12, "Text 26"),
         (

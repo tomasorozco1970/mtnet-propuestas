@@ -1794,54 +1794,6 @@ def _sanitize_cabling_annexes(annexes: Dict[str, Any], pref_brand: str = "Pandui
     return _clean_val(annexes)
 
 
-def _detect_presentation_options_from_text(prompt: str, valid_items: List[Dict[str, Any]], meta: Dict[str, Any]) -> Dict[str, Any]:
-    low = (prompt or "").lower()
-    word_nums = {
-        "un": 1, "uno": 1, "una": 1,
-        "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
-        "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
-    }
-    disp_mode = str(meta.get("economic_display_mode") or "detailed").strip().lower()
-    pkg_label = str(meta.get("package_label") or "").strip()
-    pkg_count = int(float(meta.get("package_count") or 1)) if meta.get("package_count") else 1
-    hide_total = bool(meta.get("hide_total", False))
-
-    units_per_pkg = 0
-    if any(k in low for k in ["por paquete", "en paquete", "paquete de", "paquetes de", "como paquete", "solo paquete", "bundle"]):
-        disp_mode = "package"
-        m_num = re.search(r"paquetes?\s+de\s+(\d+|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s*(unidades|equipos|piezas|pzas)?", low)
-        if m_num:
-            raw_n = m_num.group(1)
-            units_per_pkg = int(raw_n) if raw_n.isdigit() else word_nums.get(raw_n, 0)
-        if not pkg_label:
-            if units_per_pkg > 0:
-                pkg_label = f"Paquete de {units_per_pkg} unidades"
-            else:
-                pkg_label = "Paquete de Equipamiento"
-        if units_per_pkg > 0 and valid_items:
-            max_qty = max(int(float(it.get("qty") or 1)) for it in valid_items)
-            if max_qty > units_per_pkg and max_qty % units_per_pkg == 0:
-                pkg_count = max_qty // units_per_pkg
-            elif max_qty > units_per_pkg:
-                pkg_count = max(1, round(max_qty / units_per_pkg))
-            else:
-                pkg_count = 1
-
-    if any(k in low for k in [
-        "no pongas total", "no poner el total", "sin total", "ocultar total", "oculta el total",
-        "no muestres el total", "no mostrar total", "sin gran total", "sin el total", "solo los paquetes"
-    ]):
-        hide_total = True
-
-    return {
-        "economic_display_mode": disp_mode if disp_mode in ("detailed", "package") else "detailed",
-        "package_label": pkg_label,
-        "package_count": max(1, pkg_count),
-        "units_per_package": units_per_pkg,
-        "hide_total": hide_total,
-    }
-
-
 def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "") -> Dict[str, Any]:
     """
     Transforma el dictado por voz / instrucciones de chat y las partidas cotizadas
@@ -1968,10 +1920,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"4. CONDICIONES COMERCIALES: Si el tiempo de entrega o hitos de pago (payment_terms_1/2/3) NO aparecen en metadata/dictado/cajas existentes, coloca literalmente '{'To be confirmed' if is_en else 'Por definir'}'. NO inventes '6-8 semanas' ni porcentajes '40%/40%/20%'.\n"
             f"5. ALCANCE ({scope}): {'ESTE PROYECTO ES SOLO SUMINISTRO (NO incluye servicios ni instalación). NO afirmes llave en mano, instalación en sitio, configuración, ni puesta en marcha.' if supply_only else 'Solo menciona instalación, configuración o soporte si está respaldado por partidas de servicio o el alcance.'}\n"
             f"6. NO menciones normas de cableado estructurado pasivo (TIA-568/Fluke) salvo que haya partidas de cableado explícitas.\n"
-            f"7. PRESENTACIÓN POR PAQUETES Y TOTALES: Si el dictado del usuario pide agrupar por paquetes (ej. 'paquete de 3 unidades') o no mostrar/ocultar el total general, refleja esa estructura en los textos Y devuelve 'presentation_options' con economic_display_mode='package', package_label (ej. 'Paquete de 3 unidades'), package_count (entero >= 1), y hide_total=true si pidió no poner el total.\n"
+            f"7. DETALLES DEL DICTADO (ej. paquetes o modalidad de entrega): Si el dictado del usuario explica cómo se agrupan o conforman los equipos en la descripción (ej. 'armado por paquete de 3 unidades'), redáctalo con claridad en los textos de Word, PPTX y notas, respetando siempre las partidas y totales reales de la cotización.\n"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
-            "'presentation_options': {'economic_display_mode': 'detailed'|'package', 'package_label': str, 'package_count': int, 'hide_total': bool}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
             "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
@@ -1981,8 +1932,6 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'justification_footer': str}, "
             "'assistant_reply': str}"
         )
-
-    inferred_pres = _detect_presentation_options_from_text(prompt_raw, valid_items, meta)
 
     ai_res = _call_gemini_json(
         system_instruction=sys_inst,
@@ -2003,24 +1952,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     explicit_deliv = str(meta.get("delivery_weeks") or existing_xl_in.get("delivery_time") or "").strip()
 
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
-        ai_pres = ai_res.get("presentation_options") or {}
-        det_units_per_pkg = int(inferred_pres.get("units_per_package") or 0)
-        resolved_pkg_count = (
-            inferred_pres["package_count"]
-            if det_units_per_pkg > 0
-            else max(1, int(float(ai_pres.get("package_count") or inferred_pres["package_count"] or 1)))
-        )
-        final_pres = {
-            "economic_display_mode": (
-                "package"
-                if (ai_pres.get("economic_display_mode") == "package" or inferred_pres["economic_display_mode"] == "package")
-                else "detailed"
-            ),
-            "package_label": str(ai_pres.get("package_label") or inferred_pres["package_label"] or "").strip(),
-            "package_count": resolved_pkg_count,
-            "hide_total": bool(ai_pres.get("hide_total") or inferred_pres["hide_total"]),
-        }
-        new_meta = {**meta, **(ai_res.get("metadata") or {}), **final_pres}
+        new_meta = {**meta, **(ai_res.get("metadata") or {})}
         default_pay = {
             "delivery_time": explicit_deliv or tbd_label,
             "payment_terms_1": str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label,
@@ -2461,10 +2393,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         annexes_out = _sanitize_cabling_annexes(annexes_out, pref_brand, tray_brand)
 
     annexes_out["user_prompt"] = prompt_raw
-    meta_out = {**meta, **inferred_pres}
 
     return {
-        "metadata": meta_out,
+        "metadata": meta,
         "annexes": annexes_out,
         "assistant_reply": reply_msg,
     }

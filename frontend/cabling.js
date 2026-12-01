@@ -56,10 +56,6 @@ const CLEAN_CABLING_STATE = {
     validity_days: 15,
     credit_days: 30,
     delivery_weeks: "Por definir",
-    economic_display_mode: "detailed",
-    package_label: "",
-    package_count: 1,
-    hide_total: false,
   },
   currency_control: {
     dof_rate: 18.54,
@@ -881,10 +877,6 @@ function syncStateFromUI(triggerRecalc = true) {
   if (document.getElementById("meta-credit")) m.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
   if (document.getElementById("meta-author")) m.created_by = document.getElementById("meta-author").value;
   if (document.getElementById("meta-email")) m.author_email = document.getElementById("meta-email").value;
-  if (document.getElementById("meta-econ-mode")) m.economic_display_mode = document.getElementById("meta-econ-mode").value || "detailed";
-  if (document.getElementById("meta-pkg-label")) m.package_label = document.getElementById("meta-pkg-label").value.trim();
-  if (document.getElementById("meta-pkg-count")) m.package_count = Math.max(1, parseInt(document.getElementById("meta-pkg-count").value || 1, 10));
-  if (document.getElementById("meta-hide-total")) m.hide_total = Boolean(document.getElementById("meta-hide-total").checked);
 
   const curCtrl = appState.currency_control;
   if (document.getElementById("ctrl-dof-rate")) curCtrl.dof_rate = parseFloat(document.getElementById("ctrl-dof-rate").value || 18.54);
@@ -932,10 +924,6 @@ function populateUIFromState() {
     if (document.getElementById("meta-credit")) document.getElementById("meta-credit").value = m.credit_days || 30;
     if (document.getElementById("meta-author")) document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
     if (document.getElementById("meta-email")) document.getElementById("meta-email").value = m.author_email || "torozco@mtnet.com.mx";
-    if (document.getElementById("meta-econ-mode")) document.getElementById("meta-econ-mode").value = m.economic_display_mode || "detailed";
-    if (document.getElementById("meta-pkg-label")) document.getElementById("meta-pkg-label").value = m.package_label || "";
-    if (document.getElementById("meta-pkg-count")) document.getElementById("meta-pkg-count").value = m.package_count || 1;
-    if (document.getElementById("meta-hide-total")) document.getElementById("meta-hide-total").checked = Boolean(m.hide_total);
 
     const curCtrl = appState.currency_control;
     if (document.getElementById("ctrl-dof-rate")) document.getElementById("ctrl-dof-rate").value = curCtrl.dof_rate || 18.54;
@@ -1817,18 +1805,6 @@ async function generateTechnicalNarrative() {
         if (data.metadata.company) appState.metadata.company = data.metadata.company;
         if (data.metadata.project) appState.metadata.project = data.metadata.project;
         if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
-        if (data.metadata.economic_display_mode) {
-          appState.metadata.economic_display_mode = data.metadata.economic_display_mode;
-        }
-        if (data.metadata.package_label) {
-          appState.metadata.package_label = data.metadata.package_label;
-        }
-        if (data.metadata.package_count) {
-          appState.metadata.package_count = Math.max(1, parseInt(data.metadata.package_count, 10) || 1);
-        }
-        if (typeof data.metadata.hide_total === "boolean") {
-          appState.metadata.hide_total = data.metadata.hide_total;
-        }
       }
 
       if (data.annexes) {

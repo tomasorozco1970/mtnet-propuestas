@@ -1350,10 +1350,6 @@ def convert_scs_bom_to_mtnet_proposal(
             "validity_days": int(metadata.get("validity_days", 15)),
             "credit_days": int(metadata.get("credit_days", 30)),
             "language": metadata.get("language", "Español"),
-            "economic_display_mode": metadata.get("economic_display_mode", "detailed"),
-            "package_label": metadata.get("package_label", ""),
-            "package_count": int(float(metadata.get("package_count") or 1)),
-            "hide_total": bool(metadata.get("hide_total", False)),
         },
         "items": items,
         "annexes": {
