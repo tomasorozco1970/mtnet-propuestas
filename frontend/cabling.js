@@ -863,6 +863,12 @@ function syncStateFromUI(triggerRecalc = true) {
   } else if (document.getElementById("meta-delivery-weeks")) {
     m.delivery_weeks = document.getElementById("meta-delivery-weeks").value;
   }
+  if (m.delivery_weeks) {
+    if (!appState.annexes) appState.annexes = {};
+    if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
+    appState.annexes.excel_notes.delivery_time = m.delivery_weeks;
+    if (document.getElementById("narrative-delivery")) document.getElementById("narrative-delivery").value = m.delivery_weeks;
+  }
 
   // Moneda
   if (document.getElementById("scs-currency")) {
@@ -1827,7 +1833,12 @@ async function generateTechnicalNarrative() {
       }
       showToast("¡Narrativa técnica oficial generada y sincronizada!");
     } else {
-      showToast("Error al generar la narrativa técnica.");
+      let msg = "Error al generar la narrativa técnica.";
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
   } catch (err) {
     console.error("Error generating technical narrative:", err);
@@ -1835,6 +1846,24 @@ async function generateTechnicalNarrative() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+function buildCompactAnnexItemsJson() {
+  return JSON.stringify(
+    (appState.items || []).slice(0, 15).map((it) => ({
+      vendor: it.vendor || "",
+      part_number: it.part_number || "",
+      description: String(it.description || "").slice(0, 180),
+      qty: it.qty || 0,
+      unit: it.unit || "pza",
+      cost_type: it.cost_type || "Material",
+    }))
+  );
+}
+
+function isTbdLabelValue(val) {
+  const s = String(val || "").trim().toLowerCase();
+  return !s || s === "por definir" || s === "to be confirmed" || s === "tbd" || s === "n/a";
 }
 
 async function uploadAnnexFile() {
@@ -1848,6 +1877,8 @@ async function uploadAnnexFile() {
   const fd = new FormData();
   fd.append("file", fileEl.files[0]);
   fd.append("target_scope", scope);
+  fd.append("language", appState.metadata.language || "Español");
+  fd.append("items_json", buildCompactAnnexItemsJson());
   try {
     const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
     if (resp.ok) {
@@ -1880,6 +1911,8 @@ async function processAnnexText() {
     const fd = new FormData();
     fd.append("raw_text", raw);
     fd.append("target_scope", scope);
+    fd.append("language", appState.metadata.language || "Español");
+    fd.append("items_json", buildCompactAnnexItemsJson());
     const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
     if (resp.ok) {
       const data = await resp.json();
@@ -1900,8 +1933,24 @@ async function processAnnexText() {
 
 function applyParsedAnnex(data, scope) {
   if (!appState.annexes) appState.annexes = {};
+  if (data.raw_text) {
+    appState.annexes.raw_text = data.raw_text;
+  }
   if ((scope === "all" || scope === "excel") && data.excel_notes) {
-    appState.annexes.excel_notes = { ...(appState.annexes.excel_notes || {}), ...data.excel_notes };
+    const prevXl = appState.annexes.excel_notes || {};
+    const nextXl = { ...prevXl };
+    Object.entries(data.excel_notes).forEach(([k, v]) => {
+      const vStr = String(v || "").trim();
+      if (!vStr) return;
+      if (["delivery_time", "payment_terms_1", "payment_terms_2", "payment_terms_3"].includes(k)) {
+        if (!isTbdLabelValue(prevXl[k]) && isTbdLabelValue(vStr)) return;
+      }
+      nextXl[k] = vStr;
+    });
+    appState.annexes.excel_notes = nextXl;
+    if (nextXl.delivery_time && !isTbdLabelValue(nextXl.delivery_time)) {
+      appState.metadata.delivery_weeks = nextXl.delivery_time;
+    }
   }
   if ((scope === "all" || scope === "word") && data.word_details) {
     appState.annexes.word_details = { ...(appState.annexes.word_details || {}), ...data.word_details };
@@ -1919,6 +1968,11 @@ function populateNarrativeUI() {
   const xn = appState.annexes.excel_notes || {};
   const pd = appState.annexes.pptx_details || {};
 
+  const voiceEl = document.getElementById("scs-voice-prompt");
+  if (voiceEl && typeof appState.annexes.user_prompt === "string" && appState.annexes.user_prompt.trim()) {
+    voiceEl.value = appState.annexes.user_prompt;
+  }
+
   if (document.getElementById("narrative-antecedentes")) {
     document.getElementById("narrative-antecedentes").value = wd.antecedentes || "";
   }
@@ -1934,15 +1988,37 @@ function populateNarrativeUI() {
   if (document.getElementById("narrative-assumptions")) {
     document.getElementById("narrative-assumptions").value = xn.technical_assumptions || "";
   }
+  if (document.getElementById("narrative-delivery")) {
+    document.getElementById("narrative-delivery").value = xn.delivery_time || (appState.metadata && appState.metadata.delivery_weeks) || "";
+  }
+  if (document.getElementById("narrative-pay1")) {
+    document.getElementById("narrative-pay1").value = xn.payment_terms_1 || "";
+  }
+  if (document.getElementById("narrative-pay2")) {
+    document.getElementById("narrative-pay2").value = xn.payment_terms_2 || "";
+  }
+  if (document.getElementById("narrative-pay3")) {
+    document.getElementById("narrative-pay3").value = xn.payment_terms_3 || "";
+  }
   if (document.getElementById("narrative-steps")) {
     document.getElementById("narrative-steps").value = (pd.steps || [])
       .map((st) => (Array.isArray(st) ? `${st[0] || ""} | ${st[1] || ""}` : `${st.title || ""} | ${st.desc || ""}`))
       .filter((s) => s.replace("|", "").trim())
       .join("\n");
   }
+  if (document.getElementById("narrative-p-cover-title")) document.getElementById("narrative-p-cover-title").value = pd.cover_title || "";
+  if (document.getElementById("narrative-p-cover-sub")) document.getElementById("narrative-p-cover-sub").value = pd.cover_subtitle || "";
+  if (document.getElementById("narrative-p-headline")) document.getElementById("narrative-p-headline").value = pd.summary_headline || "";
+  if (document.getElementById("narrative-p-p1-title")) document.getElementById("narrative-p-p1-title").value = pd.pillar_1_title || "";
+  if (document.getElementById("narrative-p-p1-desc")) document.getElementById("narrative-p-p1-desc").value = pd.pillar_1_desc || "";
+  if (document.getElementById("narrative-p-p2-title")) document.getElementById("narrative-p-p2-title").value = pd.pillar_2_title || "";
+  if (document.getElementById("narrative-p-p2-desc")) document.getElementById("narrative-p-p2-desc").value = pd.pillar_2_desc || "";
+  if (document.getElementById("narrative-p-current")) document.getElementById("narrative-p-current").value = (pd.current_situation || []).join("\n");
+  if (document.getElementById("narrative-p-proposed")) document.getElementById("narrative-p-proposed").value = (pd.proposed_solution || []).join("\n");
+  if (document.getElementById("narrative-p-seq-title")) document.getElementById("narrative-p-seq-title").value = pd.sequence_title || "";
 }
 
-function syncNarrativeToState() {
+function syncNarrativeToState(sourceTag) {
   if (!appState.annexes) appState.annexes = {};
   if (!appState.annexes.word_details) appState.annexes.word_details = {};
   if (!appState.annexes.excel_notes) appState.annexes.excel_notes = {};
@@ -1957,10 +2033,22 @@ function syncNarrativeToState() {
   if (document.getElementById("narrative-justificacion")) {
     const justVal = document.getElementById("narrative-justificacion").value;
     wd.justificacion_tecnica = justVal;
-    pd.justification_desc = justVal;
+    wd.justificacion = justVal;
   }
   if (document.getElementById("narrative-entregables")) wd.entregables = document.getElementById("narrative-entregables").value;
   if (document.getElementById("narrative-assumptions")) xn.technical_assumptions = document.getElementById("narrative-assumptions").value;
+  if (document.getElementById("narrative-delivery")) {
+    const delVal = document.getElementById("narrative-delivery").value;
+    xn.delivery_time = delVal;
+    if (String(delVal || "").trim()) {
+      appState.metadata.delivery_weeks = delVal.trim();
+      if (document.getElementById("scs-delivery-weeks")) document.getElementById("scs-delivery-weeks").value = delVal.trim();
+      if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = delVal.trim();
+    }
+  }
+  if (document.getElementById("narrative-pay1")) xn.payment_terms_1 = document.getElementById("narrative-pay1").value;
+  if (document.getElementById("narrative-pay2")) xn.payment_terms_2 = document.getElementById("narrative-pay2").value;
+  if (document.getElementById("narrative-pay3")) xn.payment_terms_3 = document.getElementById("narrative-pay3").value;
   if (document.getElementById("narrative-steps")) {
     pd.steps = document.getElementById("narrative-steps").value
       .split("\n")
@@ -1972,6 +2060,25 @@ function syncNarrativeToState() {
           ? [ln.slice(0, pipeIdx).trim(), ln.slice(pipeIdx + 1).trim()]
           : [ln, ""];
       });
+  }
+  if (document.getElementById("narrative-p-cover-title")) pd.cover_title = document.getElementById("narrative-p-cover-title").value;
+  if (document.getElementById("narrative-p-cover-sub")) pd.cover_subtitle = document.getElementById("narrative-p-cover-sub").value;
+  if (document.getElementById("narrative-p-headline")) pd.summary_headline = document.getElementById("narrative-p-headline").value;
+  if (document.getElementById("narrative-p-p1-title")) pd.pillar_1_title = document.getElementById("narrative-p-p1-title").value;
+  if (document.getElementById("narrative-p-p1-desc")) pd.pillar_1_desc = document.getElementById("narrative-p-p1-desc").value;
+  if (document.getElementById("narrative-p-p2-title")) pd.pillar_2_title = document.getElementById("narrative-p-p2-title").value;
+  if (document.getElementById("narrative-p-p2-desc")) pd.pillar_2_desc = document.getElementById("narrative-p-p2-desc").value;
+  if (document.getElementById("narrative-p-current")) {
+    pd.current_situation = document.getElementById("narrative-p-current").value.split("\n").filter((x) => x.trim());
+  }
+  if (document.getElementById("narrative-p-proposed")) {
+    pd.proposed_solution = document.getElementById("narrative-p-proposed").value.split("\n").filter((x) => x.trim());
+  }
+  if (document.getElementById("narrative-p-seq-title")) pd.sequence_title = document.getElementById("narrative-p-seq-title").value.trim();
+  if (sourceTag === "justification") {
+    pd.justification_bullets = [];
+    pd.justification_footer = "";
+    delete pd.justification_desc;
   }
   touchProjectVersion();
 }

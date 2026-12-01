@@ -621,7 +621,7 @@
                 </button>
               </div>
             </div>
-            <textarea id="chat-voice-input" class="form-control" rows="2" placeholder="Haz clic en '🎙️ Hablar / Dictar a Viva Voz' o escribe aquí (ej. 'Es una solución de servidores locales para inteligencia artificial para el Gobierno del Estado de Coahuila, para automatizar el análisis de carpetas y detectar discrepancias con soberanía de datos...')"></textarea>
+            <textarea id="chat-voice-input" class="form-control" rows="2" placeholder="Haz clic en '🎙️ Hablar / Dictar a Viva Voz' o escribe aquí (ej. 'Suministro de equipos para renovación tecnológica de oficinas, entrega en 4 semanas, armados por paquete de 3 unidades...')"></textarea>
             <div id="chat-assistant-reply" class="chat-reply-bubble"></div>
           </div>
 
@@ -705,7 +705,7 @@
             </div>
             <div class="form-group">
               <label>Justificación Tecnológica y Valor Operativo</label>
-              <textarea id="anx-w-justificacion" class="form-control" rows="4" oninput="syncAnnexFromUI()"></textarea>
+              <textarea id="anx-w-justificacion" class="form-control" rows="4" oninput="syncAnnexFromUI('justification')"></textarea>
             </div>
             <div class="form-group">
               <label>Alcance Técnico Detallado (Viñetas estructuradas)</label>
@@ -739,13 +739,13 @@
             </div>
             <div class="form-group">
               <label>Frente 01 — Título y Descripción (Slide 2)</label>
-              <input type="text" id="anx-p-p1-title" class="form-control" style="margin-bottom:4px;" oninput="syncAnnexFromUI()" />
-              <textarea id="anx-p-p1-desc" class="form-control" rows="2" oninput="syncAnnexFromUI()"></textarea>
+              <input type="text" id="anx-p-p1-title" class="form-control" style="margin-bottom:4px;" oninput="syncAnnexFromUI('justification')" />
+              <textarea id="anx-p-p1-desc" class="form-control" rows="2" oninput="syncAnnexFromUI('justification')"></textarea>
             </div>
             <div class="form-group">
               <label>Frente 02 — Título y Descripción (Slide 2)</label>
-              <input type="text" id="anx-p-p2-title" class="form-control" style="margin-bottom:4px;" oninput="syncAnnexFromUI()" />
-              <textarea id="anx-p-p2-desc" class="form-control" rows="2" oninput="syncAnnexFromUI()"></textarea>
+              <input type="text" id="anx-p-p2-title" class="form-control" style="margin-bottom:4px;" oninput="syncAnnexFromUI('justification')" />
+              <textarea id="anx-p-p2-desc" class="form-control" rows="2" oninput="syncAnnexFromUI('justification')"></textarea>
             </div>
             <div class="form-group">
               <label>Puntos Situación Actual (Slide 4 - 1 por línea)</label>
@@ -753,7 +753,7 @@
             </div>
             <div class="form-group">
               <label>Puntos Solución Propuesta (Slide 4 - 1 por línea)</label>
-              <textarea id="anx-p-proposed" class="form-control" rows="3" oninput="syncAnnexFromUI()"></textarea>
+              <textarea id="anx-p-proposed" class="form-control" rows="3" oninput="syncAnnexFromUI('justification')"></textarea>
             </div>
             <div class="form-group">
               <label>Título Secuencia Slide Final (PPTX)</label>
@@ -1317,6 +1317,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261201_v15" onerror="this.src='app.js?v=20261201_v15'"></script>
+  <script src="/assets/app.js?v=20261201_v16" onerror="this.src='app.js?v=20261201_v16'"></script>
 </body>
 </html>

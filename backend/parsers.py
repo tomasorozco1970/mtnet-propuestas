@@ -1519,8 +1519,18 @@ def _clean_annex_noise_lines(text: str) -> str:
     return cleaned
 
 
-def parse_annex_content(filename: str, content: bytes, target_scope: str = "all") -> Dict[str, Any]:
+def parse_annex_content(
+    filename: str,
+    content: bytes,
+    target_scope: str = "all",
+    language: str = "Español",
+    items: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     fname = filename.lower()
+    lang_l = str(language or "Español").strip().lower()
+    is_en = lang_l.startswith("ingl") or lang_l.startswith("en")
+    tbd_label = "To be confirmed" if is_en else "Por definir"
+    target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
     paragraphs: List[str] = []
 
     if fname.endswith(".pdf"):
@@ -1582,16 +1592,30 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         full_text,
         re.IGNORECASE,
     )
-    delivery_time = delivery_match.group(1) if delivery_match else "Por definir"
+    delivery_time = delivery_match.group(1) if delivery_match else tbd_label
+
+    items_preview = []
+    for it in (items or [])[:15]:
+        if not isinstance(it, dict):
+            continue
+        items_preview.append({
+            "vendor": it.get("vendor", ""),
+            "part_number": it.get("part_number", ""),
+            "description": str(it.get("description", ""))[:180],
+            "qty": it.get("qty", 0),
+            "unit": it.get("unit", ""),
+            "cost_type": it.get("cost_type", "Material"),
+        })
 
     sys_inst = (
         "Eres el Director de Ingeniería Preventa de MTnet Services. "
-        "Analiza el documento o fragmento de Anexo Técnico proporcionado por el usuario y organízalo fielmente "
-        "en las tres salidas comerciales (Excel, Word y Presentación Ejecutiva).\n"
+        "Analiza el documento o fragmento de Anexo Técnico proporcionado por el usuario (y las partidas cotizadas si se incluyen) "
+        "y organízalo fielmente en las tres salidas comerciales (Excel, Word y Presentación Ejecutiva).\n"
+        f"IDIOMA OBLIGATORIO DE TODA LA SALIDA: {target_lang_name}.\n"
         "REGLAS ESTRICTAS:\n"
-        "1. Basa TODA la información EXCLUSIVAMENTE en el texto del anexo proporcionado. "
-        "PROHIBIDO inventar hardware, GPUs, 100GbE, ProSupport Plus, Milvus, certificaciones o porcentajes de pago que no estén en el texto.\n"
-        "2. Si el texto no menciona tiempo de entrega o hitos de pago, usa literalmente 'Por definir'.\n"
+        "1. Basa TODA la información EXCLUSIVAMENTE en el texto del anexo proporcionado y las partidas activas. "
+        "PROHIBIDO inventar hardware, GPUs, 100GbE, ProSupport Plus, Milvus, soberanía de datos, certificaciones o porcentajes de pago que no estén en el texto.\n"
+        f"2. Si el texto no menciona tiempo de entrega o hitos de pago, usa literalmente '{tbd_label}'.\n"
         "3. Redacta en tono institucional afirmativo de MTnet (nunca en tono de pliego de licitación como 'el licitante deberá').\n"
         "4. Responde en JSON válido con esta estructura exacta: "
         "{'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -1607,8 +1631,10 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         user_content=json.dumps(
             {
                 "filename": filename,
+                "language": target_lang_name,
                 "target_scope": target_scope,
                 "detected_delivery": delivery_time,
+                "quoted_items": items_preview,
                 "annex_text": full_text[:18000],
             },
             ensure_ascii=False,
@@ -1623,11 +1649,11 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
             "raw_text": full_text,
             "target_scope": target_scope,
             "excel_notes": {
-                "delivery_time": str(xl_ai.get("delivery_time") or delivery_time or "Por definir"),
+                "delivery_time": str(xl_ai.get("delivery_time") or delivery_time or tbd_label),
                 "technical_assumptions": str(xl_ai.get("technical_assumptions") or "")[:600],
-                "payment_terms_1": str(xl_ai.get("payment_terms_1") or "Por definir"),
-                "payment_terms_2": str(xl_ai.get("payment_terms_2") or "Por definir"),
-                "payment_terms_3": str(xl_ai.get("payment_terms_3") or "Por definir"),
+                "payment_terms_1": str(xl_ai.get("payment_terms_1") or tbd_label),
+                "payment_terms_2": str(xl_ai.get("payment_terms_2") or tbd_label),
+                "payment_terms_3": str(xl_ai.get("payment_terms_3") or tbd_label),
             },
             "word_details": {
                 "section_title": str(wd_ai.get("section_title") or "ANTECEDENTES Y ALCANCE TÉCNICO")[:120].upper(),
@@ -1688,9 +1714,9 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         "excel_notes": {
             "delivery_time": delivery_time,
             "technical_assumptions": excel_assumptions[:600],
-            "payment_terms_1": "Por definir",
-            "payment_terms_2": "Por definir",
-            "payment_terms_3": "Por definir",
+            "payment_terms_1": tbd_label,
+            "payment_terms_2": tbd_label,
+            "payment_terms_3": tbd_label,
         },
         "word_details": {
             "section_title": title_para[:120].upper(),
@@ -1856,11 +1882,17 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     annexes_in = payload.get("annexes", {})
     word_in = annexes_in.get("word_details", {}) or payload.get("word_details", {})
     excel_in = annexes_in.get("excel_notes", {}) or payload.get("excel_notes", {})
+    pptx_in = annexes_in.get("pptx_details", {}) or payload.get("pptx_details", {})
+    raw_annex_txt = str(annexes_in.get("raw_text") or "").strip()
     existing_text_context = {
         "antecedentes": word_in.get("antecedentes", ""),
-        "alcance_tecnico": (word_in.get("alcance_tecnico", "") or "")[:2500],
+        "alcance_tecnico": (word_in.get("alcance_tecnico", "") or "")[:3000],
         "justificacion": word_in.get("justificacion_tecnica", "") or word_in.get("justificacion", ""),
+        "entregables": (word_in.get("entregables", "") or "")[:1200],
         "supuestos": excel_in.get("technical_assumptions", ""),
+        "uploaded_annex_excerpt": raw_annex_txt[:4000] if raw_annex_txt else "",
+        "pptx_current_situation": pptx_in.get("current_situation", []),
+        "pptx_proposed_solution": pptx_in.get("proposed_solution", []),
     }
 
     # -----------------------------------------------------------------------
@@ -2009,16 +2041,29 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "payment_terms_3": str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label,
         }
         ai_xl = ai_res.get("excel_notes") or {}
-        xl_n = {
-            **default_pay,
-            **{k: v for k, v in ai_xl.items() if str(v or "").strip()},
-        }
+        tbd_variants = ("por definir", "to be confirmed", "tbd", "n/a")
+        xl_n = dict(default_pay)
+        if str(existing_xl_in.get("technical_assumptions") or "").strip():
+            xl_n["technical_assumptions"] = str(existing_xl_in["technical_assumptions"]).strip()
+        for k, v in ai_xl.items():
+            v_str = str(v or "").strip()
+            if not v_str:
+                continue
+            cur_v = str(xl_n.get(k) or "").strip()
+            # No pisar un tiempo de entrega o hito real ya capturado con "Por definir"
+            if k in ("delivery_time", "payment_terms_1", "payment_terms_2", "payment_terms_3"):
+                if cur_v and cur_v.lower() not in tbd_variants and v_str.lower() in tbd_variants:
+                    continue
+            xl_n[k] = v_str
+        effective_prompt = prompt_raw or str(annexes_in.get("user_prompt") or "").strip()
         annexes_res = {
-            "user_prompt": prompt_raw,
+            "user_prompt": effective_prompt,
             "excel_notes": xl_n,
             "word_details": ai_res["word_details"],
             "pptx_details": ai_res["pptx_details"],
         }
+        if raw_annex_txt:
+            annexes_res["raw_text"] = raw_annex_txt
         if is_cabling:
             annexes_res = _sanitize_cabling_annexes(annexes_res, pref_brand, tray_brand)
         return {
@@ -2408,7 +2453,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     if is_cabling:
         annexes_out = _sanitize_cabling_annexes(annexes_out, pref_brand, tray_brand)
 
-    annexes_out["user_prompt"] = prompt_raw
+    annexes_out["user_prompt"] = prompt_raw or str(annexes_in.get("user_prompt") or "").strip()
+    if raw_annex_txt:
+        annexes_out["raw_text"] = raw_annex_txt
 
     return {
         "metadata": meta,

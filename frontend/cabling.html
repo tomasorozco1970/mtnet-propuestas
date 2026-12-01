@@ -356,20 +356,77 @@
               </div>
               <div>
                 <label style="font-size:11px;font-weight:700;color:#475569;">Justificación Técnica & Retorno Operativo (Word y PPTX):</label>
-                <textarea id="narrative-justificacion" class="form-control" rows="3" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+                <textarea id="narrative-justificacion" class="form-control" rows="3" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState('justification')"></textarea>
               </div>
               <div>
                 <label style="font-size:11px;font-weight:700;color:#475569;">Entregables Oficiales & Protocolo Fluke DSX-8000 (Word):</label>
                 <textarea id="narrative-entregables" class="form-control" rows="3" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
               </div>
               <div style="grid-column:1 / -1;">
-                <label style="font-size:11px;font-weight:700;color:#475569;">Supuestos Técnicos de Instalación (Notas B38/B41 de Excel):</label>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Supuestos Técnicos de Instalación (Notas B41 de Excel):</label>
                 <textarea id="narrative-assumptions" class="form-control" rows="2" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Tiempo de Entrega (Excel B38 / Word / PPTX):</label>
+                <input type="text" id="narrative-delivery" class="form-control" style="width:100%;font-size:12px;padding:7px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Hito de Facturación 1 (Excel B48):</label>
+                <input type="text" id="narrative-pay1" class="form-control" style="width:100%;font-size:12px;padding:7px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Hito de Facturación 2 (Excel B49):</label>
+                <input type="text" id="narrative-pay2" class="form-control" style="width:100%;font-size:12px;padding:7px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Hito de Facturación 3 (Excel B50):</label>
+                <input type="text" id="narrative-pay3" class="form-control" style="width:100%;font-size:12px;padding:7px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
               </div>
               <div style="grid-column:1 / -1;">
                 <label style="font-size:11px;font-weight:700;color:#475569;">Secuencia Slide Final (PPTX — 1 paso por línea: Título | Descripción):</label>
                 <textarea id="narrative-steps" class="form-control" rows="3" placeholder="Levantamiento y Accesos | Validación de trayectorias en sitio&#10;Orden de Compra y Abasto | Procesamiento de cableado y charola&#10;Canalización, Tendido y Remate | Instalación y peinado en IDF/MDF&#10;Certificación Fluke y Cierre | Reportes DSX-8000 y memoria técnica" style="width:100%;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" onchange="syncNarrativeToState()"></textarea>
               </div>
+              <details style="grid-column:1 / -1;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px 12px;">
+                <summary style="cursor:pointer;font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">
+                  📽️ Detalle Editable Completo de Presentación PPTX (Portada, Frentes, Situación/Solución y Título de Secuencia)
+                </summary>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;">
+                  <div>
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Título Portada (Slide 1):</label>
+                    <input type="text" id="narrative-p-cover-title" class="form-control" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Subtítulo Portada (Slide 1):</label>
+                    <input type="text" id="narrative-p-cover-sub" class="form-control" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+                  </div>
+                  <div style="grid-column:1 / -1;">
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Mensaje Ejecutivo Central (Slide 2):</label>
+                    <input type="text" id="narrative-p-headline" class="form-control" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Frente 01 — Título y Descripción (Slide 2):</label>
+                    <input type="text" id="narrative-p-p1-title" class="form-control" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;margin-bottom:4px;" oninput="syncNarrativeToState('justification')" />
+                    <textarea id="narrative-p-p1-desc" class="form-control" rows="2" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState('justification')"></textarea>
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Frente 02 — Título y Descripción (Slide 2):</label>
+                    <input type="text" id="narrative-p-p2-title" class="form-control" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;margin-bottom:4px;" oninput="syncNarrativeToState('justification')" />
+                    <textarea id="narrative-p-p2-desc" class="form-control" rows="2" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState('justification')"></textarea>
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Puntos Situación Actual (Slide 4 - 1 por línea):</label>
+                    <textarea id="narrative-p-current" class="form-control" rows="3" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()"></textarea>
+                  </div>
+                  <div>
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Puntos Solución Propuesta (Slide 4 - 1 por línea):</label>
+                    <textarea id="narrative-p-proposed" class="form-control" rows="3" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState('justification')"></textarea>
+                  </div>
+                  <div style="grid-column:1 / -1;">
+                    <label style="font-size:11px;font-weight:700;color:#475569;">Título Secuencia Slide Final (PPTX):</label>
+                    <input type="text" id="narrative-p-seq-title" class="form-control" style="width:100%;font-size:12px;padding:6px 8px;border-radius:6px;border:1px solid #CBD5E1;box-sizing:border-box;" oninput="syncNarrativeToState()" />
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -1072,6 +1129,6 @@
     </div>
   </div>
 
-  <script src="/assets/cabling.js?v=20261201_v16"></script>
+  <script src="/assets/cabling.js?v=20261201_v17"></script>
 </body>
 </html>

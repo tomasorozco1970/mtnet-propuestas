@@ -897,6 +897,10 @@ function populateUIFromState() {
     const xl = ax.excel_notes || {};
     const wd = ax.word_details || {};
     const pt = ax.pptx_details || {};
+    const voiceEl = document.getElementById("chat-voice-input");
+    if (voiceEl && typeof ax.user_prompt === "string" && ax.user_prompt.trim()) {
+      voiceEl.value = ax.user_prompt;
+    }
     document.getElementById("anx-xl-delivery").value = xl.delivery_time || "";
     document.getElementById("anx-xl-assumptions").value = xl.technical_assumptions || "";
     document.getElementById("anx-xl-pay1").value = xl.payment_terms_1 || "";
@@ -1014,14 +1018,25 @@ function unformatMoneyInput(el, rawVal) {
   el.select();
 }
 
-function syncAnnexFromUI() {
+function syncAnnexFromUI(sourceTag) {
+  const xlDeliv = document.getElementById("anx-xl-delivery").value;
   appState.annexes.excel_notes = {
-    delivery_time: document.getElementById("anx-xl-delivery").value,
+    delivery_time: xlDeliv,
     technical_assumptions: document.getElementById("anx-xl-assumptions").value,
     payment_terms_1: document.getElementById("anx-xl-pay1").value,
     payment_terms_2: document.getElementById("anx-xl-pay2").value,
     payment_terms_3: document.getElementById("anx-xl-pay3").value,
   };
+  if (xlDeliv !== undefined) {
+    const trimmedDeliv = String(xlDeliv || "").trim();
+    if (trimmedDeliv) {
+      appState.metadata.delivery_weeks = trimmedDeliv;
+      const mDelivEl = document.getElementById("meta-delivery-weeks");
+      if (mDelivEl && mDelivEl.value !== trimmedDeliv) mDelivEl.value = trimmedDeliv;
+      const tDelivEl = document.getElementById("trv-delivery-weeks");
+      if (tDelivEl && tDelivEl.value !== trimmedDeliv) tDelivEl.value = trimmedDeliv;
+    }
+  }
   const justVal = document.getElementById("anx-w-justificacion") ? document.getElementById("anx-w-justificacion").value : "";
   const diagDescEl = document.getElementById("tab3-diag-description");
   if (diagDescEl) appState.annexes.diagram_description = diagDescEl.value;
@@ -1063,6 +1078,7 @@ function syncAnnexFromUI() {
     proposed_solution: document.getElementById("anx-p-proposed").value.split("\n").filter((x) => x.trim()),
     ...(seqTitleEl ? { sequence_title: seqTitleEl.value.trim() } : {}),
     ...(parsedSteps !== undefined ? { steps: parsedSteps } : {}),
+    ...(sourceTag === "justification" ? { justification_bullets: [], justification_footer: "" } : {}),
   };
   touchProjectVersion("anexos");
   updateLivePreviews();
@@ -1953,7 +1969,8 @@ function toggleVoiceDictation() {
   }
 
   speechRec = new SpeechRecognition();
-  speechRec.lang = "es-MX";
+  const isEnVoice = String(appState.metadata.language || "").toLowerCase().startsWith("ingl") || String(appState.metadata.language || "").toLowerCase().startsWith("en");
+  speechRec.lang = isEnVoice ? "en-US" : "es-MX";
   speechRec.continuous = true;
   speechRec.interimResults = true;
 
@@ -1967,11 +1984,12 @@ function toggleVoiceDictation() {
   };
 
   speechRec.onresult = (event) => {
-    let transcript = "";
+    const chunks = [];
     for (let i = 0; i < event.results.length; i++) {
-      transcript += event.results[i][0].transcript;
+      const part = String(event.results[i][0].transcript || "").trim();
+      if (part) chunks.push(part);
     }
-    txtArea.value = initialText + transcript;
+    txtArea.value = (initialText + chunks.join(" ")).trim();
   };
 
   speechRec.onerror = () => {
@@ -2046,8 +2064,24 @@ async function autoDeduceAnnexes(useVoicePrompt) {
   } catch (e) {
     showToast("Error de conexión al procesar texto.");
   }
+}
 
-  showToast("Se actualizaron las secciones con la información de las partidas.");
+function buildCompactAnnexItemsJson() {
+  return JSON.stringify(
+    (appState.items || []).slice(0, 15).map((it) => ({
+      vendor: it.vendor || "",
+      part_number: it.part_number || "",
+      description: String(it.description || "").slice(0, 180),
+      qty: it.qty || 0,
+      unit: it.unit || "pza",
+      cost_type: it.cost_type || "Material",
+    }))
+  );
+}
+
+function isTbdLabelValue(val) {
+  const s = String(val || "").trim().toLowerCase();
+  return !s || s === "por definir" || s === "to be confirmed" || s === "tbd" || s === "n/a";
 }
 
 async function uploadAnnexFile() {
@@ -2061,6 +2095,8 @@ async function uploadAnnexFile() {
   const fd = new FormData();
   fd.append("file", fileEl.files[0]);
   fd.append("target_scope", scope);
+  fd.append("language", appState.metadata.language || "Español");
+  fd.append("items_json", buildCompactAnnexItemsJson());
 
   try {
     const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
@@ -2093,10 +2129,13 @@ async function processAnnexText() {
     const fd = new FormData();
     fd.append("raw_text", raw);
     fd.append("target_scope", scope);
+    fd.append("language", appState.metadata.language || "Español");
+    fd.append("items_json", buildCompactAnnexItemsJson());
     const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
     if (resp.ok) {
       const data = await resp.json();
       applyParsedAnnex(data, scope);
+      touchProjectVersion("fragmento anexo");
       showToast("Texto del anexo distribuido en las salidas.");
       return;
     } else {
@@ -2113,14 +2152,31 @@ async function processAnnexText() {
 }
 
 function applyParsedAnnex(data, scope) {
+  if (!appState.annexes) appState.annexes = {};
+  if (data.raw_text) {
+    appState.annexes.raw_text = data.raw_text;
+  }
   if ((scope === "all" || scope === "excel") && data.excel_notes) {
-    appState.annexes.excel_notes = { ...appState.annexes.excel_notes, ...data.excel_notes };
+    const prevXl = appState.annexes.excel_notes || {};
+    const nextXl = { ...prevXl };
+    Object.entries(data.excel_notes).forEach(([k, v]) => {
+      const vStr = String(v || "").trim();
+      if (!vStr) return;
+      if (["delivery_time", "payment_terms_1", "payment_terms_2", "payment_terms_3"].includes(k)) {
+        if (!isTbdLabelValue(prevXl[k]) && isTbdLabelValue(vStr)) return;
+      }
+      nextXl[k] = vStr;
+    });
+    appState.annexes.excel_notes = nextXl;
+    if (nextXl.delivery_time && !isTbdLabelValue(nextXl.delivery_time)) {
+      appState.metadata.delivery_weeks = nextXl.delivery_time;
+    }
   }
   if ((scope === "all" || scope === "word") && data.word_details) {
-    appState.annexes.word_details = { ...appState.annexes.word_details, ...data.word_details };
+    appState.annexes.word_details = { ...(appState.annexes.word_details || {}), ...data.word_details };
   }
   if ((scope === "all" || scope === "pptx") && data.pptx_details) {
-    appState.annexes.pptx_details = { ...appState.annexes.pptx_details, ...data.pptx_details };
+    appState.annexes.pptx_details = { ...(appState.annexes.pptx_details || {}), ...data.pptx_details };
   }
   populateUIFromState();
 }

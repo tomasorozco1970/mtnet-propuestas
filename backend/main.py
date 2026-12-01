@@ -170,17 +170,27 @@ async def api_parse_annex(
     file: Optional[UploadFile] = File(None),
     raw_text: Optional[str] = Form(None),
     target_scope: str = Form("all"),
+    language: str = Form("Español"),
+    items_json: Optional[str] = Form(None),
 ):
     """
     Fuente 3: Recibe un Anexo Técnico/Descriptivo (.pdf, .docx, .pptx, .txt, .md o texto)
     y clasifica la información para Notas del Excel, Detalle del Word y Diapositivas de la Presentación.
     """
     try:
+        items_list = None
+        if items_json and items_json.strip():
+            try:
+                parsed_items = json.loads(items_json)
+                if isinstance(parsed_items, list):
+                    items_list = parsed_items
+            except Exception:
+                items_list = None
         if file and file.filename:
             content = await file.read()
-            return parse_annex_content(file.filename, content, target_scope)
+            return parse_annex_content(file.filename, content, target_scope, language=language, items=items_list)
         elif raw_text and raw_text.strip():
-            return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope)
+            return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope, language=language, items=items_list)
         else:
             raise HTTPException(status_code=400, detail="Proporcione un archivo o texto de anexo técnico.")
     except HTTPException:
