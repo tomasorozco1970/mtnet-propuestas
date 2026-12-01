@@ -36,11 +36,18 @@ function defaultManualCategoryCosts() {
   };
 }
 
-let appState = {
+function generateProjectUid() {
+  return "SCS-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+}
+
+const CLEAN_CABLING_STATE = {
+  project_uid: "",
+  project_version: 1,
+  module: "cabling",
   metadata: {
     quote_id: "SCJ2926-A01",
-    company: "Poder Judicial del Estado",
-    project: "Cableado Estructurado, Escalerilla y Fibra MPO",
+    company: "",
+    project: "",
     scope: "Suministro, canalización, conectorización y certificación",
     created_by: "Tomas Orozco",
     author_email: "torozco@mtnet.com.mx",
@@ -48,7 +55,11 @@ let appState = {
     currency: "USD",
     validity_days: 15,
     credit_days: 30,
-    delivery_weeks: "4-6 semanas",
+    delivery_weeks: "Por definir",
+    economic_display_mode: "detailed",
+    package_label: "",
+    package_count: 1,
+    hide_total: false,
   },
   currency_control: {
     dof_rate: 18.54,
@@ -76,7 +87,89 @@ let appState = {
   },
   items: [],
   supplier_quotes: [],
+  annexes: {
+    excel_notes: {
+      delivery_time: "Por definir",
+      technical_assumptions: "",
+      payment_terms_1: "",
+      payment_terms_2: "",
+      payment_terms_3: "",
+    },
+    word_details: {
+      section_title: "",
+      subtitle: "",
+      antecedentes: "",
+      justificacion_tecnica: "",
+      alcance_tecnico: "",
+      entregables: "",
+    },
+    pptx_details: {},
+  },
 };
+
+let appState = JSON.parse(JSON.stringify(CLEAN_CABLING_STATE));
+appState.project_uid = generateProjectUid();
+let lastValidationResult = null;
+let validatedVersion = null;
+let isSuppressingTouch = false;
+
+function ensureProjectIdentity() {
+  if (!appState.project_uid) appState.project_uid = generateProjectUid();
+  if (!appState.project_version || appState.project_version < 1) appState.project_version = 1;
+}
+
+function renderVersionStatusBadge() {
+  ensureProjectIdentity();
+  const ver = appState.project_version || 1;
+  const folio = (appState.metadata && appState.metadata.quote_id) || "S/N";
+  const badge = document.getElementById("scs-version-status");
+  if (!badge) return;
+  const outdated = validatedVersion !== null && validatedVersion !== ver;
+  if (outdated) {
+    badge.textContent = `Folio ${folio} · Versión v${ver} · Cambios pendientes de re-validar`;
+    badge.style.background = "#FEF3C7";
+    badge.style.color = "#92400E";
+    badge.style.borderColor = "#FCD34D";
+  } else if (lastValidationResult && validatedVersion === ver) {
+    if (lastValidationResult.ready_for_client) {
+      badge.textContent = `Folio ${folio} · Versión v${ver} · Validado (${(lastValidationResult.warnings || []).length} advertencia(s))`;
+      badge.style.background = "#ECFDF5";
+      badge.style.color = "#065F46";
+      badge.style.borderColor = "#A7F3D0";
+    } else {
+      badge.textContent = `Folio ${folio} · Versión v${ver} · Bloqueado para cliente (${(lastValidationResult.blocking_errors || []).length} error(es))`;
+      badge.style.background = "#FEF2F2";
+      badge.style.color = "#991B1B";
+      badge.style.borderColor = "#FECACA";
+    }
+  } else {
+    badge.textContent = `Folio ${folio} · Versión v${ver} · Sin validar`;
+    badge.style.background = "#F1F5F9";
+    badge.style.color = "#334155";
+    badge.style.borderColor = "#CBD5E1";
+  }
+}
+
+function touchProjectVersion() {
+  if (isSuppressingTouch) return;
+  ensureProjectIdentity();
+  appState.project_version = Number(appState.project_version || 1) + 1;
+  renderVersionStatusBadge();
+}
+
+function clearTransientInputs() {
+  ["scs-voice-prompt", "annex-raw-input", "annex-file-input", "supplier-file-input"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  lastValidationResult = null;
+  validatedVersion = null;
+  const panel = document.getElementById("scs-validation-panel");
+  if (panel) {
+    panel.style.display = "none";
+    panel.innerHTML = "";
+  }
+}
 
 let scsDesignState = {
   params: {
@@ -125,8 +218,14 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Inicializar estado del cotizador financiero
-  populateUIFromState();
-  recalculate();
+  isSuppressingTouch = true;
+  try {
+    populateUIFromState();
+    recalculate(false);
+    renderVersionStatusBadge();
+  } finally {
+    isSuppressingTouch = false;
+  }
 });
 
 function goToStep(step) {
@@ -722,6 +821,11 @@ function recalculate(syncFromUi = true) {
   if (syncFromUi) {
     syncStateFromUI(false);
   }
+  if (!isSuppressingTouch) {
+    touchProjectVersion();
+  } else {
+    renderVersionStatusBadge();
+  }
   const calc = computeClientProposal(appState);
   lastCalculated = calc;
   renderSummary(calc);
@@ -773,10 +877,14 @@ function syncStateFromUI(triggerRecalc = true) {
   const langVal = document.getElementById("meta-lang")?.value || document.getElementById("scs-language")?.value || "Español";
   m.language = langVal;
 
-  if (document.getElementById("meta-validity")) m.validity_days = parseInt(document.getElementById("meta-validity").value || 15);
-  if (document.getElementById("meta-credit")) m.credit_days = parseInt(document.getElementById("meta-credit").value || 30);
+  if (document.getElementById("meta-validity")) m.validity_days = parseInt(document.getElementById("meta-validity").value || 15, 10);
+  if (document.getElementById("meta-credit")) m.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
   if (document.getElementById("meta-author")) m.created_by = document.getElementById("meta-author").value;
   if (document.getElementById("meta-email")) m.author_email = document.getElementById("meta-email").value;
+  if (document.getElementById("meta-econ-mode")) m.economic_display_mode = document.getElementById("meta-econ-mode").value || "detailed";
+  if (document.getElementById("meta-pkg-label")) m.package_label = document.getElementById("meta-pkg-label").value.trim();
+  if (document.getElementById("meta-pkg-count")) m.package_count = Math.max(1, parseInt(document.getElementById("meta-pkg-count").value || 1, 10));
+  if (document.getElementById("meta-hide-total")) m.hide_total = Boolean(document.getElementById("meta-hide-total").checked);
 
   const curCtrl = appState.currency_control;
   if (document.getElementById("ctrl-dof-rate")) curCtrl.dof_rate = parseFloat(document.getElementById("ctrl-dof-rate").value || 18.54);
@@ -802,42 +910,56 @@ function syncStateFromUI(triggerRecalc = true) {
 }
 
 function populateUIFromState() {
-  const m = appState.metadata;
-  if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "SCJ2926-A01";
-  if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company || "";
-  if (document.getElementById("scs-company")) document.getElementById("scs-company").value = m.company || "";
-  if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project || "";
-  if (document.getElementById("scs-project")) document.getElementById("scs-project").value = m.project || "";
-  if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = m.scope || "";
-  if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = m.delivery_weeks || "4-6 semanas";
-  if (document.getElementById("scs-delivery-weeks")) document.getElementById("scs-delivery-weeks").value = m.delivery_weeks || "4-6 semanas";
-  if (document.getElementById("scs-currency")) document.getElementById("scs-currency").value = m.currency || "USD";
-  if (document.getElementById("meta-lang")) document.getElementById("meta-lang").value = m.language || "Español";
-  if (document.getElementById("scs-language")) document.getElementById("scs-language").value = m.language || "Español";
-  if (document.getElementById("meta-validity")) document.getElementById("meta-validity").value = m.validity_days || 15;
-  if (document.getElementById("meta-credit")) document.getElementById("meta-credit").value = m.credit_days || 30;
-  if (document.getElementById("meta-author")) document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
-  if (document.getElementById("meta-email")) document.getElementById("meta-email").value = m.author_email || "torozco@mtnet.com.mx";
+  isSuppressingTouch = true;
+  try {
+    ensureProjectIdentity();
+    const m = appState.metadata;
+    const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
+    const tbdStr = isEn ? "To be confirmed" : "Por definir";
+    const delivVal = m.delivery_weeks || tbdStr;
+    if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "SCJ2926-A01";
+    if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company || "";
+    if (document.getElementById("scs-company")) document.getElementById("scs-company").value = m.company || "";
+    if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project || "";
+    if (document.getElementById("scs-project")) document.getElementById("scs-project").value = m.project || "";
+    if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = m.scope || "";
+    if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = delivVal;
+    if (document.getElementById("scs-delivery-weeks")) document.getElementById("scs-delivery-weeks").value = delivVal;
+    if (document.getElementById("scs-currency")) document.getElementById("scs-currency").value = m.currency || "USD";
+    if (document.getElementById("meta-lang")) document.getElementById("meta-lang").value = m.language || "Español";
+    if (document.getElementById("scs-language")) document.getElementById("scs-language").value = m.language || "Español";
+    if (document.getElementById("meta-validity")) document.getElementById("meta-validity").value = m.validity_days || 15;
+    if (document.getElementById("meta-credit")) document.getElementById("meta-credit").value = m.credit_days || 30;
+    if (document.getElementById("meta-author")) document.getElementById("meta-author").value = m.created_by || "Tomas Orozco";
+    if (document.getElementById("meta-email")) document.getElementById("meta-email").value = m.author_email || "torozco@mtnet.com.mx";
+    if (document.getElementById("meta-econ-mode")) document.getElementById("meta-econ-mode").value = m.economic_display_mode || "detailed";
+    if (document.getElementById("meta-pkg-label")) document.getElementById("meta-pkg-label").value = m.package_label || "";
+    if (document.getElementById("meta-pkg-count")) document.getElementById("meta-pkg-count").value = m.package_count || 1;
+    if (document.getElementById("meta-hide-total")) document.getElementById("meta-hide-total").checked = Boolean(m.hide_total);
 
-  const curCtrl = appState.currency_control;
-  if (document.getElementById("ctrl-dof-rate")) document.getElementById("ctrl-dof-rate").value = curCtrl.dof_rate || 18.54;
-  if (document.getElementById("ctrl-prot-days")) document.getElementById("ctrl-prot-days").value = curCtrl.protection_days || 90;
-  if (document.getElementById("ctrl-proj-months")) document.getElementById("ctrl-proj-months").value = curCtrl.projected_months || 3;
+    const curCtrl = appState.currency_control;
+    if (document.getElementById("ctrl-dof-rate")) document.getElementById("ctrl-dof-rate").value = curCtrl.dof_rate || 18.54;
+    if (document.getElementById("ctrl-prot-days")) document.getElementById("ctrl-prot-days").value = curCtrl.protection_days || 90;
+    if (document.getElementById("ctrl-proj-months")) document.getElementById("ctrl-proj-months").value = curCtrl.projected_months || 3;
 
-  const gpCfg = appState.gp_config;
-  if (document.getElementById("gp-mat")) document.getElementById("gp-mat").value = Math.round((gpCfg.Material ?? 0.20) * 100);
-  if (document.getElementById("gp-serv")) document.getElementById("gp-serv").value = Math.round((gpCfg["MT Service"] ?? 0.40) * 100);
-  if (document.getElementById("gp-spec")) document.getElementById("gp-spec").value = Math.round((gpCfg["Inst. Specialized"] ?? 0.25) * 100);
-  if (document.getElementById("gp-cond")) document.getElementById("gp-cond").value = Math.round((gpCfg["Inst. Conduit"] ?? 0.25) * 100);
-  if (document.getElementById("gp-scs")) document.getElementById("gp-scs").value = Math.round((gpCfg["Inst. SCS"] ?? 0.50) * 100);
-  if (document.getElementById("gp-trav")) document.getElementById("gp-trav").value = Math.round((gpCfg["Travel Expenses"] ?? 0.30) * 100);
-  if (document.getElementById("gp-add")) document.getElementById("gp-add").value = Math.round((gpCfg["Additional Expenses"] ?? 0.20) * 100);
-  if (document.getElementById("gp-disc")) document.getElementById("gp-disc").value = Math.round((gpCfg.general_discount ?? 0.0) * 100);
+    const gpCfg = appState.gp_config;
+    if (document.getElementById("gp-mat")) document.getElementById("gp-mat").value = Math.round((gpCfg.Material ?? 0.20) * 100);
+    if (document.getElementById("gp-serv")) document.getElementById("gp-serv").value = Math.round((gpCfg["MT Service"] ?? 0.40) * 100);
+    if (document.getElementById("gp-spec")) document.getElementById("gp-spec").value = Math.round((gpCfg["Inst. Specialized"] ?? 0.25) * 100);
+    if (document.getElementById("gp-cond")) document.getElementById("gp-cond").value = Math.round((gpCfg["Inst. Conduit"] ?? 0.25) * 100);
+    if (document.getElementById("gp-scs")) document.getElementById("gp-scs").value = Math.round((gpCfg["Inst. SCS"] ?? 0.50) * 100);
+    if (document.getElementById("gp-trav")) document.getElementById("gp-trav").value = Math.round((gpCfg["Travel Expenses"] ?? 0.30) * 100);
+    if (document.getElementById("gp-add")) document.getElementById("gp-add").value = Math.round((gpCfg["Additional Expenses"] ?? 0.20) * 100);
+    if (document.getElementById("gp-disc")) document.getElementById("gp-disc").value = Math.round((gpCfg.general_discount ?? 0.0) * 100);
 
-  if (document.getElementById("rate-mt-serv")) document.getElementById("rate-mt-serv").value = gpCfg.mt_service_rate_usd || 52;
-  if (document.getElementById("rate-mt-cloud")) document.getElementById("rate-mt-cloud").value = gpCfg.mt_cloud_rate_usd || 78;
+    if (document.getElementById("rate-mt-serv")) document.getElementById("rate-mt-serv").value = gpCfg.mt_service_rate_usd || 52;
+    if (document.getElementById("rate-mt-cloud")) document.getElementById("rate-mt-cloud").value = gpCfg.mt_cloud_rate_usd || 78;
 
-  populateNarrativeUI();
+    populateNarrativeUI();
+    renderVersionStatusBadge();
+  } finally {
+    isSuppressingTouch = false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1692,26 +1814,35 @@ async function generateTechnicalNarrative() {
     if (resp.ok) {
       const data = await resp.json();
       if (data.metadata) {
-        if (data.metadata.company) {
-          appState.metadata.company = data.metadata.company;
-          if (document.getElementById("scs-company")) document.getElementById("scs-company").value = data.metadata.company;
-          if (document.getElementById("meta-company")) document.getElementById("meta-company").value = data.metadata.company;
+        if (data.metadata.company) appState.metadata.company = data.metadata.company;
+        if (data.metadata.project) appState.metadata.project = data.metadata.project;
+        if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
+        if (data.metadata.economic_display_mode) {
+          appState.metadata.economic_display_mode = data.metadata.economic_display_mode;
         }
-        if (data.metadata.project) {
-          appState.metadata.project = data.metadata.project;
-          if (document.getElementById("scs-project")) document.getElementById("scs-project").value = data.metadata.project;
-          if (document.getElementById("meta-project")) document.getElementById("meta-project").value = data.metadata.project;
+        if (data.metadata.package_label) {
+          appState.metadata.package_label = data.metadata.package_label;
         }
-        if (data.metadata.scope) {
-          appState.metadata.scope = data.metadata.scope;
-          if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = data.metadata.scope;
+        if (data.metadata.package_count) {
+          appState.metadata.package_count = Math.max(1, parseInt(data.metadata.package_count, 10) || 1);
+        }
+        if (typeof data.metadata.hide_total === "boolean") {
+          appState.metadata.hide_total = data.metadata.hide_total;
         }
       }
 
       if (data.annexes) {
-        appState.annexes = data.annexes;
-        populateNarrativeUI();
+        const prevAx = appState.annexes || {};
+        appState.annexes = {
+          ...prevAx,
+          ...data.annexes,
+          excel_notes: { ...(prevAx.excel_notes || {}), ...(data.annexes.excel_notes || {}) },
+          word_details: { ...(prevAx.word_details || {}), ...(data.annexes.word_details || {}) },
+          pptx_details: { ...(prevAx.pptx_details || {}), ...(data.annexes.pptx_details || {}) },
+        };
       }
+      populateUIFromState();
+      touchProjectVersion();
 
       const pill = document.getElementById("narrative-status-pill");
       if (pill) {
@@ -1728,6 +1859,82 @@ async function generateTechnicalNarrative() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function uploadAnnexFile() {
+  const fileEl = document.getElementById("annex-file-input");
+  const scope = (document.getElementById("annex-target-scope") || {}).value || "all";
+  if (!fileEl || !fileEl.files || !fileEl.files[0]) {
+    showToast("Selecciona un archivo de anexo (.pdf, .docx, .pptx, .xlsx, .txt).");
+    return;
+  }
+  showToast("Procesando documento de anexo técnico con IA...");
+  const fd = new FormData();
+  fd.append("file", fileEl.files[0]);
+  fd.append("target_scope", scope);
+  try {
+    const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      applyParsedAnnex(data, scope);
+      showToast("Anexo procesado y clasificado en las secciones seleccionadas.");
+    } else {
+      let msg = `Error HTTP ${resp.status} procesando anexo.`;
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
+    }
+  } catch (err) {
+    showToast("Error procesando anexo en backend.");
+  }
+}
+
+async function processAnnexText() {
+  const rawEl = document.getElementById("annex-raw-input");
+  const raw = rawEl ? rawEl.value.trim() : "";
+  const scope = (document.getElementById("annex-target-scope") || {}).value || "all";
+  if (!raw) {
+    showToast("Pega primero el texto del anexo técnico.");
+    return;
+  }
+  showToast("Clasificando fragmento de anexo con IA...");
+  try {
+    const fd = new FormData();
+    fd.append("raw_text", raw);
+    fd.append("target_scope", scope);
+    const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
+    if (resp.ok) {
+      const data = await resp.json();
+      applyParsedAnnex(data, scope);
+      showToast("Texto del anexo distribuido en las salidas.");
+    } else {
+      let msg = `Error HTTP ${resp.status} procesando fragmento.`;
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
+    }
+  } catch (err) {
+    showToast("Error de conexión al procesar fragmento.");
+  }
+}
+
+function applyParsedAnnex(data, scope) {
+  if (!appState.annexes) appState.annexes = {};
+  if ((scope === "all" || scope === "excel") && data.excel_notes) {
+    appState.annexes.excel_notes = { ...(appState.annexes.excel_notes || {}), ...data.excel_notes };
+  }
+  if ((scope === "all" || scope === "word") && data.word_details) {
+    appState.annexes.word_details = { ...(appState.annexes.word_details || {}), ...data.word_details };
+  }
+  if ((scope === "all" || scope === "pptx") && data.pptx_details) {
+    appState.annexes.pptx_details = { ...(appState.annexes.pptx_details || {}), ...data.pptx_details };
+  }
+  populateUIFromState();
+  touchProjectVersion();
 }
 
 function populateNarrativeUI() {
@@ -1771,6 +1978,7 @@ function syncNarrativeToState() {
   }
   if (document.getElementById("narrative-entregables")) wd.entregables = document.getElementById("narrative-entregables").value;
   if (document.getElementById("narrative-assumptions")) xn.technical_assumptions = document.getElementById("narrative-assumptions").value;
+  touchProjectVersion();
 }
 
 function onLanguageChange(lang) {
@@ -1781,38 +1989,135 @@ function onLanguageChange(lang) {
   generateTechnicalNarrative();
 }
 
+function renderCablingValidationPanel(result) {
+  const panel = document.getElementById("scs-validation-panel");
+  if (!panel) return;
+  if (!result) {
+    panel.style.display = "none";
+    panel.innerHTML = "";
+    return;
+  }
+  const errors = result.blocking_errors || [];
+  const warnings = result.warnings || [];
+  const status = result.status || "ready";
+  const borderCol = status === "blocked" ? "#EF4444" : (status === "warning" ? "#F59E0B" : "#10B981");
+  const bgCol = status === "blocked" ? "#FEF2F2" : (status === "warning" ? "#FFFBEB" : "#ECFDF5");
+  const titleCol = status === "blocked" ? "#991B1B" : (status === "warning" ? "#92400E" : "#065F46");
+  const icon = status === "blocked" ? "⛔" : (status === "warning" ? "⚠️" : "✅");
+  const headline = status === "blocked"
+    ? `Exportación "Listo para cliente" bloqueada (${errors.length} error(es) bloqueante(s), ${warnings.length} advertencia(s))`
+    : (status === "warning"
+      ? `Listo para cliente con ${warnings.length} advertencia(s) por revisar`
+      : `Validación exitosa · Versión v${appState.project_version || 1} lista para cliente`);
+
+  const renderList = (items, badgeBg, badgeFg, label) => {
+    if (!items.length) return "";
+    return items.map((it) => `
+      <li style="margin-bottom:5px;">
+        <span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;background:${badgeBg};color:${badgeFg};margin-right:6px;">${escapeHtml(label)} · ${escapeHtml(it.document || "Proyecto")} / ${escapeHtml(it.section || "General")}</span>
+        <span style="color:#0F172A;">${escapeHtml(it.message || "")}</span>
+        ${it.claim ? `<div style="font-size:11px;color:#475569;">Detalle: <code>${escapeHtml(it.claim)}</code></div>` : ""}
+      </li>
+    `).join("");
+  };
+
+  panel.style.display = "block";
+  panel.style.border = `1px solid ${borderCol}`;
+  panel.style.borderLeft = `5px solid ${borderCol}`;
+  panel.style.background = bgCol;
+  panel.innerHTML = `
+    <div style="font-weight:700;color:${titleCol};font-size:12.5px;">${icon} ${escapeHtml(headline)}</div>
+    ${(errors.length || warnings.length) ? `
+      <ul style="margin:6px 0 0;padding-left:18px;font-size:11.5px;">
+        ${renderList(errors, "#FEE2E2", "#991B1B", "BLOQUEANTE")}
+        ${renderList(warnings, "#FEF3C7", "#92400E", "ADVERTENCIA")}
+      </ul>
+    ` : `<div style="font-size:11.5px;color:#065F46;margin-top:4px;">Sin contradicciones detectadas entre partidas, alcance y anexos.</div>`}
+  `;
+}
+
+async function runCablingValidation(silent = false) {
+  syncStateFromUI(false);
+  syncNarrativeToState();
+  ensureProjectIdentity();
+  if (!silent) showToast("Validando consistencia del proyecto de cableado...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/validate-proposal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(appState),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    lastValidationResult = data;
+    validatedVersion = appState.project_version || 1;
+    renderCablingValidationPanel(data);
+    renderVersionStatusBadge();
+    if (!silent) {
+      if (!data.ready_for_client) {
+        showToast(`⚠️ Validación detectó ${(data.blocking_errors || []).length} error(es) bloqueante(s).`);
+      } else {
+        showToast("✅ Validación completada.");
+      }
+    }
+    return data;
+  } catch (err) {
+    showToast(`Error al validar: ${err.message}`);
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Exportación 1-Click con Reutilización 100% de Skills (Excel, Word, PPTX)
 // ---------------------------------------------------------------------------
-async function exportSCSProposal(fmt) {
-  syncStateFromUI();
+async function exportSCSProposal(fmt, exportMode = "draft") {
+  syncStateFromUI(false);
   syncNarrativeToState();
   if (appState.items.length === 0) {
     await calculateRoutingAndBOM();
   }
+  const val = await runCablingValidation(true);
+  if (val && exportMode === "client" && !val.ready_for_client) {
+    showToast("⛔ Exportación bloqueada: corrige los errores críticos o descarga Borrador para revisión.");
+    return;
+  }
 
-  showToast(`Generando ${fmt.toUpperCase()} con plantilla oficial y macros MTnet...`);
+  showToast(`Generando ${fmt.toUpperCase()} (v${appState.project_version || 1})...`);
 
   try {
     const resp = await fetch(`${API_BASE}/api/scs/generate/${fmt}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(appState),
+      body: JSON.stringify({ ...appState, _export_mode: exportMode }),
     });
+
+    if (resp.status === 422) {
+      const errData = await resp.json().catch(() => ({}));
+      const serverVal = errData && errData.detail && errData.detail.validation;
+      if (serverVal) {
+        lastValidationResult = serverVal;
+        validatedVersion = appState.project_version || 1;
+        renderCablingValidationPanel(serverVal);
+        renderVersionStatusBadge();
+      }
+      showToast("⛔ El servidor bloqueó la descarga Listo para cliente por inconsistencias.");
+      return;
+    }
 
     if (resp.ok) {
       const blob = await resp.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const compSafe = (appState.metadata.company || "Cliente").replace(/\s+/g, "_");
+      const compSafe = (appState.metadata.company || "Cliente").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const draftPrefix = (exportMode === "draft" && val && !val.ready_for_client) ? "BORRADOR_" : "";
       const ext = fmt === "bundle" ? "zip" : fmt === "excel" ? "xlsm" : fmt === "word" ? "docx" : "pptx";
-      a.download = `MTnet_Propuesta_${compSafe}.${ext}`;
+      a.download = `${draftPrefix}MTnet_Propuesta_${compSafe}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-      showToast("¡Descarga completada con éxito!");
+      showToast(`¡Descarga completada (v${appState.project_version || 1})!`);
     } else {
       showToast("Error al generar documento en el servidor.");
     }
@@ -1912,4 +2217,174 @@ function showToast(msg) {
   setTimeout(() => {
     toast.style.opacity = "0";
   }, 3500);
+}
+
+// ---------------------------------------------------------------------------
+// Persistencia de Proyectos de Cableado (Cloud Storage / SQLite)
+// ---------------------------------------------------------------------------
+function confirmNewProject() {
+  if (appState.items.length > 0 || (appState.metadata && appState.metadata.company)) {
+    if (!confirm("¿Deseas iniciar un proyecto nuevo y limpiar todos los datos actuales?")) {
+      return;
+    }
+  }
+  createNewProjectClean();
+}
+
+function createNewProjectClean() {
+  appState = JSON.parse(JSON.stringify(CLEAN_CABLING_STATE));
+  appState.project_uid = generateProjectUid();
+  appState.project_version = 1;
+  openSubCostRows = {};
+  delete appState._id;
+  clearTransientInputs();
+  isSuppressingTouch = true;
+  try {
+    populateUIFromState();
+    recalculate(false);
+    renderVersionStatusBadge();
+  } finally {
+    isSuppressingTouch = false;
+  }
+  showToast("✨ Proyecto nuevo de cableado iniciado.");
+}
+
+async function saveCurrentProject() {
+  syncStateFromUI(false);
+  syncNarrativeToState();
+  ensureProjectIdentity();
+  showToast("💾 Guardando proyecto en la base de datos...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: appState, id: appState._id }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    appState._id = data.id;
+    showToast(`✅ Proyecto guardado con éxito. Folio: ${data.quote_id} (${data.company})`);
+  } catch (err) {
+    showToast(`Error al guardar proyecto: ${err.message}`);
+  }
+}
+
+let cachedSavedProjects = [];
+
+async function openSavedProjectsModal() {
+  const modal = document.getElementById("modal-projects");
+  if (modal) {
+    modal.style.display = "flex";
+    await fetchAndRenderSavedProjects();
+  }
+}
+
+function closeSavedProjectsModal() {
+  const modal = document.getElementById("modal-projects");
+  if (modal) modal.style.display = "none";
+}
+
+async function fetchAndRenderSavedProjects(search = "") {
+  const listEl = document.getElementById("list-saved-projects");
+  const countEl = document.getElementById("lbl-projects-count");
+  if (listEl) listEl.innerHTML = '<div style="text-align:center;padding:20px;color:#64748B;">Cargando proyectos...</div>';
+  try {
+    const q = search ? `?q=${encodeURIComponent(search)}` : "";
+    const resp = await fetch(`${API_BASE}/api/projects${q}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    cachedSavedProjects = data.projects || [];
+    renderSavedProjectsList(cachedSavedProjects);
+    if (countEl) countEl.textContent = `${cachedSavedProjects.length} proyecto(s) guardado(s)`;
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div style="text-align:center;padding:20px;color:#EF4444;">No se pudieron cargar los proyectos: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function filterSavedProjects(val) {
+  const q = (val || "").toLowerCase().trim();
+  if (!q) {
+    renderSavedProjectsList(cachedSavedProjects);
+    return;
+  }
+  const filtered = cachedSavedProjects.filter(
+    (p) =>
+      (p.quote_id || "").toLowerCase().includes(q) ||
+      (p.company || "").toLowerCase().includes(q) ||
+      (p.project || "").toLowerCase().includes(q)
+  );
+  renderSavedProjectsList(filtered);
+}
+
+function renderSavedProjectsList(projects) {
+  const listEl = document.getElementById("list-saved-projects");
+  if (!listEl) return;
+  if (!projects.length) {
+    listEl.innerHTML = '<div style="text-align:center;padding:32px;color:#94A3B8;">No hay proyectos guardados aún. Guarda el proyecto actual con el botón 💾 Guardar.</div>';
+    return;
+  }
+  listEl.innerHTML = projects
+    .map((p) => {
+      const dateStr = p.updated_at ? new Date(p.updated_at).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "";
+      const amtStr = formatCurrency(p.subtotal_sale || 0, p.currency || "USD");
+      return `
+      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;">
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+            <span style="font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || "S/F")}</span>
+            <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || "Sin cliente")}</span>
+            <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
+          </div>
+          <div style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            ${escapeHtml(p.project || "Sin título")} · <strong>${amtStr}</strong> · ${p.items_count || 0} partidas
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-primary btn-xs" style="padding:6px 14px;font-weight:600;" onclick="loadSavedProject('${p.id}')">📂 Cargar</button>
+          <button class="btn btn-secondary btn-xs" style="padding:6px 10px;color:#DC2626;" onclick="deleteSavedProject('${p.id}', event)" title="Eliminar proyecto">🗑️</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+async function loadSavedProject(id) {
+  showToast("Cargando proyecto...");
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects/${id}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (data.project && data.project.payload) {
+      clearTransientInputs();
+      appState = data.project.payload;
+      appState._id = data.project.id;
+      ensureProjectIdentity();
+      openSubCostRows = {};
+      isSuppressingTouch = true;
+      try {
+        populateUIFromState();
+        recalculate(false);
+        renderVersionStatusBadge();
+      } finally {
+        isSuppressingTouch = false;
+      }
+      closeSavedProjectsModal();
+      showToast(`¡Proyecto ${escapeHtml((appState.metadata && appState.metadata.quote_id) || "")} cargado con éxito!`);
+    }
+  } catch (err) {
+    showToast(`Error al cargar proyecto: ${err.message}`);
+  }
+}
+
+async function deleteSavedProject(id, event) {
+  if (event) event.stopPropagation();
+  if (!confirm("¿Eliminar este proyecto guardado?")) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects/${id}`, { method: "DELETE" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    await fetchAndRenderSavedProjects(document.getElementById("input-search-projects")?.value || "");
+    showToast("Proyecto eliminado.");
+  } catch (err) {
+    showToast(`Error al eliminar: ${err.message}`);
+  }
 }

@@ -138,8 +138,17 @@
       </div>
     </div>
 
-    <!-- BOTÓN DE RETORNO AL MÓDULO 1 -->
-    <div style="display:flex;align-items:center;gap:12px;">
+    <!-- BOTÓN DE RETORNO AL MÓDULO 1 + PERSISTENCIA DE PROYECTOS -->
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button type="button" onclick="confirmNewProject()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">
+        ✨ Nuevo
+      </button>
+      <button type="button" onclick="openSavedProjectsModal()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">
+        📂 Abrir
+      </button>
+      <button type="button" onclick="saveCurrentProject()" style="background:#059669;color:#FFFFFF;border:1px solid #10B981;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">
+        💾 Guardar
+      </button>
       <a href="/datacenter" style="text-decoration:none;background:linear-gradient(135deg, #0057FE, #0284C7);color:#FFFFFF;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(0,87,254,0.3);">
         <span>🏢</span> Ir a Infraestructura TI & Datacenter ➔
       </a>
@@ -184,16 +193,16 @@
           <div style="display:flex;flex-direction:column;gap:12px;">
             <div>
               <label style="font-size:11.5px;font-weight:700;color:#475569;">Cliente / Empresa:</label>
-              <input type="text" id="scs-company" class="form-control" value="Poder Judicial del Estado" placeholder="Ej. Gobierno del Estado, Nidec..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <input type="text" id="scs-company" class="form-control" value="" placeholder="Ej. Gobierno del Estado, Cliente..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div>
               <label style="font-size:11.5px;font-weight:700;color:#475569;">Nombre del Proyecto:</label>
-              <input type="text" id="scs-project" class="form-control" value="Cableado Estructurado, Escalerilla y Fibra MPO" placeholder="Ej. Cableado de Red Piso 4..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <input type="text" id="scs-project" class="form-control" value="" placeholder="Ej. Cableado de Red Piso 4..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
               <div>
                 <label style="font-size:11.5px;font-weight:700;color:#475569;">Tiempo de Entrega:</label>
-                <input type="text" id="scs-delivery-weeks" class="form-control" value="4-6 semanas" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                <input type="text" id="scs-delivery-weeks" class="form-control" value="Por definir" placeholder="Por definir (ej. 4-6 semanas)" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
               </div>
               <div>
                 <label style="font-size:11.5px;font-weight:700;color:#475569;">Moneda de Cotización:</label>
@@ -301,6 +310,29 @@
                 <span>⚡ Generar / Mejorar Narrativa Técnica Oficial (Word y PPTX)</span>
               </button>
               <span id="narrative-status-pill" style="font-size:11.5px;color:#059669;font-weight:600;display:none;">✓ Narrativa técnica sincronizada con Word y PPTX</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px;padding-top:10px;border-top:1px dashed #CBD5E1;">
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">O Subir Documento de Anexo Técnico (.pdf, .docx, .pptx, .xlsx, .txt)</label>
+                <div style="display:flex;gap:6px;align-items:center;margin-top:4px;">
+                  <input type="file" id="annex-file-input" class="form-control" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.csv,.txt,.md" style="font-size:11.5px;" />
+                  <select id="annex-target-scope" class="form-control" style="width:155px;font-size:11.5px;">
+                    <option value="all">Los 3 formatos</option>
+                    <option value="excel">Solo Excel</option>
+                    <option value="word">Solo Word</option>
+                    <option value="pptx">Solo PPTX</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-xs" style="padding:7px 10px;white-space:nowrap;" onclick="uploadAnnexFile()">Procesar Anexo</button>
+                </div>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Pegar Fragmento de Anexo Técnico</label>
+                <div style="display:flex;gap:6px;align-items:flex-start;margin-top:4px;">
+                  <textarea id="annex-raw-input" class="form-control" rows="2" placeholder="Pega aquí alcances, notas técnicas o requerimientos del anexo..." style="font-size:11.5px;"></textarea>
+                  <button type="button" class="btn btn-secondary btn-xs" style="padding:7px 10px;white-space:nowrap;" onclick="processAnnexText()">Extraer a Secciones</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -447,11 +479,11 @@
             </div>
             <div class="form-group">
               <label>Empresa / Cliente (C12)</label>
-              <input type="text" id="meta-company" class="form-control" value="Poder Judicial del Estado" oninput="handleCompanyChange()" />
+              <input type="text" id="meta-company" class="form-control" value="" placeholder="Ej. Gobierno del Estado, Cliente..." oninput="handleCompanyChange()" />
             </div>
             <div class="form-group">
               <label>Proyecto (C16)</label>
-              <input type="text" id="meta-project" class="form-control" value="Cableado Estructurado, Escalerilla y Fibra MPO" oninput="syncStateFromUI()" />
+              <input type="text" id="meta-project" class="form-control" value="" placeholder="Ej. Cableado Estructurado, Escalerilla y Fibra MPO" oninput="syncStateFromUI()" />
             </div>
             <div class="form-group">
               <label>Alcance (C17)</label>
@@ -459,7 +491,7 @@
             </div>
             <div class="form-group">
               <label>⏱️ Tiempo de Entrega (Semanas)</label>
-              <input type="text" id="meta-delivery-weeks" class="form-control" value="4-6 semanas" oninput="handleDeliveryWeeksChange(this.value)" />
+              <input type="text" id="meta-delivery-weeks" class="form-control" value="Por definir" placeholder="Por definir (ej. 4-6 semanas)" oninput="handleDeliveryWeeksChange(this.value)" />
             </div>
             <div class="form-group">
               <label>Validez Oferta (Días - N4)</label>
@@ -477,6 +509,27 @@
               <label>Correo Ejecutivo (H15)</label>
               <input type="text" id="meta-email" class="form-control" value="torozco@mtnet.com.mx" oninput="syncStateFromUI()" />
             </div>
+          </div>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+            <div class="form-group" style="min-width:190px;margin:0;">
+              <label style="font-size:11px;">📦 Presentación Económica (Word/PPTX)</label>
+              <select id="meta-econ-mode" class="form-control" onchange="syncStateFromUI()">
+                <option value="detailed">Partida por partida</option>
+                <option value="package">Agrupado por Paquete</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:1;min-width:200px;margin:0;">
+              <label style="font-size:11px;">Etiqueta del Paquete</label>
+              <input type="text" id="meta-pkg-label" class="form-control" placeholder="Ej. Paquete de 3 unidades / Nodos" oninput="syncStateFromUI()" />
+            </div>
+            <div class="form-group" style="width:110px;margin:0;">
+              <label style="font-size:11px;">Cant. Paquetes</label>
+              <input type="number" id="meta-pkg-count" class="form-control" min="1" value="1" oninput="syncStateFromUI()" />
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#0F172A;cursor:pointer;padding:6px 10px;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:6px;margin:0;">
+              <input type="checkbox" id="meta-hide-total" onchange="syncStateFromUI()" />
+              Ocultar Total General (solo precio paquete/unit.)
+            </label>
           </div>
         </div>
       </div>
@@ -985,13 +1038,25 @@
           </div>
 
           <div style="display:flex;flex-direction:column;gap:10px;">
-            <button class="btn btn-primary" onclick="exportSCSProposal('bundle')" style="padding:14px;font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(135deg, #0057FE, #0284C7);">
-              <span>📦 Descargar Paquete Completo (Excel + Word + PPTX)</span>
-            </button>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="scs-version-status" class="badge-tag" style="display:inline-block;background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;font-size:11px;padding:4px 8px;border-radius:6px;">Folio S/N · Versión v1 · Sin validar</span>
+              <button type="button" class="btn btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="runCablingValidation(false)">
+                🔍 Validar Consistencia
+              </button>
+            </div>
+            <div id="scs-validation-panel" style="display:none;padding:10px 12px;border-radius:8px;font-size:12px;"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <button class="btn btn-secondary" onclick="exportSCSProposal('bundle', 'draft')" style="padding:12px;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;border-color:#F59E0B;color:#92400E;background:#FFFBEB;">
+                <span>📝 Borrador para Revisión (.zip)</span>
+              </button>
+              <button class="btn btn-primary" onclick="exportSCSProposal('bundle', 'client')" style="padding:12px;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg, #0057FE, #0284C7);">
+                <span>✅ Listo para Cliente (.zip)</span>
+              </button>
+            </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
-              <button class="btn btn-outline" onclick="exportSCSProposal('excel')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo Excel (.xlsm)</button>
-              <button class="btn btn-outline" onclick="exportSCSProposal('word')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo Word (.docx)</button>
-              <button class="btn btn-outline" onclick="exportSCSProposal('pptx')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo PPTX (.pptx)</button>
+              <button class="btn btn-outline" onclick="exportSCSProposal('excel', 'draft')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo Excel (.xlsm)</button>
+              <button class="btn btn-outline" onclick="exportSCSProposal('word', 'draft')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo Word (.docx)</button>
+              <button class="btn btn-outline" onclick="exportSCSProposal('pptx', 'draft')" style="padding:8px;font-size:11.5px;font-weight:600;">Solo PPTX (.pptx)</button>
             </div>
           </div>
         </div>
@@ -1005,6 +1070,25 @@
 
   </main>
 
-  <script src="/assets/cabling.js?v=20261118_v13"></script>
+  <!-- MODAL DE PROYECTOS GUARDADOS (CLOUD STORAGE) -->
+  <div id="modal-projects" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:9999;align-items:center;justify-content:center;padding:20px;">
+    <div style="background:#FFFFFF;border-radius:12px;width:100%;max-width:740px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.35);overflow:hidden;">
+      <div style="background:var(--mt-deep-blue);color:#FFFFFF;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:15px;">📂 Proyectos y Cotizaciones Guardadas</strong>
+        <button type="button" onclick="closeSavedProjectsModal()" style="background:none;border:none;color:#FFFFFF;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <div style="padding:14px 20px;border-bottom:1px solid #E2E8F0;display:flex;gap:8px;align-items:center;">
+        <input type="text" id="input-search-projects" class="form-control" placeholder="Buscar por cliente, folio o título..." oninput="filterSavedProjects(this.value)" style="flex:1;" />
+        <button type="button" class="btn btn-secondary btn-xs" onclick="fetchAndRenderSavedProjects()">🔄 Actualizar</button>
+      </div>
+      <div id="list-saved-projects" style="padding:16px 20px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px;background:#F8FAFC;"></div>
+      <div style="padding:10px 20px;border-top:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;background:#FFFFFF;">
+        <span id="lbl-projects-count" style="font-size:12px;color:#64748B;">0 proyecto(s)</span>
+        <button type="button" class="btn btn-secondary btn-xs" onclick="closeSavedProjectsModal()">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/cabling.js?v=20261201_v14"></script>
 </body>
 </html>

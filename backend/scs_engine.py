@@ -1238,12 +1238,14 @@ def convert_scs_bom_to_mtnet_proposal(
                 f"• Technical submittal, as-built node layout drawings, standard labeling, and official MTnet warranty letter."
             )
         }
+        tbd_en = "To be confirmed"
+        deliv_en = str(metadata.get("delivery_weeks") or "").strip() or tbd_en
         excel_notes = {
-            "delivery_time": metadata.get("delivery_weeks", "4-6 weeks"),
-            "technical_assumptions": f"Turnkey installation of {total_ports} {pref_brand} drops and {tray_m} m of {t_brand} tray during scheduled on-site hours.",
-            "payment_terms_1": "40% advance payment billing upon purchase order confirmation.",
-            "payment_terms_2": "40% progress billing upon on-site material delivery.",
-            "payment_terms_3": "20% final billing upon work completion and digital certification report delivery.",
+            "delivery_time": deliv_en,
+            "technical_assumptions": f"Scope: {total_ports} {pref_brand} drops and {tray_m} m of {t_brand} tray. Only itemized concepts are included.",
+            "payment_terms_1": tbd_en,
+            "payment_terms_2": tbd_en,
+            "payment_terms_3": tbd_en,
         }
         pptx_details = {
             "cover_title": "STRUCTURED CABLING & PATHWAY PROPOSAL",
@@ -1296,12 +1298,14 @@ def convert_scs_bom_to_mtnet_proposal(
             )
         }
 
+        tbd_es = "Por definir"
+        deliv_es = str(metadata.get("delivery_weeks") or "").strip() or tbd_es
         excel_notes = {
-            "delivery_time": metadata.get("delivery_weeks", "4-6 semanas"),
-            "technical_assumptions": f"Instalación de {total_ports} nodos {pref_brand} y {tray_m} m de escalerilla {t_brand} en horario acordado en sitio.",
-            "payment_terms_1": "Facturación del 40% de anticipo a la confirmación de la orden de compra.",
-            "payment_terms_2": "Facturación del 40% contra entrega de materiales en sitio.",
-            "payment_terms_3": "Facturación del 20% al término de los trabajos y entrega de reportes de certificación.",
+            "delivery_time": deliv_es,
+            "technical_assumptions": f"Alcance estimado de {total_ports} nodos {pref_brand} y {tray_m} m de escalerilla {t_brand}. Solo se incluye lo especificado en partidas.",
+            "payment_terms_1": tbd_es,
+            "payment_terms_2": tbd_es,
+            "payment_terms_3": tbd_es,
         }
 
         pptx_details = {
@@ -1333,18 +1337,23 @@ def convert_scs_bom_to_mtnet_proposal(
     if user_annexes.get("pptx_details"):
         pptx_details.update(user_annexes["pptx_details"])
 
+    default_scope = f"Suministro, Canalización, Cableado y Certificación ({total_ports} Nodos {pref_brand})"
     return {
         "metadata": {
             "company": comp,
             "project": proj,
-            "scope": f"Suministro, Canalización, Cableado y Certificación ({total_ports} Nodos {pref_brand})",
-            "delivery_weeks": metadata.get("delivery_weeks", "4-6 semanas"),
+            "scope": str(metadata.get("scope") or "").strip() or default_scope,
+            "delivery_weeks": str(metadata.get("delivery_weeks") or "").strip() or ("To be confirmed" if is_en else "Por definir"),
             "currency": metadata.get("currency", "USD"),
             "dof_rate": float(metadata.get("dof_rate", 18.54)),
             "projected_months": float(metadata.get("projected_months", 3.0)),
             "validity_days": int(metadata.get("validity_days", 15)),
             "credit_days": int(metadata.get("credit_days", 30)),
             "language": metadata.get("language", "Español"),
+            "economic_display_mode": metadata.get("economic_display_mode", "detailed"),
+            "package_label": metadata.get("package_label", ""),
+            "package_count": int(float(metadata.get("package_count") or 1)),
+            "hide_total": bool(metadata.get("hide_total", False)),
         },
         "items": items,
         "annexes": {
