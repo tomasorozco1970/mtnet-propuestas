@@ -1660,10 +1660,10 @@ def _detect_presentation_options_from_text(prompt: str, valid_items: List[Dict[s
     pkg_count = int(float(meta.get("package_count") or 1)) if meta.get("package_count") else 1
     hide_total = bool(meta.get("hide_total", False))
 
+    units_per_pkg = 0
     if any(k in low for k in ["por paquete", "en paquete", "paquete de", "paquetes de", "como paquete", "solo paquete", "bundle"]):
         disp_mode = "package"
         m_num = re.search(r"paquetes?\s+de\s+(\d+|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s*(unidades|equipos|piezas|pzas)?", low)
-        units_per_pkg = 0
         if m_num:
             raw_n = m_num.group(1)
             units_per_pkg = int(raw_n) if raw_n.isdigit() else word_nums.get(raw_n, 0)
@@ -1676,6 +1676,8 @@ def _detect_presentation_options_from_text(prompt: str, valid_items: List[Dict[s
             max_qty = max(int(float(it.get("qty") or 1)) for it in valid_items)
             if max_qty > units_per_pkg and max_qty % units_per_pkg == 0:
                 pkg_count = max_qty // units_per_pkg
+            elif max_qty > units_per_pkg:
+                pkg_count = max(1, round(max_qty / units_per_pkg))
             else:
                 pkg_count = 1
 
@@ -1689,6 +1691,7 @@ def _detect_presentation_options_from_text(prompt: str, valid_items: List[Dict[s
         "economic_display_mode": disp_mode if disp_mode in ("detailed", "package") else "detailed",
         "package_label": pkg_label,
         "package_count": max(1, pkg_count),
+        "units_per_package": units_per_pkg,
         "hide_total": hide_total,
     }
 
@@ -1855,6 +1858,12 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
 
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
         ai_pres = ai_res.get("presentation_options") or {}
+        det_units_per_pkg = int(inferred_pres.get("units_per_package") or 0)
+        resolved_pkg_count = (
+            inferred_pres["package_count"]
+            if det_units_per_pkg > 0
+            else max(1, int(float(ai_pres.get("package_count") or inferred_pres["package_count"] or 1)))
+        )
         final_pres = {
             "economic_display_mode": (
                 "package"
@@ -1862,7 +1871,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 else "detailed"
             ),
             "package_label": str(ai_pres.get("package_label") or inferred_pres["package_label"] or "").strip(),
-            "package_count": max(1, int(float(ai_pres.get("package_count") or inferred_pres["package_count"] or 1))),
+            "package_count": resolved_pkg_count,
             "hide_total": bool(ai_pres.get("hide_total") or inferred_pres["hide_total"]),
         }
         new_meta = {**meta, **(ai_res.get("metadata") or {}), **final_pres}
