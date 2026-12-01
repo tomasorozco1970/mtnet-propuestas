@@ -106,9 +106,11 @@ async def add_no_cache_headers(request: Request, call_next):
 
 @app.get("/api/health")
 def health_check():
+    from db import get_storage_info
     return {
         "status": "ok",
         "service": "mtnet-proposal-studio",
+        "storage": get_storage_info(),
         "templates": {
             "excel": os.path.exists(get_excel_template_path()),
             "word": os.path.exists(get_word_template_path()),
