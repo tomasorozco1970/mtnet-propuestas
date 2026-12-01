@@ -416,6 +416,10 @@ const CLEAN_PROPOSAL_STATE = {
     validity_days: 10,
     credit_days: 30,
     delivery_weeks: "Por definir",
+    economic_display_mode: "detailed",
+    package_label: "",
+    package_count: 1,
+    hide_total: false,
   },
   currency_control: {
     dof_rate: 18.54,
@@ -872,6 +876,18 @@ function populateUIFromState() {
     if (document.getElementById("meta-email")) {
       document.getElementById("meta-email").value = m.author_email || "info@mtnet.com.mx";
     }
+    if (document.getElementById("meta-econ-mode")) {
+      document.getElementById("meta-econ-mode").value = m.economic_display_mode || "detailed";
+    }
+    if (document.getElementById("meta-pkg-label")) {
+      document.getElementById("meta-pkg-label").value = m.package_label || "";
+    }
+    if (document.getElementById("meta-pkg-count")) {
+      document.getElementById("meta-pkg-count").value = m.package_count || 1;
+    }
+    if (document.getElementById("meta-hide-total")) {
+      document.getElementById("meta-hide-total").checked = Boolean(m.hide_total);
+    }
 
     const g = appState.gp_config;
     document.getElementById("gp-mat").value = Math.round((g["Material"] ?? 0.2) * 100);
@@ -961,6 +977,18 @@ function syncStateFromUI() {
   appState.metadata.created_by = document.getElementById("meta-author").value;
   if (document.getElementById("meta-email")) {
     appState.metadata.author_email = document.getElementById("meta-email").value;
+  }
+  if (document.getElementById("meta-econ-mode")) {
+    appState.metadata.economic_display_mode = document.getElementById("meta-econ-mode").value || "detailed";
+  }
+  if (document.getElementById("meta-pkg-label")) {
+    appState.metadata.package_label = document.getElementById("meta-pkg-label").value.trim();
+  }
+  if (document.getElementById("meta-pkg-count")) {
+    appState.metadata.package_count = Math.max(1, parseInt(document.getElementById("meta-pkg-count").value || 1, 10));
+  }
+  if (document.getElementById("meta-hide-total")) {
+    appState.metadata.hide_total = Boolean(document.getElementById("meta-hide-total").checked);
   }
   if (prevLang !== newLang) {
     setTimeout(() => {
@@ -1987,19 +2015,31 @@ async function autoDeduceAnnexes(useVoicePrompt) {
         if (data.metadata.company) appState.metadata.company = data.metadata.company;
         if (data.metadata.project) appState.metadata.project = data.metadata.project;
         if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
+        if (data.metadata.economic_display_mode) {
+          appState.metadata.economic_display_mode = data.metadata.economic_display_mode;
+        }
+        if (data.metadata.package_label) {
+          appState.metadata.package_label = data.metadata.package_label;
+        }
+        if (data.metadata.package_count) {
+          appState.metadata.package_count = Math.max(1, parseInt(data.metadata.package_count, 10) || 1);
+        }
+        if (typeof data.metadata.hide_total === "boolean") {
+          appState.metadata.hide_total = data.metadata.hide_total;
+        }
       }
       if (data.annexes) {
-        const prevArchImg = appState.annexes ? appState.annexes.architecture_image : null;
-        const prevDiagDesc = appState.annexes ? appState.annexes.diagram_description : "";
-        appState.annexes = data.annexes;
-        if (prevArchImg && !appState.annexes.architecture_image) {
-          appState.annexes.architecture_image = prevArchImg;
-        }
-        if (prevDiagDesc && !appState.annexes.diagram_description) {
-          appState.annexes.diagram_description = prevDiagDesc;
-        }
+        const prevAx = appState.annexes || {};
+        appState.annexes = {
+          ...prevAx,
+          ...data.annexes,
+          excel_notes: { ...(prevAx.excel_notes || {}), ...(data.annexes.excel_notes || {}) },
+          word_details: { ...(prevAx.word_details || {}), ...(data.annexes.word_details || {}) },
+          pptx_details: { ...(prevAx.pptx_details || {}), ...(data.annexes.pptx_details || {}) },
+        };
       }
       populateUIFromState();
+      touchProjectVersion("redacción IA");
       if (replyEl && data.assistant_reply) {
         replyEl.textContent = data.assistant_reply;
         replyEl.style.display = "block";
@@ -2028,6 +2068,7 @@ async function uploadAnnexFile() {
     showToast("Selecciona un archivo de anexo (.pdf, .docx, .pptx, .txt, .md).");
     return;
   }
+  showToast("Procesando documento de anexo técnico con IA...");
   const fd = new FormData();
   fd.append("file", fileEl.files[0]);
   fd.append("target_scope", scope);
@@ -2037,7 +2078,15 @@ async function uploadAnnexFile() {
     if (resp.ok) {
       const data = await resp.json();
       applyParsedAnnex(data, scope);
+      touchProjectVersion("anexo técnico");
       showToast("Anexo procesado y clasificado en las secciones seleccionadas.");
+    } else {
+      let msg = `Error HTTP ${resp.status} procesando anexo.`;
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.detail) msg = errJson.detail;
+      } catch (_) {}
+      showToast(msg);
     }
   } catch (e) {
     showToast("Error procesando anexo en backend.");
@@ -2401,20 +2450,44 @@ function updateLivePreviews() {
   const itemsToShow = activeItems.length ? activeItems : lastCalculated.items;
   const hasServices = computeHasServicesScope(itemsToShow, m);
 
-  const rowsHtml = itemsToShow
-    .map(
-      (it) => `
+  const isPackageMode = (m.economic_display_mode || "detailed") === "package" && itemsToShow.length > 0;
+  const pkgCount = Math.max(1, parseInt(m.package_count || 1, 10) || 1);
+  const pkgLabel = (m.package_label || "").trim() || (isEn ? "Equipment Package" : "Paquete de Equipamiento");
+  const hideTotal = Boolean(m.hide_total);
+  const pkgUnitPrice = pkgCount > 0 ? lastCalculated.subtotalSale / pkgCount : lastCalculated.subtotalSale;
+
+  const pkgComponentsHtml = itemsToShow.map((it) => {
+    const qtyRaw = Number(it.qty || 0);
+    const perPkg = (pkgCount > 1 && qtyRaw >= pkgCount && qtyRaw % pkgCount === 0) ? (qtyRaw / pkgCount) : qtyRaw;
+    const firstLine = String(it.description || "").split("\n")[0].replace(/^Modelo:\s*/i, "").trim();
+    return `• ${perPkg} ${escapeHtml(it.unit || "pza")} — ${escapeHtml(it.vendor)} ${escapeHtml(firstLine)} (${escapeHtml(it.part_number || "")})`;
+  });
+
+  const rowsHtml = isPackageMode
+    ? `
       <tr style="border-bottom:1px solid #E2E8F0;">
-        <td style="padding:6px;text-align:center;font-weight:700;">${it.code}</td>
-        <td style="padding:6px;text-align:center;">${escapeHtml(it.vendor)}</td>
-        <td style="padding:6px;font-size:11.5px;">${escapeHtml(it.description).replace(/\n/g, "<br>")}</td>
-        <td style="padding:6px;text-align:center;">${escapeHtml(it.part_number)}</td>
-        <td style="padding:6px;text-align:center;">${it.qty}</td>
-        <td style="padding:6px;text-align:right;">${fmtMoney(it.unit_price)}</td>
-        <td style="padding:6px;text-align:right;font-weight:700;">${fmtMoney(it.amount)}</td>
+        <td style="padding:6px;text-align:center;font-weight:700;">1</td>
+        <td style="padding:6px;text-align:center;">${escapeHtml([...new Set(itemsToShow.map(i => i.vendor).filter(Boolean))].slice(0, 3).join(" / ") || "MTnet")}</td>
+        <td style="padding:6px;font-size:11.5px;"><strong>${escapeHtml(pkgLabel)}</strong><br>${pkgComponentsHtml.join("<br>")}</td>
+        <td style="padding:6px;text-align:center;">${isEn ? "BUNDLE" : "PAQUETE"}</td>
+        <td style="padding:6px;text-align:center;">${pkgCount} ${isEn ? "pkg" : "paq"}</td>
+        <td style="padding:6px;text-align:right;">${fmtMoney(pkgUnitPrice)}</td>
+        <td style="padding:6px;text-align:right;font-weight:700;">${(hideTotal && pkgCount > 1) ? (isEn ? "Per pkg" : "Por paq.") : fmtMoney(hideTotal ? pkgUnitPrice : lastCalculated.subtotalSale)}</td>
       </tr>`
-    )
-    .join("");
+    : itemsToShow
+        .map(
+          (it) => `
+          <tr style="border-bottom:1px solid #E2E8F0;">
+            <td style="padding:6px;text-align:center;font-weight:700;">${it.code}</td>
+            <td style="padding:6px;text-align:center;">${escapeHtml(it.vendor)}</td>
+            <td style="padding:6px;font-size:11.5px;">${escapeHtml(it.description).replace(/\n/g, "<br>")}</td>
+            <td style="padding:6px;text-align:center;">${escapeHtml(it.part_number)}</td>
+            <td style="padding:6px;text-align:center;">${it.qty}</td>
+            <td style="padding:6px;text-align:right;">${fmtMoney(it.unit_price)}</td>
+            <td style="padding:6px;text-align:right;font-weight:700;">${hideTotal ? (isEn ? "Unit only" : "Solo P.U.") : fmtMoney(it.amount)}</td>
+          </tr>`
+        )
+        .join("");
 
   const execSummaryText =
     (w.bundle_narrative && w.bundle_narrative.trim()) ||
@@ -2491,17 +2564,19 @@ function updateLivePreviews() {
           <th style="padding:7px;">${isEn ? "Part Number" : "Núm. Parte"}</th>
           <th style="padding:7px;">${isEn ? "Qty" : "Cant."}</th>
           <th style="padding:7px;text-align:right;">${isEn ? "Unit Price" : "P. Unitario"}</th>
-          <th style="padding:7px;text-align:right;">${isEn ? `Extended (${curr})` : `Monto (${curr})`}</th>
+          <th style="padding:7px;text-align:right;">${isEn ? ((isPackageMode && hideTotal) ? `Package Price (${curr})` : `Extended (${curr})`) : ((isPackageMode && hideTotal) ? `Precio Paquete (${curr})` : `Monto (${curr})`)}</th>
         </tr>
       </thead>
       <tbody>${rowsHtml}</tbody>
+      ${!hideTotal ? `
       <tfoot>
         <tr style="background:#0056FF;color:#FFFFFF;font-weight:700;">
           <td colspan="6" style="padding:8px;text-align:right;font-family:var(--font-heading);">Subtotal (${curr})</td>
           <td style="padding:8px;text-align:right;">${fmtMoney(lastCalculated.subtotalSale)}</td>
         </tr>
-      </tfoot>
+      </tfoot>` : ""}
     </table>
+    ${hideTotal ? `<div style="font-size:11px;color:#64748B;font-style:italic;margin:-8px 0 10px;">${isEn ? `Unit/package pricing in ${curr} before 16% VAT (grand total omitted).` : `Precios por paquete/unidad en ${curr} antes de IVA (16%) (sin total general consolidado).`}</div>` : ""}
 
     <div style="font-size:11.5px;color:#162139;">
       <strong>${isEn ? "Estimated delivery lead time:" : "Tiempo estimado de entrega:"}</strong> ${escapeHtml(delivDisplay)}<br>
@@ -2607,22 +2682,46 @@ function updateLivePreviews() {
     ? `COMMERCIAL PROPOSAL SCHEDULE · ${curr} (QUOTE ${m.quote_id}) · ${hasArch ? "Slide 8" : "Slide 7"} · v${appState.project_version || 1}`
     : `IMPORTES DE LA PROPUESTA COMERCIAL · ${curr} (FOLIO ${m.quote_id}) · ${hasArch ? "Diapositiva 8" : "Diapositiva 7"} · v${appState.project_version || 1}`;
   document.getElementById("ppt-prev-col-curr").textContent = isEn ? `AMOUNT (${curr})` : `IMPORTE (${curr})`;
-  document.getElementById("ppt-prev-total-lbl").textContent = isEn ? `CONSOLIDATED SUBTOTAL (${curr})` : `SUBTOTAL CONSOLIDADO (${curr})`;
-  document.getElementById("ppt-prev-total-val").textContent = fmtMoney(lastCalculated.subtotalSale);
+  if (hideTotal) {
+    document.getElementById("ppt-prev-total-lbl").textContent = isPackageMode
+      ? (isEn ? `PACKAGE UNIT PRICE (${curr})` : `PRECIO UNITARIO POR PAQUETE (${curr})`)
+      : (isEn ? `UNIT PRICING (${curr})` : `PRECIOS UNITARIOS (${curr})`);
+    document.getElementById("ppt-prev-total-val").textContent = isPackageMode
+      ? fmtMoney(pkgUnitPrice)
+      : (isEn ? "Before 16% VAT" : "Antes de IVA");
+  } else {
+    document.getElementById("ppt-prev-total-lbl").textContent = isEn ? `CONSOLIDATED SUBTOTAL (${curr})` : `SUBTOTAL CONSOLIDADO (${curr})`;
+    document.getElementById("ppt-prev-total-val").textContent = fmtMoney(lastCalculated.subtotalSale);
+  }
 
   const pptRowsContainer = document.getElementById("ppt-prev-rows");
-  const top4 = itemsToShow.slice(0, 4);
-  pptRowsContainer.innerHTML = top4
-    .map((it) => {
-      const firstLine = String(it.description || "").split("\n")[0].replace("Modelo:", "").trim();
-      return `
-        <div class="pptx-inv-row">
-          <span><strong>${escapeHtml(it.vendor)}</strong> · ${escapeHtml(firstLine.slice(0, 62))} (${it.qty} ${escapeHtml(it.unit)})</span>
-          <strong>${fmtMoney(it.amount)}</strong>
-        </div>
-      `;
-    })
-    .join("");
+  if (isPackageMode) {
+    const pkgTag = isEn ? "pkg" : "paq";
+    const inclTag = isEn ? "Included" : "Incluido";
+    const compRows = pkgComponentsHtml.slice(0, 3).map((line) => `
+      <div class="pptx-inv-row">
+        <span>${line.slice(0, 72)}</span>
+        <strong style="color:#64748B;">${inclTag}</strong>
+      </div>`).join("");
+    pptRowsContainer.innerHTML = `
+      <div class="pptx-inv-row">
+        <span><strong>${escapeHtml(pkgLabel)}</strong> (${pkgCount} ${pkgTag})</span>
+        <strong>${fmtMoney(pkgUnitPrice)}</strong>
+      </div>${compRows}`;
+  } else {
+    const top4 = itemsToShow.slice(0, 4);
+    pptRowsContainer.innerHTML = top4
+      .map((it) => {
+        const firstLine = String(it.description || "").split("\n")[0].replace("Modelo:", "").trim();
+        return `
+          <div class="pptx-inv-row">
+            <span><strong>${escapeHtml(it.vendor)}</strong> · ${escapeHtml(firstLine.slice(0, 62))} (${it.qty} ${escapeHtml(it.unit)})</span>
+            <strong>${hideTotal ? `${fmtMoney(it.unit_price)} c/u` : fmtMoney(it.amount)}</strong>
+          </div>
+        `;
+      })
+      .join("");
+  }
 
   const valDaysStr = Number(m.validity_days || 0) > 0 ? `${m.validity_days} ${isEn ? "days" : "días"}` : tbdStr;
   const credDaysStr = Number(m.credit_days || 0) > 0 ? `${isEn ? "Net " : ""}${m.credit_days} ${isEn ? "days" : "días"}` : tbdStr;

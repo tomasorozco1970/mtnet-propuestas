@@ -169,6 +169,27 @@
                   <input type="text" id="meta-email" class="form-control" value="torozco@mtnet.com.mx" oninput="syncStateFromUI()" />
                 </div>
               </div>
+              <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #CBD5E1;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+                <div class="form-group" style="min-width:190px;margin:0;">
+                  <label style="font-size:11px;">📦 Presentación Económica (Word/PPTX)</label>
+                  <select id="meta-econ-mode" class="form-control" onchange="syncStateFromUI()">
+                    <option value="detailed">Partida por partida</option>
+                    <option value="package">Agrupado por Paquete</option>
+                  </select>
+                </div>
+                <div class="form-group" style="flex:1;min-width:200px;margin:0;">
+                  <label style="font-size:11px;">Etiqueta del Paquete</label>
+                  <input type="text" id="meta-pkg-label" class="form-control" placeholder="Ej. Paquete de 3 unidades" oninput="syncStateFromUI()" />
+                </div>
+                <div class="form-group" style="width:110px;margin:0;">
+                  <label style="font-size:11px;">Cant. Paquetes</label>
+                  <input type="number" id="meta-pkg-count" class="form-control" min="1" value="1" oninput="syncStateFromUI()" />
+                </div>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#0F172A;cursor:pointer;padding:6px 10px;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:6px;margin:0;">
+                  <input type="checkbox" id="meta-hide-total" onchange="syncStateFromUI()" />
+                  Ocultar Total General (solo precio paquete/unit.)
+                </label>
+              </div>
             </div>
           </div>
 
@@ -642,8 +663,8 @@
             </div>
             <div class="form-group">
               <label>Pegar Fragmento de Anexo Técnico</label>
-              <div style="display:flex;gap:8px;">
-                <input type="text" id="annex-raw-input" class="form-control" placeholder="Pega aquí alcances, notas técnicas o requerimientos del anexo..." />
+              <div style="display:flex;gap:8px;align-items:flex-start;">
+                <textarea id="annex-raw-input" class="form-control" rows="2" placeholder="Pega aquí alcances, notas técnicas o requerimientos del anexo..."></textarea>
                 <button class="btn btn-secondary" onclick="processAnnexText()">Extraer a Secciones</button>
               </div>
             </div>
@@ -1309,6 +1330,6 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/app.js?v=20261201_v12" onerror="this.src='app.js?v=20261201_v12'"></script>
+  <script src="/assets/app.js?v=20261201_v13" onerror="this.src='app.js?v=20261201_v13'"></script>
 </body>
 </html>

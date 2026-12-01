@@ -183,9 +183,26 @@ def _reconstruct_flowing_paragraphs(text: str) -> List[str]:
     return paragraphs
 
 
+def _extract_gemini_json_text(resp_json: Dict[str, Any]) -> Optional[str]:
+    candidates = resp_json.get("candidates") or []
+    if not candidates:
+        return None
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    texts = [str(p.get("text") or "") for p in parts if p.get("text") and not p.get("thought")]
+    if not texts:
+        texts = [str(p.get("text") or "") for p in parts if p.get("text")]
+    if not texts:
+        return None
+    raw = "\n".join(texts).strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\s*```$", "", raw).strip()
+    return raw
+
+
 def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Dict[str, Any]]:
     """
-    Invoca al modelo de lenguaje (Gemini 2.5 Flash) para extracción y redacción estructurada en JSON.
+    Invoca al modelo de lenguaje configurado (por defecto gemini-3.8-flash) para extracción y redacción JSON.
     """
     try:
         from ai_diagrams import get_api_key, text_model
@@ -193,24 +210,44 @@ def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Di
         model_name = text_model()
     except Exception:
         api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        model_name = "gemini-3.8-flash"
+        model_name = os.environ.get("GEMINI_TEXT_MODEL") or "gemini-3.8-flash"
 
     if not api_key or requests is None:
         return None
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-    payload = {
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "contents": [{"role": "user", "parts": [{"text": user_content}]}],
-        "generationConfig": {"temperature": 0.15, "responseMimeType": "application/json"},
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+
+    gen_cfg_fast = {
+        "temperature": 0.15,
+        "responseMimeType": "application/json",
+        "thinkingConfig": {"thinkingBudget": 0},
     }
-    try:
-        resp = requests.post(url, json=payload, timeout=25)
-        if resp.status_code == 200:
-            data = resp.json()
-            txt = data["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(txt)
-    except Exception:
-        pass
+    gen_cfg_plain = {
+        "temperature": 0.15,
+        "responseMimeType": "application/json",
+    }
+
+    for cfg in (gen_cfg_fast, gen_cfg_plain):
+        payload = {
+            "systemInstruction": {"parts": [{"text": system_instruction}]},
+            "contents": [{"role": "user", "parts": [{"text": user_content}]}],
+            "generationConfig": cfg,
+        }
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=(10, 65))
+            if resp.status_code == 200:
+                txt = _extract_gemini_json_text(resp.json())
+                if txt:
+                    return json.loads(txt)
+            elif resp.status_code == 400 and cfg is gen_cfg_fast:
+                continue
+            else:
+                print(f"[_call_gemini_json] Gemini ({model_name}) HTTP {resp.status_code}: {resp.text[:250]}")
+                return None
+        except Exception as exc:
+            print(f"[_call_gemini_json] Error llamando a {model_name}: {exc}")
+            return None
     return None
 
 
@@ -1394,77 +1431,100 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
     paragraphs = [_convert_licitacion_to_mtnet_proposal(p) for p in paragraphs if p.strip()]
     full_text = "\n\n".join(paragraphs)
 
-    # Detección especializada de Anexo Técnico del Poder Judicial o IA Enterprise
-    is_pjenl_ai = (
-        "poder judicial" in full_text.lower()
-        or "nuevo león" in full_text.lower()
-        or "nuevo leon" in full_text.lower()
-        or "milvus" in full_text.lower()
-        or "rag" in full_text.lower()
-        or "xe7745" in full_text.lower()
-        or "blackwell" in full_text.lower()
+    delivery_match = re.search(
+        r"(\d+\s*(?:a|-|to)\s*\d+\s*(?:semanas|días|dias|weeks|days)|\d+\s*(?:semanas|días|dias|weeks|days))",
+        full_text,
+        re.IGNORECASE,
+    )
+    delivery_time = delivery_match.group(1) if delivery_match else "Por definir"
+
+    sys_inst = (
+        "Eres el Director de Ingeniería Preventa de MTnet Services. "
+        "Analiza el documento o fragmento de Anexo Técnico proporcionado por el usuario y organízalo fielmente "
+        "en las tres salidas comerciales (Excel, Word y Presentación Ejecutiva).\n"
+        "REGLAS ESTRICTAS:\n"
+        "1. Basa TODA la información EXCLUSIVAMENTE en el texto del anexo proporcionado. "
+        "PROHIBIDO inventar hardware, GPUs, 100GbE, ProSupport Plus, Milvus, certificaciones o porcentajes de pago que no estén en el texto.\n"
+        "2. Si el texto no menciona tiempo de entrega o hitos de pago, usa literalmente 'Por definir'.\n"
+        "3. Redacta en tono institucional afirmativo de MTnet (nunca en tono de pliego de licitación como 'el licitante deberá').\n"
+        "4. Responde en JSON válido con esta estructura exacta: "
+        "{'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
+        "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'justificacion_tecnica': str, 'alcance_tecnico': str, 'entregables': str}, "
+        "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
+        "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
+        "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
+        "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}], 'justification_footer': str}}"
+    )
+    ai_res = _call_gemini_json(
+        system_instruction=sys_inst,
+        user_content=json.dumps(
+            {
+                "filename": filename,
+                "target_scope": target_scope,
+                "detected_delivery": delivery_time,
+                "annex_text": full_text[:18000],
+            },
+            ensure_ascii=False,
+        ),
     )
 
-    delivery_match = re.search(r"(\d+\s*(?:a|-)\s*\d+\s*(?:semanas|días|dias|weeks|days)|\d+\s*(?:semanas|días|dias|weeks|days))", full_text, re.IGNORECASE)
-    delivery_time = delivery_match.group(1) if delivery_match else ("10 semanas" if is_pjenl_ai else "6-8 semanas")
+    if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
+        xl_ai = ai_res.get("excel_notes") or {}
+        wd_ai = ai_res.get("word_details") or {}
+        pt_ai = ai_res.get("pptx_details") or {}
+        return {
+            "raw_text": full_text,
+            "target_scope": target_scope,
+            "excel_notes": {
+                "delivery_time": str(xl_ai.get("delivery_time") or delivery_time or "Por definir"),
+                "technical_assumptions": str(xl_ai.get("technical_assumptions") or "")[:600],
+                "payment_terms_1": str(xl_ai.get("payment_terms_1") or "Por definir"),
+                "payment_terms_2": str(xl_ai.get("payment_terms_2") or "Por definir"),
+                "payment_terms_3": str(xl_ai.get("payment_terms_3") or "Por definir"),
+            },
+            "word_details": {
+                "section_title": str(wd_ai.get("section_title") or "ANTECEDENTES Y ALCANCE TÉCNICO")[:120].upper(),
+                "subtitle": str(wd_ai.get("subtitle") or "")[:250],
+                "antecedentes": str(wd_ai.get("antecedentes") or ""),
+                "justificacion_tecnica": str(wd_ai.get("justificacion_tecnica") or ""),
+                "alcance_tecnico": str(wd_ai.get("alcance_tecnico") or full_text),
+                "entregables": str(wd_ai.get("entregables") or ""),
+            },
+            "pptx_details": {
+                "cover_title": str(pt_ai.get("cover_title") or "PROPUESTA TÉCNICA Y COMERCIAL")[:100].upper(),
+                "cover_subtitle": str(pt_ai.get("cover_subtitle") or "")[:180],
+                "summary_headline": str(pt_ai.get("summary_headline") or ""),
+                "pillar_1_title": str(pt_ai.get("pillar_1_title") or "01  Alcance Técnico"),
+                "pillar_1_desc": str(pt_ai.get("pillar_1_desc") or ""),
+                "pillar_2_title": str(pt_ai.get("pillar_2_title") or "02  Entregables y Operación"),
+                "pillar_2_desc": str(pt_ai.get("pillar_2_desc") or ""),
+                "current_situation": list(pt_ai.get("current_situation") or [])[:3],
+                "proposed_solution": list(pt_ai.get("proposed_solution") or [])[:3],
+                "justification_title": "Justificación Tecnológica y Valor Operativo",
+                "justification_bullets": [
+                    (b.get("title", ""), b.get("desc", "")) if isinstance(b, dict) else tuple(b[:2])
+                    for b in (pt_ai.get("justification_bullets") or [])
+                    if b
+                ][:4],
+                "justification_footer": str(pt_ai.get("justification_footer") or ""),
+            },
+        }
 
-    if is_pjenl_ai:
-        title_para = "ANEXO TÉCNICO – INFRAESTRUCTURA DE INTELIGENCIA ARTIFICIAL ON-PREMISE"
-        subtitle_para = (
-            "Arrendamiento de Infraestructura de Servidores de Alto Desempeño diseñado para Inteligencia Artificial On-Premise, "
-            "con suministro, instalación, configuración y puesta en marcha para despliegue de modelos de lenguaje, "
-            "generación de embeddings, búsqueda semántica y operación de base de datos vectorial con GPUs NVIDIA y conmutación Core 100GbE."
-        )
-        antecedentes_txt = (
-            "El Poder Judicial del Estado de Nuevo León (PJENL), a través de su Dirección de Informática, requiere la implementación "
-            "y puesta en marcha de una solución de infraestructura tecnológica de servidores de alto desempeño optimizada para Inteligencia Artificial "
-            "en sitio (On-Premise).\n\n"
-            "El objetivo central es permitir la operación de una base de datos vectorial acelerada por GPU para la indexación, búsqueda semántica "
-            "y recuperación eficiente de grandes volúmenes de documentos jurídicos, resoluciones, sentencias y expedientes del PJENL, así como la "
-            "ejecución privada de modelos de lenguaje de gran escala (LLM de 70B+ parámetros) bajo un esquema riguroso de soberanía de datos."
-        )
-        justificacion_txt = (
-            "La justificación del cambio de tecnología radica en la necesidad crítica de modernizar la infraestructura existente, eliminando cuellos "
-            "de botella en la revisión documental y riesgos por obsolescencia tecnológica. Mantener el procesamiento en nubes públicas comprometería "
-            "la confidencialidad y el resguardo de la información jurídica sensible. La adopción de servidores dedicados Dell PowerEdge XE7745 con 4 "
-            "tarjetas aceleradoras NVIDIA RTX PRO 6000 Blackwell (384 GB VRAM consolidada), procesadores AMD EPYC de 192 núcleos, almacenamiento NVMe "
-            "Gen 5 de 92.1 TB y conmutación Core redundante a 100 GbE/25 GbE garantiza la soberanía absoluta de los datos, reduce los tiempos de dictamen "
-            "en más de un 80% y asegura una vida útil superior a 48 meses respaldada por soporte técnico de fabricante en sitio 7×24."
-        )
-        excel_assumptions = (
-            "Suministro, instalación, configuración y puesta en marcha de solución llave en mano para IA On-Premise conforme a especificaciones del PJENL. "
-            "Incluye tendido de fibra óptica multimodo/monomodo, gabinete cerrado 42U con 2 PDUs Zero-U medidas y póliza de garantía empresarial 48 meses."
-        )
-        # En alcance técnico dejamos todas las secciones técnicas 1 a 8 completas y organizadas
-        alcance_txt = full_text
-        bullets = [
-            "Ejecución privada local de modelos LLM 70B+ (Llama 3.1 70B/405B) con tiempo a primer token <2 segundos.",
-            "Base de datos vectorial Milvus Enterprise con indexación GPU CAGRA/HNSW para millones de sentencias jurídicas.",
-            "Pipeline RAG (Retrieval-Augmented Generation) integrado con microservicios NVIDIA NIM (NeMo Retriever y PaddleOCR).",
-            "Servidor Dell PowerEdge XE7745 (4U) con 2x AMD EPYC (192 Cores), 768GB RAM DDR5, 4x GPU RTX 6000 (384GB VRAM) y 12x NVMe 7.68TB.",
-            "2 Switches Core (24x 25GbE + 4x 100GbE QSFP28) con óptica SR4 y cableado de fibra OM4/OS2 punto a punto.",
-            "Póliza de soporte integral 48 meses ProSupport Plus 7x24 con Technical CSM y respuesta en sitio en 4 horas.",
-        ]
-    else:
-        title_para = paragraphs[0] if paragraphs else "ANTECEDENTES Y ALCANCE TÉCNICO"
-        subtitle_para = paragraphs[1] if len(paragraphs) > 1 else "Servicio e infraestructura tecnológica integral MTnet"
-        assumptions = [p for p in paragraphs if any(w in p.lower() for w in ["supuesto", "requerimiento", "energía", "ups", "alcance", "sujeto", "validar", "garantía"])]
-        excel_assumptions = " ".join(assumptions[:3]) if assumptions else (
-            "Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias). "
-            "Solo se suministrará lo descrito en la cotización; lo no especificado queda fuera de alcance y se cotiza aparte."
-        )
-        body_paras = paragraphs[2:] if len(paragraphs) > 2 else paragraphs
-        antecedentes_txt = "\n\n".join(body_paras[:3]) if body_paras else full_text
-        alcance_txt = "\n\n".join(body_paras[3:]) if len(body_paras) > 3 else full_text
-        justificacion_txt = (
-            "La justificación del cambio de tecnología radica en la necesidad crítica de modernizar la infraestructura existente, "
-            "eliminando riesgos de obsolescencia, tiempos de espera prolongados y saturación en capacidades de procesamiento. "
-            "La adopción de esta solución integral garantiza soberanía de datos, disponibilidad ininterrumpida y un retorno operativo "
-            "inmediato respaldado por soporte empresarial en sitio 7×24."
-        )
-        bullets = [p.lstrip("-•*0123456789. ") for p in paragraphs if len(p) > 20][:6]
-        while len(bullets) < 6:
-            bullets.append("Validación técnica de compatibilidad, capacidad y niveles de servicio con el cliente.")
+    # Fallback estructural limpio (sin plantillas heredadas ni supuestos inventados)
+    title_para = paragraphs[0] if paragraphs else "ANTECEDENTES Y ALCANCE TÉCNICO"
+    subtitle_para = paragraphs[1] if len(paragraphs) > 1 else "Propuesta basada en anexo técnico del proyecto"
+    assumptions = [
+        p for p in paragraphs
+        if any(w in p.lower() for w in ["supuesto", "requerimiento", "energía", "ups", "alcance", "sujeto", "validar", "garantía"])
+    ]
+    excel_assumptions = " ".join(assumptions[:3]) if assumptions else (
+        "Alcance y especificaciones sujetos estrictamente al anexo técnico proporcionado y a las partidas cotizadas."
+    )
+    body_paras = paragraphs[2:] if len(paragraphs) > 2 else paragraphs
+    antecedentes_txt = "\n\n".join(body_paras[:2]) if body_paras else full_text
+    alcance_txt = "\n\n".join(body_paras[2:]) if len(body_paras) > 2 else full_text
+    bullets = [p.lstrip("-•*0123456789. ") for p in paragraphs if len(p) > 20][:6]
+    deliv_lines = [f"{i+1}. {b[:160]}" for i, b in enumerate(bullets[:4])]
 
     return {
         "raw_text": full_text,
@@ -1472,41 +1532,31 @@ def parse_annex_content(filename: str, content: bytes, target_scope: str = "all"
         "excel_notes": {
             "delivery_time": delivery_time,
             "technical_assumptions": excel_assumptions[:600],
-            "payment_terms_1": "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra",
-            "payment_terms_2": "Facturación del 40% contra entrega de material.",
-            "payment_terms_3": "Facturación del 20% al término de los trabajos.",
+            "payment_terms_1": "Por definir",
+            "payment_terms_2": "Por definir",
+            "payment_terms_3": "Por definir",
         },
         "word_details": {
             "section_title": title_para[:120].upper(),
             "subtitle": subtitle_para[:250],
             "antecedentes": antecedentes_txt,
-            "justificacion_tecnica": justificacion_txt,
+            "justificacion_tecnica": "",
             "alcance_tecnico": alcance_txt,
-            "entregables": (
-                "1. Suministro e integración en rack de la infraestructura de servidores IA (Dell PowerEdge XE7745) y switches Core 100GbE.\n"
-                "2. Despliegue de stack NVIDIA AI Enterprise, microservicios NIM, Pipeline RAG y Base de Datos Vectorial Milvus Enterprise.\n"
-                "3. Tendido, conectorización y certificación de cableado estructurado de fibra óptica OM4/OS2 y 2 PDUs Zero-U.\n"
-                "4. Memoria técnica As-Built, capacitación técnica y bolsa de 40 horas de acompañamiento continuo (MVP).\n"
-                "5. Póliza de garantía de fabricante ProSupport Plus 7×24 por 48 meses con atención en sitio en 4 horas."
-            ),
+            "entregables": "\n".join(deliv_lines) if deliv_lines else "Conforme al anexo técnico y partidas cotizadas.",
         },
         "pptx_details": {
             "cover_title": title_para[:100].upper(),
             "cover_subtitle": subtitle_para[:180],
-            "summary_headline": "Infraestructura de Servidores IA On-Premise con Aceleración GPU y Soberanía Total de Datos",
-            "pillar_1_title": "01  Cómputo Acelerado & GPUs NVIDIA",
-            "pillar_1_desc": "Servidor Dell PowerEdge XE7745 con 4× NVIDIA RTX PRO 6000 (384GB VRAM) y 2× AMD EPYC (192 Cores).",
-            "pillar_2_title": "02  Base Vectorial Milvus & Pipeline RAG",
-            "pillar_2_desc": "Indexación semántica GPU HNSW/CAGRA sobre expedientes jurídicos y microservicios NVIDIA NIM 70B+.",
+            "summary_headline": subtitle_para[:140],
+            "pillar_1_title": "01  Alcance del Anexo Técnico",
+            "pillar_1_desc": (bullets[0][:140] if bullets else subtitle_para[:140]),
+            "pillar_2_title": "02  Entregables y Condiciones",
+            "pillar_2_desc": f"Entrega estimada: {delivery_time}. Condiciones conforme a partidas cotizadas.",
             "current_situation": bullets[:3],
-            "proposed_solution": bullets[3:6],
-            "justification_title": "Justificación Tecnológica y Retorno Operativo",
-            "justification_bullets": [
-                ("Capacidad & IA", "Inferencia de LLMs 70B+ multi-GPU con tiempos de respuesta <2s para el primer token."),
-                ("Soberanía de Datos", "Procesamiento 100% On-Premise Air-Gapped sin fuga de información confidencial a nubes externas."),
-                ("Red Core 100GbE", "Doble switch Core con enlaces ópticos QSFP28 SR4 y latencia ultrabaja para ingesta masiva."),
-                ("SLA 48 Meses 7×24", "Póliza ProSupport Plus con atención en sitio en 4 horas, Technical CSM y gestión CritSit."),
-            ],
+            "proposed_solution": bullets[3:6] if len(bullets) > 3 else bullets[:3],
+            "justification_title": "Resumen y Valor Operativo",
+            "justification_bullets": [],
+            "justification_footer": "",
         },
     }
 
@@ -1596,6 +1646,51 @@ def _sanitize_cabling_annexes(annexes: Dict[str, Any], pref_brand: str = "Pandui
         return val
 
     return _clean_val(annexes)
+
+
+def _detect_presentation_options_from_text(prompt: str, valid_items: List[Dict[str, Any]], meta: Dict[str, Any]) -> Dict[str, Any]:
+    low = (prompt or "").lower()
+    word_nums = {
+        "un": 1, "uno": 1, "una": 1,
+        "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+        "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+    }
+    disp_mode = str(meta.get("economic_display_mode") or "detailed").strip().lower()
+    pkg_label = str(meta.get("package_label") or "").strip()
+    pkg_count = int(float(meta.get("package_count") or 1)) if meta.get("package_count") else 1
+    hide_total = bool(meta.get("hide_total", False))
+
+    if any(k in low for k in ["por paquete", "en paquete", "paquete de", "paquetes de", "como paquete", "solo paquete", "bundle"]):
+        disp_mode = "package"
+        m_num = re.search(r"paquetes?\s+de\s+(\d+|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s*(unidades|equipos|piezas|pzas)?", low)
+        units_per_pkg = 0
+        if m_num:
+            raw_n = m_num.group(1)
+            units_per_pkg = int(raw_n) if raw_n.isdigit() else word_nums.get(raw_n, 0)
+        if not pkg_label:
+            if units_per_pkg > 0:
+                pkg_label = f"Paquete de {units_per_pkg} unidades"
+            else:
+                pkg_label = "Paquete de Equipamiento"
+        if units_per_pkg > 0 and valid_items:
+            max_qty = max(int(float(it.get("qty") or 1)) for it in valid_items)
+            if max_qty > units_per_pkg and max_qty % units_per_pkg == 0:
+                pkg_count = max_qty // units_per_pkg
+            else:
+                pkg_count = 1
+
+    if any(k in low for k in [
+        "no pongas total", "no poner el total", "sin total", "ocultar total", "oculta el total",
+        "no muestres el total", "no mostrar total", "sin gran total", "sin el total", "solo los paquetes"
+    ]):
+        hide_total = True
+
+    return {
+        "economic_display_mode": disp_mode if disp_mode in ("detailed", "package") else "detailed",
+        "package_label": pkg_label,
+        "package_count": max(1, pkg_count),
+        "hide_total": hide_total,
+    }
 
 
 def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "") -> Dict[str, Any]:
@@ -1724,8 +1819,10 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"4. CONDICIONES COMERCIALES: Si el tiempo de entrega o hitos de pago (payment_terms_1/2/3) NO aparecen en metadata/dictado/cajas existentes, coloca literalmente '{'To be confirmed' if is_en else 'Por definir'}'. NO inventes '6-8 semanas' ni porcentajes '40%/40%/20%'.\n"
             f"5. ALCANCE ({scope}): {'ESTE PROYECTO ES SOLO SUMINISTRO (NO incluye servicios ni instalación). NO afirmes llave en mano, instalación en sitio, configuración, ni puesta en marcha.' if supply_only else 'Solo menciona instalación, configuración o soporte si está respaldado por partidas de servicio o el alcance.'}\n"
             f"6. NO menciones normas de cableado estructurado pasivo (TIA-568/Fluke) salvo que haya partidas de cableado explícitas.\n"
+            f"7. PRESENTACIÓN POR PAQUETES Y TOTALES: Si el dictado del usuario pide agrupar por paquetes (ej. 'paquete de 3 unidades') o no mostrar/ocultar el total general, refleja esa estructura en los textos Y devuelve 'presentation_options' con economic_display_mode='package', package_label (ej. 'Paquete de 3 unidades'), package_count (entero >= 1), y hide_total=true si pidió no poner el total.\n"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
+            "'presentation_options': {'economic_display_mode': 'detailed'|'package', 'package_label': str, 'package_count': int, 'hide_total': bool}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
             "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'alcance_tecnico': str, 'justificacion_tecnica': str, 'entregables': str}, "
             "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
@@ -1735,6 +1832,8 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'justification_footer': str}, "
             "'assistant_reply': str}"
         )
+
+    inferred_pres = _detect_presentation_options_from_text(prompt_raw, valid_items, meta)
 
     ai_res = _call_gemini_json(
         system_instruction=sys_inst,
@@ -1755,7 +1854,18 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     explicit_deliv = str(meta.get("delivery_weeks") or existing_xl_in.get("delivery_time") or "").strip()
 
     if ai_res and "word_details" in ai_res and "pptx_details" in ai_res:
-        new_meta = {**meta, **(ai_res.get("metadata") or {})}
+        ai_pres = ai_res.get("presentation_options") or {}
+        final_pres = {
+            "economic_display_mode": (
+                "package"
+                if (ai_pres.get("economic_display_mode") == "package" or inferred_pres["economic_display_mode"] == "package")
+                else "detailed"
+            ),
+            "package_label": str(ai_pres.get("package_label") or inferred_pres["package_label"] or "").strip(),
+            "package_count": max(1, int(float(ai_pres.get("package_count") or inferred_pres["package_count"] or 1))),
+            "hide_total": bool(ai_pres.get("hide_total") or inferred_pres["hide_total"]),
+        }
+        new_meta = {**meta, **(ai_res.get("metadata") or {}), **final_pres}
         default_pay = {
             "delivery_time": explicit_deliv or tbd_label,
             "payment_terms_1": str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label,
@@ -1768,6 +1878,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             **{k: v for k, v in ai_xl.items() if str(v or "").strip()},
         }
         annexes_res = {
+            "user_prompt": prompt_raw,
             "excel_notes": xl_n,
             "word_details": ai_res["word_details"],
             "pptx_details": ai_res["pptx_details"],
@@ -2194,8 +2305,11 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     if is_cabling:
         annexes_out = _sanitize_cabling_annexes(annexes_out, pref_brand, tray_brand)
 
+    annexes_out["user_prompt"] = prompt_raw
+    meta_out = {**meta, **inferred_pres}
+
     return {
-        "metadata": meta,
+        "metadata": meta_out,
         "annexes": annexes_out,
         "assistant_reply": reply_msg,
     }
