@@ -935,7 +935,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "base_cost_usd": round(cost, 2),
             "base_cost_mxn": 0.0,
             "cost_type": ctype,
-            "status": "PENDIENTE POR DEFINIR / COTIZAR" if pending or not sku or sku.startswith("PEND-") else "DEFINIDO",
+            "status": "PENDIENTE POR DEFINIR / COTIZAR" if pending or not sku or sku.startswith("PEND-") else "REFERENCIA CATÁLOGO (POR COTIZAR)",
+            "cost_source": "pending" if pending or not sku or sku.startswith("PEND-") else "catalog_estimate",
             "notes": notes,
         })
 
@@ -966,9 +967,10 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     _add_bom_item("Mano de Obra SCS", "MTnet Services", "MO-SCS-CAT6", f"Tendido, peinado, conectorización, etiquetado normativo y certificación Fluke Networks de {total_ports} enlaces.", total_ports, "nodo", 28.00, "Inst. SCS")
     _add_bom_item("Mano de Obra Canalización", "MTnet Services", "MO-CAN-ESC", f"Instalación de {round(unique_tray_meters, 1)} metros de charola con soportes a losa, curvas y uniones.", round(unique_tray_meters, 1), "metro", 12.00, "Inst. Specialized")
 
-    # F. Agente 3: Fibra Óptica & Conectividad Data Center de Alta Densidad (TIA-942 & CommScope Propel MPO)
-    include_fiber = bool(params.get("include_fiber", True))
-    fiber_links_count = int(params.get("fiber_links_count", 2))
+    # F. Fibra Óptica & Conectividad Data Center de Alta Densidad (solo si se solicita explícitamente)
+    raw_fiber_flag = params.get("include_fiber", False)
+    include_fiber = raw_fiber_flag if isinstance(raw_fiber_flag, bool) else str(raw_fiber_flag).strip().lower() in ("true", "1", "yes", "si", "sí")
+    fiber_links_count = int(params.get("fiber_links_count", 0 if not include_fiber else 2) or 0)
     if include_fiber and fiber_links_count > 0:
         fiber_brand = preferred_brand if preferred_brand in ("CommScope", "Panduit") else "CommScope"
         if fiber_brand == "CommScope":
@@ -1004,7 +1006,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         _add_bom_item("Patch Cords Fibra LC", fiber_brand, jumper_sku, jumper_desc, fiber_links_count * 4, "pza", jumper_cost, "Material", notes="Jumpers LC-LC para conexión de transceivers SFP+.")
         _add_bom_item("Mano de Obra Fibra MPO", "MTnet Services", "MO-FO-MPO", f"Tendido de troncales MPO, peinado, microscopía digital y certificación reflectométrica OTDR Fluke Networks de {fiber_links_count} enlaces.", fiber_links_count, "enlace", 65.00, "Inst. Specialized", notes="Certificación Tier 1 y Tier 2 con Fluke Networks.")
 
-    pending_items = [it for it in bom_items if it.get("status") != "DEFINIDO"]
+    pending_items = [it for it in bom_items if it.get("status") not in ("DEFINIDO", "COTIZADO")]
 
     return {
         "status": "ok",
@@ -1111,7 +1113,8 @@ def match_multiple_supplier_quotes(
 
         if matched_quote:
             it_copy["base_cost_usd"] = matched_quote["cost"]
-            it_copy["status"] = "DEFINIDO"
+            it_copy["status"] = "COTIZADO"
+            it_copy["cost_source"] = "supplier_quote"
             it_copy["quote_source"] = f"{matched_quote['supplier']} (${matched_quote['cost']:.2f} USD)"
             it_copy["notes"] = f"Costo actualizado desde cotización de {matched_quote['supplier']} ({matched_quote['filename']})."
             
@@ -1199,42 +1202,51 @@ def convert_scs_bom_to_mtnet_proposal(
             "cost_var": 0.0,
         })
 
-    total_ports = summary.get("total_ports", 0)
-    tray_m = summary.get("tray_meters", 0)
+    total_ports = int(summary.get("total_ports", 0) or 0)
+    tray_m = float(summary.get("tray_meters", 0) or 0)
     cable_boxes = summary.get("cable_boxes_305m", 0)
-    pref_brand = summary.get("preferred_brand", "Panduit")
-    t_brand = summary.get("tray_brand", "Charofil")
+    pref_brand = str(summary.get("preferred_brand") or "").strip()
+    t_brand = str(summary.get("tray_brand") or "").strip()
     lang_val = str(metadata.get("language", "Español")).strip()
     is_en = lang_val.lower().startswith("ingl") or lang_val.lower().startswith("en")
+
+    brand_txt_en = f" ({pref_brand})" if pref_brand else ""
+    brand_sp_en = f" {pref_brand}" if pref_brand else ""
+    tbrand_sp_en = f" {t_brand}" if t_brand else ""
+    ports_txt_en = f"{total_ports} Network Drops" if total_ports > 0 else "Network Drops per BOM"
+    tray_txt_en = f"{tray_m} m of{tbrand_sp_en} Pathway Containment" if tray_m > 0 else f"Pathway Containment{tbrand_sp_en} per BOM"
+
+    brand_txt_es = f" ({pref_brand})" if pref_brand else ""
+    brand_sp_es = f" {pref_brand}" if pref_brand else ""
+    tbrand_sp_es = f" {t_brand}" if t_brand else ""
+    ports_txt_es = f"{total_ports} Nodos de Red" if total_ports > 0 else "Infraestructura de Cableado conforme a Partidas"
+    tray_txt_es = f"{tray_m} m de Escalerilla Troncal{tbrand_sp_es}" if tray_m > 0 else f"Canalización Troncal{tbrand_sp_es} conforme a Partidas"
 
     if is_en:
         word_details = {
             "section_title": f"STRUCTURED CABLING & PATHWAY INFRASTRUCTURE · {comp.upper()}",
-            "subtitle": f"Turnkey Solution for {total_ports} Network Links ({pref_brand}) and {tray_m} m of Pathway Containment ({t_brand})",
+            "subtitle": f"Turnkey Solution for {ports_txt_en}{brand_txt_en} and {tray_txt_en}",
             "antecedentes": (
                 f"The project encompasses the design, supply, containment, structured cabling, dressing, termination, and certification "
                 f"of the telecommunications infrastructure for {comp}. "
-                f"The solution delivers {total_ports} certified high-speed data drops using {pref_brand} horizontal cabling, "
-                f"{t_brand} wire mesh cable trays engineered strictly below a 40% initial fill ratio, and seismic slab trapeze supports."
+                f"The solution covers {ports_txt_en}{brand_txt_en} and {tray_txt_en}, engineered strictly below a 40% initial fill ratio."
             ),
             "alcance_tecnico": (
                 f"1. PATHWAY CONTAINMENT & TRUNK RUNS (ANSI/TIA-569)\n"
-                f"Supply and installation of {tray_m} meters of {t_brand} electro-galvanized wire mesh cable tray with nominal width sized to cable bundle density. "
-                f"Includes B-Line trapeze supports with channel and 3/8-inch threaded rods spaced every 1.5 meters, waterfall downspouts, and TIA-607 grounding kit.\n\n"
-                f"2. HORIZONTAL CABLING & {pref_brand.upper()} CONNECTIVITY (ANSI/TIA-568)\n"
-                f"Supply and pull of {cable_boxes} boxes of 305 m UTP cable with 3 m slack in rack and 1 m at work area outlets. "
-                f"Termination on {total_ports} RJ45 jacks and modular 24-port patch panels in telecom IDF.\n\n"
+                f"Supply and installation of {tray_txt_en} sized to cable bundle density, including slab trapeze supports and TIA-607 grounding per itemized BOM.\n\n"
+                f"2. HORIZONTAL CABLING & CONNECTIVITY{(' (' + pref_brand.upper() + ')') if pref_brand else ''} (ANSI/TIA-568)\n"
+                f"Supply, pulling, dressing, and termination of {ports_txt_en} in modular patch panels within the telecom IDF.\n\n"
                 f"3. DIGITAL CERTIFICATION & WARRANTY\n"
                 f"100% point-to-point certification using Fluke Networks DSX-8000 analyzers with digital PDF test reports delivered."
             ),
             "justificacion_tecnica": (
                 f"Investing in structured cabling certified under ANSI/TIA-568 and TIA-569 standards eliminates physical layer bottlenecks, "
-                f"reduces intermittent network drops by over 70%, and guarantees an operational lifespan exceeding 15 years. "
+                f"reduces intermittent network drops, and guarantees a long operational lifespan. "
                 f"Proper pathway sizing prevents cable pinch degradation and enables streamlined future expansions."
             ),
             "entregables": (
-                f"• {total_ports} Certified network drops with Fluke Networks digital test reports.\n"
-                f"• {tray_m} Meters of wire mesh pathway containment with trapeze seismic supports.\n"
+                f"• {ports_txt_en} certified with Fluke Networks digital test reports.\n"
+                f"• {tray_txt_en} with seismic supports per quoted line items.\n"
                 f"• Technical submittal, as-built node layout drawings, standard labeling, and official MTnet warranty letter."
             )
         }
@@ -1242,34 +1254,34 @@ def convert_scs_bom_to_mtnet_proposal(
         deliv_en = str(metadata.get("delivery_weeks") or "").strip() or tbd_en
         excel_notes = {
             "delivery_time": deliv_en,
-            "technical_assumptions": f"Scope: {total_ports} {pref_brand} drops and {tray_m} m of {t_brand} tray. Only itemized concepts are included.",
+            "technical_assumptions": f"Scope aligned strictly to itemized BOM ({ports_txt_en}; {tray_txt_en}). Only quoted concepts are included.",
             "payment_terms_1": tbd_en,
             "payment_terms_2": tbd_en,
             "payment_terms_3": tbd_en,
         }
         pptx_details = {
             "cover_title": "STRUCTURED CABLING & PATHWAY PROPOSAL",
-            "cover_subtitle": f"{comp} · Turnkey Solution for {total_ports} Network Drops ({pref_brand})",
-            "summary_headline": f"Enterprise telecommunications infrastructure for {total_ports} links and {tray_m} m of {t_brand} trunk tray.",
+            "cover_subtitle": f"{comp} · {ports_txt_en}{brand_txt_en}",
+            "summary_headline": f"Enterprise telecommunications infrastructure for {ports_txt_en} and {tray_txt_en}.",
             "pillar_1_title": "TIA-569 Compliant Pathways",
-            "pillar_1_desc": f"{tray_m} m of {t_brand} wire mesh tray with <40% fill ratio, waterfall drops, and supports every 1.5 m.",
-            "pillar_2_title": f"{pref_brand} Cabling & Connectivity",
-            "pillar_2_desc": f"{total_ports} links certified point-to-point with Fluke Networks DSX-8000 analyzers.",
+            "pillar_1_desc": f"{tray_txt_en} with <40% fill ratio, waterfall drops, and structural supports.",
+            "pillar_2_title": f"{pref_brand} Cabling & Connectivity".strip(),
+            "pillar_2_desc": f"{ports_txt_en} certified point-to-point with Fluke Networks DSX-8000 analyzers.",
             "current_situation": [
                 "Congested or unorganized existing cabling without expansion headroom.",
                 "Risk of packet loss and intermittent drops due to uncertified physical links.",
                 "Improvised pathways violating standard bend radius guidelines."
             ],
             "proposed_solution": [
-                f"Neat trunk pathway deployment of {tray_m} m of {t_brand} wire mesh tray.",
-                f"Installation, dressing, and termination of {total_ports} high-density {pref_brand} links.",
+                f"Neat trunk pathway deployment ({tray_txt_en}).",
+                f"Installation, dressing, and termination of {ports_txt_en}{brand_txt_en}.",
                 "Delivery of comprehensive engineering records and digital Fluke Networks certification."
             ],
-            "sequence_title": f"Recommended Cabling Execution Sequence ({total_ports} Drops)",
+            "sequence_title": f"Recommended Cabling Execution Sequence ({ports_txt_en})",
             "steps": [
                 ["Site Survey & Access", f"Verify tray routes, IDF/MDF clearances, and work permits at {comp}."],
-                ["PO & Material Staging", f"Receive PO and stage {pref_brand} cabling and {t_brand} pathway hardware."],
-                ["Pathway, Pull & Termination", f"Deploy {tray_m} m trunk tray, pull cabling, dress racks, and terminate {total_ports} ports."],
+                ["PO & Material Staging", f"Receive PO and stage{brand_sp_en} cabling and{tbrand_sp_en} pathway hardware."],
+                ["Pathway, Pull & Termination", f"Deploy {tray_txt_en}, pull cabling, dress racks, and terminate {ports_txt_en}."],
                 ["Fluke Certification & Handover", "Execute DSX-8000 certification, apply TIA-606 labels, and deliver as-built docs."],
             ],
             "sequence_footer": f"Estimated execution schedule ({deliv_en}) confirmed upon PO receipt and site readiness.",
@@ -1277,31 +1289,28 @@ def convert_scs_bom_to_mtnet_proposal(
     else:
         word_details = {
             "section_title": f"INFRAESTRUCTURA DE CABLEADO ESTRUCTURADO Y CANALIZACIÓN · {comp.upper()}",
-            "subtitle": f"Solución Llave en Mano para {total_ports} Enlaces de Red ({pref_brand}) y {tray_m} m de Escalerilla Troncal ({t_brand})",
+            "subtitle": f"Solución Integral para {ports_txt_es}{brand_txt_es} y {tray_txt_es}",
             "antecedentes": (
                 f"El proyecto contempla el diseño, suministro, canalización, cableado, peinado, conectorización y certificación "
                 f"de la infraestructura de telecomunicaciones para {comp}. "
-                f"La solución contempla {total_ports} servicios de datos de alta velocidad con cableado horizontal {pref_brand}, "
-                f"canalizaciones de escalerilla tipo malla {t_brand} dimensionadas para no rebasar el 40% de factor de llenado inicial y soportes normativos a losa."
+                f"La solución contempla {ports_txt_es}{brand_txt_es} y {tray_txt_es} dimensionados para no rebasar el 40% de factor de llenado inicial."
             ),
             "alcance_tecnico": (
                 f"1. CANALIZACIÓN Y TRAYECTORIAS TRONCALES (ANSI/TIA-569)\n"
-                f"Suministro e instalación de {tray_m} metros de charola tipo malla electrozincada {t_brand} con ancho nominal dimensionado conforme a la densidad de cables. "
-                f"Incluye soportería tipo trapecio B-Line con unicanal y varilla roscada de 3/8 pulg espaciada a cada 1.5 metros, bajantes waterfall y kit de puesta a tierra.\n\n"
-                f"2. CABLEADO HORIZONTAL Y CONECTIVIDAD {pref_brand.upper()} (ANSI/TIA-568)\n"
-                f"Suministro y tendido de {cable_boxes} cajas de cable UTP de 305 metros con reservas de 3 m en rack y 1 m en salida. "
-                f"Terminación en {total_ports} jacks RJ45 y remate en patch panels modulares de 24 puertos en IDF.\n\n"
+                f"Suministro e instalación de {tray_txt_es} conforme a las partidas cotizadas, incluyendo soportería normativa y puesta a tierra.\n\n"
+                f"2. CABLEADO HORIZONTAL Y CONECTIVIDAD{(' ' + pref_brand.upper()) if pref_brand else ''} (ANSI/TIA-568)\n"
+                f"Suministro, tendido, peinado y remate de {ports_txt_es}{brand_txt_es} en paneles de parcheo modulares dentro de IDF.\n\n"
                 f"3. CERTIFICACIÓN Y GARANTÍA\n"
                 f"Certificación punto a punto con equipo Fluke Networks DSX-8000 entregando reportes digitales en formato PDF."
             ),
             "justificacion_tecnica": (
                 f"La inversión en cableado estructurado certificado bajo estándares ANSI/TIA-568 y TIA-569 elimina cuellos de botella "
-                f"en la capa física, reduce en más de un 70% las caídas intermitentes de red y garantiza una vida útil operativa superior a 15 años. "
-                f"El correcto dimensionamiento de canalizaciones previene la degradación por aplastamiento de cables y permite un crecimiento modular ordenado."
+                f"en la capa física, reduce las caídas intermitentes de red y garantiza una vida útil operativa prolongada. "
+                f"El correcto dimensionamiento de canalizaciones previene la degradación por aplastamiento de cables y permite crecimiento modular ordenado."
             ),
             "entregables": (
-                f"• {total_ports} Enlaces de red certificados con reporte digital Fluke Networks.\n"
-                f"• {tray_m} Metros de canalización troncal tipo malla con soportería antisísmica.\n"
+                f"• {ports_txt_es} certificados con reporte digital Fluke Networks.\n"
+                f"• {tray_txt_es} con soportería instalada conforme a partidas.\n"
                 f"• Memoria técnica con planos de sembrado de nodos, etiquetado normativo y carta de garantía MTnet."
             )
         }
@@ -1310,7 +1319,7 @@ def convert_scs_bom_to_mtnet_proposal(
         deliv_es = str(metadata.get("delivery_weeks") or "").strip() or tbd_es
         excel_notes = {
             "delivery_time": deliv_es,
-            "technical_assumptions": f"Alcance estimado de {total_ports} nodos {pref_brand} y {tray_m} m de escalerilla {t_brand}. Solo se incluye lo especificado en partidas.",
+            "technical_assumptions": f"Alcance conforme estrictamente a partidas cotizadas ({ports_txt_es}; {tray_txt_es}). Solo se incluye lo especificado.",
             "payment_terms_1": tbd_es,
             "payment_terms_2": tbd_es,
             "payment_terms_3": tbd_es,
@@ -1318,27 +1327,27 @@ def convert_scs_bom_to_mtnet_proposal(
 
         pptx_details = {
             "cover_title": f"PROPUESTA DE CABLEADO ESTRUCTURADO Y CANALIZACIÓN",
-            "cover_subtitle": f"{comp} · Solución Llave en Mano para {total_ports} Nodos de Red ({pref_brand})",
-            "summary_headline": f"Infraestructura de telecomunicaciones de alta fidelidad para {total_ports} enlaces y {tray_m} m de charola troncal {t_brand}.",
+            "cover_subtitle": f"{comp} · {ports_txt_es}{brand_txt_es}",
+            "summary_headline": f"Infraestructura de telecomunicaciones de alta fidelidad para {ports_txt_es} y {tray_txt_es}.",
             "pillar_1_title": "Canalización Normativa TIA-569",
-            "pillar_1_desc": f"{tray_m} m de escalerilla tipo malla {t_brand} con factor de llenado <40%, bajantes waterfall y soportes cada 1.5 m.",
-            "pillar_2_title": f"Cableado y Conectividad {pref_brand}",
-            "pillar_2_desc": f"{total_ports} enlaces certificados punto a punto con equipo Fluke Networks DSX-8000.",
+            "pillar_1_desc": f"{tray_txt_es} con factor de llenado <40%, bajantes waterfall y soportería.",
+            "pillar_2_title": f"Cableado y Conectividad{brand_sp_es}".strip(),
+            "pillar_2_desc": f"{ports_txt_es} certificados punto a punto con equipo Fluke Networks DSX-8000.",
             "current_situation": [
                 "Infraestructura actual saturada o desordenada sin capacidad de crecimiento.",
                 "Riesgo de atenuación y fallas intermitentes por falta de certificación física.",
                 "Canalizaciones improvisadas que no cumplen con radios mínimos de curvatura."
             ],
             "proposed_solution": [
-                f"Tendido troncal ordenado de {tray_m} m de escalerilla tipo malla {t_brand}.",
-                f"Instalación y peinado de {total_ports} enlaces {pref_brand} de alta densidad.",
+                f"Tendido troncal ordenado ({tray_txt_es}).",
+                f"Instalación y peinado de {ports_txt_es}{brand_txt_es}.",
                 "Entrega de memoria técnica y certificación digital Fluke Networks."
             ],
-            "sequence_title": f"Secuencia recomendada de ejecución ({total_ports} Nodos)",
+            "sequence_title": f"Secuencia recomendada de ejecución ({ports_txt_es})",
             "steps": [
                 ["Levantamiento y Accesos", f"Validación de trayectorias, alturas IDF/MDF y ventanas de obra en {comp}."],
-                ["Orden de Compra y Abasto", f"Recepción de OC y suministro de cableado {pref_brand} y canalización {t_brand}."],
-                ["Canalización, Tendido y Remate", f"Instalación de {tray_m} m de charola, tendido, peinado y remate de {total_ports} nodos."],
+                ["Orden de Compra y Abasto", f"Recepción de OC y suministro de materiales{brand_sp_es} y{tbrand_sp_es} conforme a partidas."],
+                ["Canalización, Tendido y Remate", f"Instalación de {tray_txt_es}, tendido, peinado y remate de {ports_txt_es}."],
                 ["Certificación Fluke y Cierre", "Pruebas punto a punto DSX-8000, etiquetado TIA-606 y entrega de memoria técnica."],
             ],
             "sequence_footer": f"Programa sujeto a recepción de Orden de Compra, disponibilidad de áreas y tiempo acordado ({deliv_es}).",

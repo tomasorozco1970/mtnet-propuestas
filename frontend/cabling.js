@@ -176,7 +176,7 @@ let scsDesignState = {
     cable_category: "Cat 6 UTP",
     preferred_brand: "Panduit",
     tray_brand: "Charofil",
-    include_fiber: true,
+    include_fiber: false,
     fiber_links_count: 2,
     scale_px_per_meter: 25.0,
   },
@@ -498,7 +498,7 @@ async function calculateRoutingAndBOM() {
   scsDesignState.params.cable_category = document.getElementById("scs-cable-category")?.value || "Cat 6 UTP";
   scsDesignState.params.preferred_brand = document.getElementById("scs-brand")?.value || "Panduit";
   scsDesignState.params.tray_brand = document.getElementById("scs-tray-brand")?.value || "Charofil";
-  scsDesignState.params.include_fiber = document.getElementById("scs-fiber-toggle") ? (document.getElementById("scs-fiber-toggle").value === "true") : true;
+  scsDesignState.params.include_fiber = document.getElementById("scs-fiber-toggle") ? (document.getElementById("scs-fiber-toggle").value === "true") : false;
 
   try {
     const payload = {
@@ -532,6 +532,7 @@ async function calculateRoutingAndBOM() {
         cost_type: b.cost_type || "Material",
         base_cost_usd: parseFloat(b.base_cost_usd || 0),
         base_cost_mxn: 0.0,
+        cost_source: b.cost_source || "catalog_estimate",
         sub_costs_mxn: [],
         gp_var: 0.0,
         cost_var: 0.0,
@@ -2181,8 +2182,12 @@ async function exportSCSProposal(fmt, exportMode = "draft") {
     await calculateRoutingAndBOM();
   }
   const val = await runCablingValidation(true);
-  if (val && exportMode === "client" && !val.ready_for_client) {
-    showToast("⛔ Exportación bloqueada: corrige los errores críticos o descarga Borrador para revisión.");
+  if (exportMode === "client" && (!val || !val.ready_for_client)) {
+    showToast(
+      !val
+        ? "⛔ No se pudo completar la validación previa; verifica tu conexión o descarga Borrador para revisión."
+        : "⛔ Exportación bloqueada: corrige los errores críticos o descarga Borrador para revisión."
+    );
     return;
   }
 

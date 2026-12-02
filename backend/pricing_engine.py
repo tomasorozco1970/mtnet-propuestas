@@ -145,8 +145,6 @@ DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
 def fetch_dof_rate() -> Dict[str, Any]:
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
 
     dof_urls = [
         "https://www.banxico.org.mx/tipcamb/tipCamMIAction.do",
@@ -169,6 +167,7 @@ def fetch_dof_rate() -> Dict[str, Any]:
                         "updated_at": now_str,
                         "source": f"Diario Oficial de la Federación ({url.split('/')[2]})",
                         "live": True,
+                        "is_official_dof": True,
                     }
         except Exception:
             pass
@@ -187,8 +186,9 @@ def fetch_dof_rate() -> Dict[str, Any]:
                     return {
                         "rate": round(float(mxn), 4),
                         "updated_at": now_str,
-                        "source": "Mercado Cambiario Oficial USD/MXN (Sincronizado DOF)",
+                        "source": "Referencia de Mercado USD/MXN (No oficial DOF)",
                         "live": True,
+                        "is_official_dof": False,
                     }
         except Exception:
             pass
@@ -196,8 +196,9 @@ def fetch_dof_rate() -> Dict[str, Any]:
     return {
         "rate": 18.54,
         "updated_at": now_str,
-        "source": "Referencia DOF Base (SCJ2926-A01)",
+        "source": "Referencia Base Local (SCJ2926-A01)",
         "live": False,
+        "is_official_dof": False,
     }
 
 

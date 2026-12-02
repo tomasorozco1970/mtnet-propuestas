@@ -104,18 +104,41 @@ async def add_no_cache_headers(request: Request, call_next):
     return response
 
 
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB máximo por archivo subido
+
+
+async def _read_upload_limited(upload: UploadFile) -> bytes:
+    data = await upload.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="El archivo excede el límite máximo permitido de 25 MB.",
+        )
+    if not data:
+        raise HTTPException(status_code=400, detail="El archivo recibido está vacío.")
+    return data
+
+
+def _safe_template_exists(getter_fn) -> bool:
+    try:
+        return os.path.exists(getter_fn())
+    except FileNotFoundError:
+        return False
+
+
 @app.get("/api/health")
 def health_check():
     from db import get_storage_info
+    tpl_status = {
+        "excel": _safe_template_exists(get_excel_template_path),
+        "word": _safe_template_exists(get_word_template_path),
+        "pptx": _safe_template_exists(get_pptx_template_path),
+    }
     return {
-        "status": "ok",
+        "status": "ok" if all(tpl_status.values()) else "degraded",
         "service": "mtnet-proposal-studio",
         "storage": get_storage_info(),
-        "templates": {
-            "excel": os.path.exists(get_excel_template_path()),
-            "word": os.path.exists(get_word_template_path()),
-            "pptx": os.path.exists(get_pptx_template_path()),
-        },
+        "templates": tpl_status,
     }
 
 
@@ -151,7 +174,7 @@ async def api_parse_quote(
     try:
         is_en = (language or "").strip().lower() in ("inglés", "ingles", "en", "english")
         if file and file.filename:
-            content = await file.read()
+            content = await _read_upload_limited(file)
             return parse_supplier_quote_file(file.filename, content, default_currency, is_en=is_en)
         elif raw_text and raw_text.strip():
             return parse_supplier_quote_text(raw_text, default_currency, is_en=is_en)
@@ -159,10 +182,13 @@ async def api_parse_quote(
             raise HTTPException(status_code=400, detail="Proporcione un archivo o texto con la cotización de proveedor.")
     except HTTPException:
         raise
-    except Exception as exc:
+    except Exception:
         import traceback
+        import uuid
+        err_ref = uuid.uuid4().hex[:8]
+        print(f"[parse-quote][ref={err_ref}] Error inesperado:")
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Error al analizar cotización: {str(exc)}")
+        raise HTTPException(status_code=500, detail=f"No se pudo analizar la cotización (Ref: {err_ref}).")
 
 
 @app.post("/api/parse-annex")
@@ -187,7 +213,7 @@ async def api_parse_annex(
             except Exception:
                 items_list = None
         if file and file.filename:
-            content = await file.read()
+            content = await _read_upload_limited(file)
             return parse_annex_content(file.filename, content, target_scope, language=language, items=items_list)
         elif raw_text and raw_text.strip():
             return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope, language=language, items=items_list)
@@ -195,10 +221,13 @@ async def api_parse_annex(
             raise HTTPException(status_code=400, detail="Proporcione un archivo o texto de anexo técnico.")
     except HTTPException:
         raise
-    except Exception as exc:
+    except Exception:
         import traceback
+        import uuid
+        err_ref = uuid.uuid4().hex[:8]
+        print(f"[parse-annex][ref={err_ref}] Error inesperado:")
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Error al procesar anexo técnico: {str(exc)}")
+        raise HTTPException(status_code=500, detail=f"No se pudo procesar el anexo técnico (Ref: {err_ref}).")
 
 
 @app.post("/api/deduce-annex")
@@ -250,8 +279,13 @@ def api_generate_diagram_image(body: Dict[str, Any]):
             "image_data_url": data_url,
             "size_bytes": len(img_bytes),
         }
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Error generando diagrama/render: {str(exc)}")
+    except Exception:
+        import traceback
+        import uuid
+        err_ref = uuid.uuid4().hex[:8]
+        print(f"[generate-diagram-image][ref={err_ref}] Error inesperado:")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"No se pudo generar el diagrama/render (Ref: {err_ref}).")
 
 
 @app.get("/api/ai-status")
@@ -522,18 +556,23 @@ def api_scs_generate_document(output_format: str, body: Dict[str, Any]):
     # Si body ya viene con la estructura completa de propuesta (items + metadata)
     if "items" in body and "metadata" in body:
         meta = body.get("metadata", {})
-        # Si no trae anexos redactados, generar los específicos de cableado estructurado
+        # Si no trae anexos redactados, generar los específicos usando únicamente partidas reales (sin cantidades inventadas)
         if not body.get("annexes") or not body.get("annexes", {}).get("word_details"):
             items = body.get("items", [])
-            total_jacks = sum(int(float(it.get("qty", 1))) for it in items if any(k in str(it.get("description", "")).lower() for k in ["jack", "nodo", "rj45"])) or 24
-            tray_m = sum(float(it.get("qty", 0)) * 3.0 for it in items if any(k in str(it.get("description", "")).lower() for k in ["malla", "charola", "escalerilla", "mg-50", "cf54"])) or 60.0
+            total_jacks = sum(int(float(it.get("qty", 0) or 0)) for it in items if any(k in str(it.get("description", "")).lower() for k in ["jack", "nodo", "rj45"]))
+            tray_m = sum(float(it.get("qty", 0) or 0) * 3.0 for it in items if any(k in str(it.get("description", "")).lower() for k in ["malla", "charola", "escalerilla", "mg-50", "cf54"]))
+            detected_vendors = [
+                str(it.get("vendor") or "").strip()
+                for it in items
+                if str(it.get("vendor") or "").strip() and str(it.get("vendor") or "").strip().lower() not in ("mtnet", "mtnet services", "proveedor")
+            ]
             scs_design = {
                 "bom_items": items,
                 "summary": {
                     "total_ports": total_jacks,
                     "tray_meters": tray_m,
-                    "preferred_brand": meta.get("preferred_brand", "Panduit"),
-                    "tray_brand": meta.get("tray_brand", "Charofil"),
+                    "preferred_brand": meta.get("preferred_brand") or (detected_vendors[0] if detected_vendors else ""),
+                    "tray_brand": meta.get("tray_brand") or "",
                 }
             }
             cabling_prop = convert_scs_bom_to_mtnet_proposal(scs_design, meta, supplier_quotes=body.get("supplier_quotes", []))

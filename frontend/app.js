@@ -2821,8 +2821,12 @@ async function runProposalValidation(silent = false) {
 
 async function exportDocument(format, exportMode = "draft") {
   const val = await runProposalValidation(true);
-  if (val && exportMode === "client" && !val.ready_for_client) {
-    showToast("⛔ Exportación bloqueada: corrige los errores críticos o descarga como Borrador para revisión.");
+  if (exportMode === "client" && (!val || !val.ready_for_client)) {
+    showToast(
+      !val
+        ? "⛔ No se pudo completar la validación previa; verifica tu conexión o descarga como Borrador para revisión."
+        : "⛔ Exportación bloqueada: corrige los errores críticos o descarga como Borrador para revisión."
+    );
     const panel = document.getElementById("tab3-validation-panel");
     if (panel) panel.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
