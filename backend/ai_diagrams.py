@@ -38,9 +38,8 @@ ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
 ASSETS_DIR = os.path.join(BASE_DIR, "assets")
 
 STYLE_REF_FILES = {
-    # Referencia de estilo del usuario (solo para estilo visual; el contenido sale del proyecto)
-    "hyperrealistic": [os.path.join(ASSETS_DIR, "style_refs", "hyperrealistic.png"),
-                       os.path.join(ASSETS_DIR, "dell_hyperrealistic_template.png")],
+    # En modo hyperrealistic no se adjunta tablero/infografía plana para lograr render 3D fotorrealista de estudio
+    "hyperrealistic": [],
     "conceptual": [os.path.join(ASSETS_DIR, "style_refs", "conceptual.png")],
     "technical": [os.path.join(ASSETS_DIR, "style_refs", "technical.png")],
 }
@@ -564,19 +563,61 @@ si la marca no está indicada, dibuja el equipo sin logotipo.
 - Las imágenes de referencia adjuntas son SOLO referencia de estilo visual y calidad; NO copies sus equipos, marcas, \
 textos ni proyecto: el contenido sale exclusivamente de la especificación de abajo."""
 
+def _spec_to_studio_prompt_text(spec: Dict[str, Any]) -> str:
+    """Resumen visual limpio para render 3D fotorrealista de estudio (sin muros de texto ni leyenda de cables)."""
+    by_id = {c["id"]: c for c in spec["components"]}
+    comps_all = [by_id[cid] for ly in spec["layers"] for cid in ly["component_ids"] if cid in by_id]
+    if not comps_all:
+        comps_all = list(spec.get("components", []))
+
+    dc_keywords = ("servidor", "server", "poweredge", "proliant", "rack", "switch", "storage", "powerstore", "san", "nas", "ups", "firewall")
+    is_dc_scene = any(
+        any(k in f"{c.get('type', '')} {c.get('model', '')} {c.get('form_factor', '')}".lower() for k in dc_keywords)
+        for c in comps_all
+    )
+    scene_hint = (
+        "Escenario: sala de centro de datos empresarial moderna con rack abierto o vista 3/4 de estudio oscuro/neutro, iluminación arquitectónica sutil y chasis montados o escalonados con realismo fotográfico."
+        if is_dc_scene
+        else "Escenario: mesa o entorno de estudio corporativo limpio (fondo neutro claro/gris arquitectónico), iluminación suave de fotografía comercial de producto y reflejo sutil en la superficie."
+    )
+
+    lines: List[str] = [
+        f"PROYECTO: {spec['title']}",
+        scene_hint,
+        "",
+        "EQUIPOS REALES A RENDERIZAR EN LA ESCENA:",
+    ]
+    for c in comps_all:
+        name = " ".join(x for x in [c.get("brand", ""), c.get("model", "")] if x) or c.get("label", "Equipo")
+        qty = int(c.get("qty", 1) or 1)
+        qty_txt = f" (insignia «×{qty}»)" if qty > 1 else ""
+        ff = f", formato: {c['form_factor']}" if c.get("form_factor") else ""
+        app = f", apariencia física: {c['front_appearance']}" if c.get("front_appearance") else ""
+        lines.append(f"- {name}{qty_txt} — tipo: {c.get('type', 'equipo')}{ff}{app}")
+
+    if len(comps_all) > 1 and spec.get("connections") and is_dc_scene:
+        lines.append("")
+        lines.append("INTERCONEXIÓN FÍSICA REALISTA:")
+        lines.append("- Muestra cableado físico discreto, realista y ordenado conectando los equipos principales (sin convertir la foto en diagrama de líneas ni tabla de leyenda).")
+
+    return "\n".join(lines)
+
+
+STUDIO_RULES = """REGLAS ESTRICTAS DE RENDER FOTOGRÁFICO 3D
+- Muestra ÚNICAMENTE los equipos listados con sus cantidades reales (si qty > 4, muestra 2-3 unidades reales en perspectiva escalonada y una insignia elegante «×N»).
+- Cada equipo debe tener un acabado 3D fotorealista comercial (perspectiva 3/4 o ángulo heroico de catálogo, aluminio cepillado, plásticos mate, biseles reales, pantallas encendidas con fondo sobrio si aplica, iluminación de estudio y sombras suaves).
+- PROHIBIDO dibujar franjas horizontales pastel, recuadros tipo infografía, organigramas planos, texto largo de especificaciones o tablas de leyenda.
+- Texto MÍNIMO en español y 100% legible: solo un título superior discreto y etiquetas cortas flotantes o limpias junto a cada equipo con «Marca + Modelo» (y «×N» si son varios). Cero párrafos pequeños debajo de los equipos.
+- Los equipos muestran logotipo de la marca SOLO si existe físicamente en el producto real.
+- Imagen panorámica 16:9 limpia, sin marcas de agua."""
+
+
 STYLE_BLOCKS = {
-    "hyperrealistic": """ESTILO: DIAGRAMA HIPERREALISTA FOTOGRÁFICO de infraestructura (como el de la imagen de referencia).
-- Cada equipo se muestra como una FOTOGRAFÍA realista de su frente (vista frontal ortogonal, recorte limpio con \
-sombra suave), fiel al modelo real: factor de forma (1U/2U/4U/torre/laptop), bisel, bahías de discos, puertos, LEDs, \
-orejas de rack, metal y plástico con texturas reales. NO íconos planos, NO cajas vectoriales, NO caricatura 3D.
-- Capas como franjas horizontales de color pastel (una distinta por capa) con el título de la capa a la izquierda \
-en negrita; el orden de arriba hacia abajo es el indicado.
-- Bajo o junto a cada equipo: nombre del modelo en negrita y 2-4 líneas cortas con sus especificaciones clave.
-- CABLES: líneas ortogonales (ángulos rectos, esquinas redondeadas) que salen de puertos reales y llegan a puertos \
-reales; UNA línea visible por cada cable físico, en el color indicado; etiqueta corta (velocidad/medio) en cada grupo.
-- Recuadro de leyenda de conexiones arriba a la derecha (fondo azul marino con esquinas redondeadas) con los colores \
-usados.
-- Fondo blanco limpio, iluminación de estudio, aspecto profesional de preventa.""",
+    "hyperrealistic": """ESTILO: FOTOGRAFÍA COMERCIAL Y RENDER 3D HIPERREALISTA DE ESTUDIO (NIVEL CATÁLOGO DELL / APPLE / ARCHITECTURAL RENDER).
+- Vista en perspectiva 3/4 fotorrealista de los equipos físicos reales integrados en un escenario profesional limpio (NO diagrama plano, NO infografía con bandas pastel de colores, NO recorte frontal 2D pegado sobre bloques de texto).
+- Iluminación cinematográfica de estudio (key light suave, rim light metálico, reflejos sutiles en superficie mate/cristal, profundidad de campo natural).
+- Si son múltiples variantes de un mismo formato (ej. varios All-in-One), agrúpalos visualmente con orden elegante o destaca las configuraciones representativas con su insignia «×N» para evitar amontonar texto pequeño.
+- CERO muros de texto con specs (CPU/RAM/garantía/fechas): solo etiquetas minimalistas nítidas con el nombre del modelo y cantidad.""",
     "conceptual": """ESTILO: DIAGRAMA CONCEPTUAL EJECUTIVO para directivos que NO saben de TI.
 - Solo cuadros redondeados estilizados con profundidad suave (sombra) y colores sobrios (azul, verde, ámbar, morado); \
 sin fotografías ni detalle técnico.
@@ -596,11 +637,18 @@ como PCIe/NVMe/SAS cuando apliquen).
 
 
 def build_image_prompt(spec: Dict[str, Any], mode: str, brief: Dict[str, Any], fix_issues: Optional[List[str]] = None) -> str:
-    head = (
-        f"Genera UNA imagen de un diagrama de arquitectura para la propuesta «{brief['proyecto'] or spec['title']}» "
-        f"del cliente «{brief['cliente'] or 'cliente'}».\n\n"
-    )
-    prompt = head + STYLE_BLOCKS[mode] + "\n\n" + COMMON_RULES + "\n\nESPECIFICACIÓN DEL PROYECTO\n" + _spec_to_prompt_text(spec)
+    if mode == "hyperrealistic":
+        head = (
+            f"Genera UNA fotografía comercial / render 3D hiperrealista de estudio en 16:9 para la propuesta "
+            f"«{brief['proyecto'] or spec['title']}».\n\n"
+        )
+        prompt = head + STYLE_BLOCKS[mode] + "\n\n" + STUDIO_RULES + "\n\nESPECIFICACIÓN DE EQUIPOS\n" + _spec_to_studio_prompt_text(spec)
+    else:
+        head = (
+            f"Genera UNA imagen de un diagrama de arquitectura para la propuesta «{brief['proyecto'] or spec['title']}» "
+            f"del cliente «{brief['cliente'] or 'cliente'}».\n\n"
+        )
+        prompt = head + STYLE_BLOCKS[mode] + "\n\n" + COMMON_RULES + "\n\nESPECIFICACIÓN DEL PROYECTO\n" + _spec_to_prompt_text(spec)
     if fix_issues:
         prompt += (
             "\n\nCORRECCIONES OBLIGATORIAS: la imagen adjunta es la versión anterior. Reprodúcela manteniendo el estilo y la "
@@ -717,14 +765,30 @@ def verify_image(png: bytes, spec: Dict[str, Any], mode: str) -> Dict[str, Any]:
     ids = {c["id"]: c["label"] for c in spec["components"]}
     for cn in compact["conexiones"]:
         cn["de"], cn["a"] = ids.get(cn["de"], cn["de"]), ids.get(cn["a"], cn["a"])
-    ask = (
-        "Eres revisor de calidad de diagramas de preventa. Compara la IMAGEN con la ESPECIFICACIÓN y responde SOLO con "
-        'JSON: {"ok": true|false, "issues": ["..."]}. Marca ok=false únicamente por problemas MATERIALES: componentes '
-        "faltantes o extras, cantidades incorrectas, número o color de cables que no coincide con la especificación, "
-        "texto ilegible/con errores de ortografía, marcas o logotipos que no corresponden, o equipos que no se parecen al "
-        "tipo indicado. Cada issue debe ser una instrucción concreta de corrección (máx. 10). Estilo solicitado: " + mode + ".\n\n"
-        "ESPECIFICACIÓN:\n" + json.dumps(compact, ensure_ascii=False)
-    )
+    if mode == "hyperrealistic":
+        studio_compact = {
+            "equipos": [
+                {"etiqueta": c["label"], "marca": c["brand"], "modelo": c["model"], "cantidad": c["qty"]}
+                for c in spec["components"]
+            ]
+        }
+        ask = (
+            "Eres revisor de calidad de renders 3D comerciales de preventa. Compara la IMAGEN con los EQUIPOS y responde SOLO con "
+            'JSON: {"ok": true|false, "issues": ["..."]}. Marca ok=false únicamente por problemas MATERIALES: '
+            "si parece infografía plana con bandas de color en vez de fotografía/render 3D de estudio con perspectiva, "
+            "si hay texto minúsculo deformado o muros largos de especificaciones, equipos inventados, marcas/logotipos incorrectos, "
+            "o nombres de modelo mal escritos. Cada issue debe ser una instrucción concreta de corrección (máx. 8).\n\n"
+            "EQUIPOS:\n" + json.dumps(studio_compact, ensure_ascii=False)
+        )
+    else:
+        ask = (
+            "Eres revisor de calidad de diagramas de preventa. Compara la IMAGEN con la ESPECIFICACIÓN y responde SOLO con "
+            'JSON: {"ok": true|false, "issues": ["..."]}. Marca ok=false únicamente por problemas MATERIALES: componentes '
+            "faltantes o extras, cantidades incorrectas, número o color de cables que no coincide con la especificación, "
+            "texto ilegible/con errores de ortografía, marcas o logotipos que no corresponden, o equipos que no se parecen al "
+            "tipo indicado. Cada issue debe ser una instrucción concreta de corrección (máx. 10). Estilo solicitado: " + mode + ".\n\n"
+            "ESPECIFICACIÓN:\n" + json.dumps(compact, ensure_ascii=False)
+        )
     body = {
         "contents": [{"role": "user", "parts": [{"text": ask}, _png_to_part(png)]}],
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
