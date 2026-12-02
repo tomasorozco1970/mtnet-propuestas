@@ -935,6 +935,8 @@ function populateUIFromState() {
         .filter((s) => s.replace("|", "").trim())
         .join("\n");
     }
+    const seqFooterEl = document.getElementById("anx-p-seq-footer");
+    if (seqFooterEl) seqFooterEl.value = pt.sequence_footer || "";
 
     if (ax.architecture_image) {
       applyDiagramImage(ax.architecture_image);
@@ -1051,6 +1053,7 @@ function syncAnnexFromUI(sourceTag) {
     entregables: document.getElementById("anx-w-entregables").value,
   };
   const seqTitleEl = document.getElementById("anx-p-seq-title");
+  const seqFooterEl = document.getElementById("anx-p-seq-footer");
   const stepsEl = document.getElementById("anx-p-steps");
   const parsedSteps = stepsEl
     ? stepsEl.value
@@ -1077,6 +1080,7 @@ function syncAnnexFromUI(sourceTag) {
     current_situation: document.getElementById("anx-p-current").value.split("\n").filter((x) => x.trim()),
     proposed_solution: document.getElementById("anx-p-proposed").value.split("\n").filter((x) => x.trim()),
     ...(seqTitleEl ? { sequence_title: seqTitleEl.value.trim() } : {}),
+    ...(seqFooterEl ? { sequence_footer: seqFooterEl.value.trim() } : {}),
     ...(parsedSteps !== undefined ? { steps: parsedSteps } : {}),
     ...(sourceTag === "justification" ? { justification_bullets: [], justification_footer: "" } : {}),
   };

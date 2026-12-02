@@ -1760,6 +1760,42 @@ def parse_annex_content(
     }
 
 
+def _detect_explicit_client_in_prompt(prompt: str) -> str:
+    """Detecta un cliente nombrado explícitamente en el dictado/prompt (incluso con muletillas de dictado como 'para para')."""
+    if not prompt:
+        return ""
+    norm = re.sub(r"\bpara(?:\s+para)+\b", "para", prompt, flags=re.IGNORECASE)
+    stop_nouns = {
+        "oficinas", "escuelas", "aulas", "suministro", "instalacion", "instalación",
+        "proyecto", "servidores", "equipos", "computadoras", "cotizacion", "cotización",
+        "infraestructura", "despliegue", "entrega", "datos", "cableado", "renglon", "renglón",
+    }
+    patterns = [
+        r"\bcliente\s*[:=]\s*([A-ZÁÉÍÓÚÑa-záéíóúñ0-9&.,\s]{2,45}?)(?=\s*\(|\s*[:;\n]|$)",
+        r"(?:para\s+(?:el\s+|la\s+)?)(?:cliente\s+)?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&.\s]{1,42}?)\s*\(\s*(?:el\s+)?cliente\s*\)",
+        r"(?:para\s+el\s+)(gobierno\s+(?:del\s+estado\s+)?de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
+        r"(?:para\s+la\s+)((?:secretar[ií]a|fiscal[ií]a|universidad|empresa|compañ[ií]a)\s+[A-ZÁÉÍÓÚÑa-záéíóúñ0-9&\s]{2,40}?)(?=\s*\(|\s*[:,.\n]|\s+(?:este|ellos|donde|que|para|tienen|quieren|suministro)\b|$)",
+        r"(?:proyecto\s+para\s+)(?:(?:el|la)\s+)?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&.\s]{2,42}?)(?=\s*\(|\s*[:,.\n]|\s+(?:suministro|este|ellos|donde|que|para|tienen|quieren)\b|$)",
+        r"\b(?:cliente|empresa|for\s+client)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9&.\s]{2,40}?)(?=\s*\(|\s*[:,.\n]|\s+(?:este|ellos|donde|que|para|tienen|quieren|suministro)\b|$)",
+    ]
+    small = {"de", "del", "la", "el", "los", "las", "y", "en", "of", "the"}
+    for pat in patterns:
+        m = re.search(pat, norm, re.IGNORECASE)
+        if not m:
+            continue
+        raw_c = re.sub(r"\s*\([^)]*\)\s*$", "", m.group(1)).strip(" .,:;-")
+        raw_c = re.split(r"\b(?:este|ellos|donde|que|para|tienen|quieren|suministro)\b", raw_c, flags=re.IGNORECASE)[0].strip(" .,:;-")
+        words = [w for w in raw_c.split() if w]
+        if len(raw_c) < 3 or not words or words[0][0].isdigit():
+            continue
+        if len(words) == 1 and words[0].lower() in stop_nouns:
+            continue
+        if all(w.lower() in stop_nouns or w.lower() in small for w in words):
+            continue
+        return " ".join(w.capitalize() if (i == 0 or w.lower() not in small) else w.lower() for i, w in enumerate(words))
+    return ""
+
+
 def _extract_entities_from_voice_prompt(prompt: str, current_meta: Dict[str, Any], is_en: bool = False) -> Tuple[str, str, str]:
     raw_company = str(current_meta.get("company") or "").strip()
     raw_project = str(current_meta.get("project") or "").strip()
@@ -1772,25 +1808,11 @@ def _extract_entities_from_voice_prompt(prompt: str, current_meta: Dict[str, Any
     if not prompt:
         return company, project, scope
 
-    if not raw_company or raw_company.lower() in ("cliente", "cliente sin nombre", "client"):
-        client_patterns = [
-            r"para\s+el\s+(gobierno\s+del\s+estado\s+de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
-            r"para\s+el\s+(gobierno\s+de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
-            r"para\s+la\s+((?:secretar[ií]a|fiscal[ií]a|universidad|empresa|compañ[ií]a)\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s]{3,35}?)(?=\s+este|\s+ellos|\s+que|\s+con|\s+para|,|\.|$)",
-            r"(?:cliente|empresa|for\s+client)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s]{2,35}?)(?=\s+este|\s+ellos|\s+que|\s+con|\s+para|,|\.|$)",
-        ]
-        for pat in client_patterns:
-            m = re.search(pat, prompt, re.IGNORECASE)
-            if m:
-                raw_c = m.group(1).strip()
-                raw_c = re.split(r"\b(?:este|ellos|donde|que|para|tienen|quieren)\b", raw_c, flags=re.IGNORECASE)[0].strip()
-                if len(raw_c) >= 3:
-                    words = raw_c.split()
-                    small = {"de", "del", "la", "el", "los", "las", "y", "en", "of", "the"}
-                    company = " ".join(w.capitalize() if (i == 0 or w.lower() not in small) else w.lower() for i, w in enumerate(words))
-                    break
-
+    explicit_client = _detect_explicit_client_in_prompt(prompt)
     low = prompt.lower()
+    is_placeholder_company = not raw_company or raw_company.lower() in ("cliente", "cliente sin nombre", "client")
+    if explicit_client and (is_placeholder_company or raw_company.lower() not in low):
+        company = explicit_client
     if not raw_project or raw_project.lower() in ("infraestructura tecnológica", "proyecto", "proyecto sin título"):
         if "inteligencia artificial" in low or " ia " in f" {low} " or "ai " in f" {low} ":
             project = "Enterprise AI Infrastructure" if is_en else "Infraestructura de Cómputo e IA"
@@ -1986,9 +2008,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"4. CONDICIONES COMERCIALES: Si el tiempo de entrega o hitos de pago (payment_terms_1/2/3) NO aparecen en metadata/dictado/cajas existentes, coloca literalmente '{'To be confirmed' if is_en else 'Por definir'}'. NO inventes '6-8 semanas' ni porcentajes '40%/40%/20%'.\n"
             f"5. ALCANCE ({scope}): {'ESTE PROYECTO ES SOLO SUMINISTRO (NO incluye servicios ni instalación). NO afirmes llave en mano, instalación en sitio, configuración, ni puesta en marcha.' if supply_only else 'Solo menciona instalación, configuración o soporte si está respaldado por partidas de servicio o el alcance.'}\n"
             f"6. NO menciones normas de cableado estructurado pasivo (TIA-568/Fluke) salvo que haya partidas de cableado explícitas.\n"
-            f"7. DETALLES DEL DICTADO (ej. paquetes o modalidad de entrega): Si el dictado del usuario explica cómo se agrupan o conforman los equipos en la descripción (ej. 'armado por paquete de 3 unidades'), redáctalo con claridad en los textos de Word, PPTX y notas, respetando siempre las partidas y totales reales de la cotización.\n"
+            f"7. CLIENTE Y DICTADO: Si el dictado del usuario indica un cliente distinto al actual (ej. 'Proyecto para Pablo Cañedo (el cliente)'), usa ese cliente del dictado en `metadata.company` y en todos los textos. Si el dictado describe agrupación/paquetes, redáctalo con claridad respetando las partidas reales.\n"
             f"8. SECUENCIA DE ENTREGA / IMPLEMENTACIÓN ('sequence_title', 'steps', 'sequence_footer'): Genera exactamente 4 pasos reales y concretos acordes al proyecto y su alcance (NO genéricos): "
-            f"{'siendo SOLO SUMINISTRO, usa la ruta real de abastecimiento y logística (ej. 1. Recepción de Orden de Compra, 2. Procesamiento de pedido con fabricante/mayorista, 3. Fabricación, embarque y tránsito, 4. Llegada y entrega al cliente con garantías)' if supply_only else 'adapta los 4 pasos estrictamente a los equipos, servicios, entrega y puesta en marcha reales del proyecto'}.\n"
+            f"{'siendo SOLO SUMINISTRO, usa la ruta real de abastecimiento y logística (ej. 1. Recepción de Orden de Compra, 2. Procesamiento de pedido con fabricante/mayorista, 3. Fabricación, embarque y tránsito, 4. Llegada y entrega al cliente con garantías), y en sequence_footer indica únicamente la confirmación del programa tras la Orden de Compra (NO menciones instalación en sitio ni exclusiones en sequence_footer)' if supply_only else 'adapta los 4 pasos estrictamente a los equipos, servicios, entrega y puesta en marcha reales del proyecto'}.\n"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -2026,8 +2048,13 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         orig_company = str(payload.get("metadata", {}).get("company") or "").strip()
         orig_project = str(payload.get("metadata", {}).get("project") or "").strip()
         orig_scope = str(payload.get("metadata", {}).get("scope") or "").strip()
-        if (not orig_company or orig_company.lower() in ("cliente", "cliente sin nombre")) and ai_meta.get("company"):
-            new_meta["company"] = str(ai_meta["company"]).strip()
+        explicit_in_prompt = _detect_explicit_client_in_prompt(prompt_raw)
+        if explicit_in_prompt and (not orig_company or orig_company.lower() in ("cliente", "cliente sin nombre", "client") or orig_company.lower() not in prompt_raw.lower()):
+            new_meta["company"] = explicit_in_prompt
+        elif ai_meta.get("company"):
+            ai_c = str(ai_meta["company"]).strip()
+            if not orig_company or orig_company.lower() in ("cliente", "cliente sin nombre", "client") or (prompt_raw and orig_company.lower() not in prompt_raw.lower() and ai_c.lower() in prompt_raw.lower()):
+                new_meta["company"] = ai_c
         if (not orig_project or orig_project.lower() in ("infraestructura tecnológica", "proyecto")) and ai_meta.get("project"):
             new_meta["project"] = str(ai_meta["project"]).strip()
         if not orig_scope and ai_meta.get("scope"):

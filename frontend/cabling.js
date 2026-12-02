@@ -2016,6 +2016,7 @@ function populateNarrativeUI() {
   if (document.getElementById("narrative-p-current")) document.getElementById("narrative-p-current").value = (pd.current_situation || []).join("\n");
   if (document.getElementById("narrative-p-proposed")) document.getElementById("narrative-p-proposed").value = (pd.proposed_solution || []).join("\n");
   if (document.getElementById("narrative-p-seq-title")) document.getElementById("narrative-p-seq-title").value = pd.sequence_title || "";
+  if (document.getElementById("narrative-p-seq-footer")) document.getElementById("narrative-p-seq-footer").value = pd.sequence_footer || "";
 }
 
 function syncNarrativeToState(sourceTag) {
@@ -2075,6 +2076,7 @@ function syncNarrativeToState(sourceTag) {
     pd.proposed_solution = document.getElementById("narrative-p-proposed").value.split("\n").filter((x) => x.trim());
   }
   if (document.getElementById("narrative-p-seq-title")) pd.sequence_title = document.getElementById("narrative-p-seq-title").value.trim();
+  if (document.getElementById("narrative-p-seq-footer")) pd.sequence_footer = document.getElementById("narrative-p-seq-footer").value.trim();
   if (sourceTag === "justification") {
     pd.justification_bullets = [];
     pd.justification_footer = "";

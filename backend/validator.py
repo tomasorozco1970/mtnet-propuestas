@@ -167,15 +167,30 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
     supply_only = ("solo suministro" in scope.lower() or "supply only" in scope.lower()) and not has_service_items
     if supply_only:
         service_claim_re = re.compile(r"\b(?:llave\s+en\s+mano|turnkey|instalaci[oó]n\s+en\s+sitio|puesta\s+en\s+marcha|soporte\s+7\s*[×x]\s*24)\b", re.IGNORECASE)
+        negation_re = re.compile(
+            r"\b(?:no\s+(?:se\s+)?(?:incluy(?:e|en)|contempla[n]?|considera[n]?|requier(?:e|en)|aplica[n]?|ofrec(?:e|en))|"
+            r"sin|excluy(?:e|endo|en)|exento\s+de|fuera\s+de\s+alcance|"
+            r"does\s+not\s+include|not\s+included|without|exclud(?:e|es|ing))\b",
+            re.IGNORECASE,
+        )
         for path, txt in flat_texts:
-            m = service_claim_re.search(txt)
-            if m:
+            for m in service_claim_re.finditer(txt):
+                # Revisar solo la misma cláusula/oración antes de la coincidencia para detectar negaciones ("No incluye instalación en sitio")
+                clause_start = max(
+                    txt.rfind(".", 0, m.start()),
+                    txt.rfind(";", 0, m.start()),
+                    txt.rfind("\n", 0, m.start()),
+                ) + 1
+                preceding = txt[max(clause_start, m.start() - 120):m.start()]
+                if negation_re.search(preceding):
+                    continue
                 blocking.append({
                     "section": _label_for(path),
                     "code": "SCOPE_CONTRADICTION",
                     "message": f"Contradicción con alcance «{scope}»: afirma «{m.group(0)}» sin partidas de servicio.",
                     "evidence": m.group(0),
                 })
+                break
 
     # Advertencias comerciales (Por definir / faltantes)
     deliv = str(meta.get("delivery_weeks") or xl.get("delivery_time") or "").strip()
