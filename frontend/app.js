@@ -2049,6 +2049,9 @@ async function autoDeduceAnnexes(useVoicePrompt) {
           pptx_details: { ...(prevAx.pptx_details || {}), ...(data.annexes.pptx_details || {}) },
         };
       }
+      if (Array.isArray(data.item_delivery_times)) {
+        applyItemDeliveryTimes(data.item_delivery_times, true);
+      }
       populateUIFromState();
       touchProjectVersion("redacción IA");
       if (replyEl && data.assistant_reply) {
@@ -2072,7 +2075,8 @@ async function autoDeduceAnnexes(useVoicePrompt) {
 
 function buildCompactAnnexItemsJson() {
   return JSON.stringify(
-    (appState.items || []).slice(0, 15).map((it) => ({
+    (appState.items || []).slice(0, 30).map((it) => ({
+      code: it.code || "",
       vendor: it.vendor || "",
       part_number: it.part_number || "",
       description: String(it.description || "").slice(0, 180),
@@ -2081,6 +2085,43 @@ function buildCompactAnnexItemsJson() {
       cost_type: it.cost_type || "Material",
     }))
   );
+}
+
+function applyItemDeliveryTimes(itemDeliveryTimes, allowClear) {
+  if (!Array.isArray(appState.items)) return;
+  if (!Array.isArray(itemDeliveryTimes) || itemDeliveryTimes.length === 0) {
+    if (allowClear) {
+      appState.items.forEach((it) => {
+        if (it && "delivery_time" in it) delete it.delivery_time;
+      });
+    }
+    return;
+  }
+  const byCode = {};
+  const byPn = {};
+  itemDeliveryTimes.forEach((entry) => {
+    const dt = String((entry && entry.delivery_time) || "").trim();
+    if (!dt || isTbdLabelValue(dt)) return;
+    const c = String(entry.code || "").trim().toLowerCase();
+    const pn = String(entry.part_number || "").trim().toLowerCase();
+    if (c) byCode[c] = dt;
+    if (pn) byPn[pn] = dt;
+  });
+  appState.items.forEach((it, idx) => {
+    const itCode = String(it.code || "").trim().toLowerCase();
+    const itShort = String(idx + 1);
+    const itPn = String(it.part_number || "").trim().toLowerCase();
+    const matched =
+      (itCode && byCode[itCode]) ||
+      byCode[itShort] ||
+      (itPn && byPn[itPn]) ||
+      (itemDeliveryTimes[idx] && !isTbdLabelValue(itemDeliveryTimes[idx].delivery_time) ? String(itemDeliveryTimes[idx].delivery_time).trim() : "");
+    if (matched) {
+      it.delivery_time = matched;
+    } else if (allowClear && "delivery_time" in it) {
+      delete it.delivery_time;
+    }
+  });
 }
 
 function isTbdLabelValue(val) {
@@ -2181,6 +2222,9 @@ function applyParsedAnnex(data, scope) {
   }
   if ((scope === "all" || scope === "pptx") && data.pptx_details) {
     appState.annexes.pptx_details = { ...(appState.annexes.pptx_details || {}), ...data.pptx_details };
+  }
+  if (Array.isArray(data.item_delivery_times)) {
+    applyItemDeliveryTimes(data.item_delivery_times, scope === "all");
   }
   populateUIFromState();
 }
@@ -2467,6 +2511,15 @@ function computeHasServicesScope(items, meta) {
   );
 }
 
+function smartTruncateWordPreview(txt, maxLen = 72) {
+  const s = String(txt || "").trim();
+  if (s.length <= maxLen) return s.replace(/[\s,;:-]+$/, "");
+  let cut = s.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(" ");
+  if (lastSpace > Math.floor(maxLen / 2)) cut = cut.slice(0, lastSpace);
+  return cut.replace(/[\s,;:-]+$/, "");
+}
+
 function buildDynamicExecutiveSummary(items, meta, isEn) {
   const active = (items || []).filter((it) => Number(it.qty || 0) > 0);
   const client = (meta && meta.company) || (isEn ? "Client" : "Cliente");
@@ -2477,7 +2530,10 @@ function buildDynamicExecutiveSummary(items, meta, isEn) {
       : `Propuesta comercial para ${client} (${(meta && meta.project) || "Proyecto activo"}): aún no hay partidas activas registradas.`;
   }
   const summaryParts = active.slice(0, 4).map((it) => {
-    const firstLine = String(it.description || "").split("\n")[0].replace(/^Modelo:\s*/i, "").trim().slice(0, 75);
+    const firstLine = smartTruncateWordPreview(
+      String(it.description || "").split("\n")[0].replace(/^Modelo:\s*/i, "").trim(),
+      68
+    );
     return `${it.qty} ${it.unit || "pza"} ${it.vendor || ""} ${firstLine}`.trim();
   });
   const extraCount = active.length > 4 ? ` (+${active.length - 4} ${isEn ? "additional items" : "partidas adicionales"})` : "";
@@ -2498,6 +2554,7 @@ function updateLivePreviews() {
   const activeItems = lastCalculated.items.filter((it) => it.qty > 0);
   const itemsToShow = activeItems.length ? activeItems : lastCalculated.items;
   const hasServices = computeHasServicesScope(itemsToShow, m);
+  const showItemDelivery = itemsToShow.some((it) => it.delivery_time && !isTbdLabelValue(it.delivery_time));
 
   const rowsHtml = itemsToShow
     .map(
@@ -2508,6 +2565,7 @@ function updateLivePreviews() {
         <td style="padding:6px;font-size:11.5px;">${escapeHtml(it.description).replace(/\n/g, "<br>")}</td>
         <td style="padding:6px;text-align:center;">${escapeHtml(it.part_number)}</td>
         <td style="padding:6px;text-align:center;">${it.qty}</td>
+        ${showItemDelivery ? `<td style="padding:6px;text-align:center;font-weight:600;color:#162139;">${escapeHtml(it.delivery_time || tbdStr)}</td>` : ""}
         <td style="padding:6px;text-align:right;">${fmtMoney(it.unit_price)}</td>
         <td style="padding:6px;text-align:right;font-weight:700;">${fmtMoney(it.amount)}</td>
       </tr>`
@@ -2568,17 +2626,16 @@ function updateLivePreviews() {
       </div>
     ` : ""}
 
-    <div style="background:#F0F4FA;border:1px solid #D6E3F8;border-left:4px solid #0057FE;padding:10px 14px;border-radius:6px;margin:14px 0 10px;">
+    <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:14px 0 6px;">
+      ${isEn ? `TECHNICAL & COMMERCIAL SOLUTION SCOPE (${curr})` : `ALCANCE TÉCNICO Y ECONÓMICO DE LA SOLUCIÓN (${curr})`}
+    </div>
+    <div style="background:#F0F4FA;border:1px solid #D6E3F8;border-left:4px solid #0057FE;padding:10px 14px;border-radius:6px;margin:8px 0 10px;">
       <div style="font-family:var(--font-heading);font-size:11.5px;font-weight:700;color:#0057FE;margin-bottom:4px;">
-        ${hasServices ? (isEn ? "EXECUTIVE SOLUTION SUMMARY" : "RESUMEN EJECUTIVO DE LA SOLUCIÓN") : (isEn ? "PROPOSAL SUMMARY (SUPPLY ONLY)" : "RESUMEN DE LA PROPUESTA (SOLO SUMINISTRO)")}
+        ${hasServices ? (isEn ? "EXECUTIVE SOLUTION SUMMARY" : "RESUMEN EJECUTIVO DE LA SOLUCIÓN") : (isEn ? "EXECUTIVE PROPOSAL SUMMARY" : "RESUMEN EJECUTIVO DE LA PROPUESTA")}
       </div>
       <div style="font-size:11.5px;text-align:justify;color:#162139;line-height:1.45;">
         ${escapeHtml(execSummaryText)}
       </div>
-    </div>
-
-    <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:14px 0 6px;">
-      ${isEn ? `COMMERCIAL SCHEDULE (${curr})` : `PROPUESTA ECONÓMICA (${curr})`}
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
       <thead>
@@ -2588,6 +2645,7 @@ function updateLivePreviews() {
           <th style="padding:7px;text-align:left;">${isEn ? "Description" : "Descripción"}</th>
           <th style="padding:7px;">${isEn ? "Part Number" : "Núm. Parte"}</th>
           <th style="padding:7px;">${isEn ? "Qty" : "Cant."}</th>
+          ${showItemDelivery ? `<th style="padding:7px;">${isEn ? "Lead Time" : "Entrega"}</th>` : ""}
           <th style="padding:7px;text-align:right;">${isEn ? "Unit Price" : "P. Unitario"}</th>
           <th style="padding:7px;text-align:right;">${isEn ? `Extended (${curr})` : `Monto (${curr})`}</th>
         </tr>
@@ -2595,7 +2653,7 @@ function updateLivePreviews() {
       <tbody>${rowsHtml}</tbody>
       <tfoot>
         <tr style="background:#0056FF;color:#FFFFFF;font-weight:700;">
-          <td colspan="6" style="padding:8px;text-align:right;font-family:var(--font-heading);">Subtotal (${curr})</td>
+          <td colspan="${showItemDelivery ? 7 : 6}" style="padding:8px;text-align:right;font-family:var(--font-heading);">Subtotal (${curr})</td>
           <td style="padding:8px;text-align:right;">${fmtMoney(lastCalculated.subtotalSale)}</td>
         </tr>
       </tfoot>

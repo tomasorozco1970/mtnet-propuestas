@@ -1519,6 +1519,26 @@ def _clean_annex_noise_lines(text: str) -> str:
     return cleaned
 
 
+def _normalize_item_delivery_times(raw_list: Any) -> List[Dict[str, str]]:
+    """Normaliza la lista opcional de tiempos de entrega por partida devuelta por la IA."""
+    if not isinstance(raw_list, list):
+        return []
+    tbd_set = {"", "por definir", "to be confirmed", "n/a", "tbd", "na"}
+    cleaned: List[Dict[str, str]] = []
+    for entry in raw_list:
+        if not isinstance(entry, dict):
+            continue
+        dt = str(entry.get("delivery_time") or "").strip()
+        if dt.lower() in tbd_set:
+            continue
+        cleaned.append({
+            "code": str(entry.get("code") or "").strip(),
+            "part_number": str(entry.get("part_number") or "").strip(),
+            "delivery_time": dt[:80],
+        })
+    return cleaned
+
+
 def parse_annex_content(
     filename: str,
     content: bytes,
@@ -1617,14 +1637,18 @@ def parse_annex_content(
         "PROHIBIDO inventar hardware, GPUs, 100GbE, ProSupport Plus, Milvus, soberanía de datos, certificaciones o porcentajes de pago que no estén en el texto.\n"
         f"2. Si el texto no menciona tiempo de entrega o hitos de pago, usa literalmente '{tbd_label}'.\n"
         "3. Redacta en tono institucional afirmativo de MTnet (nunca en tono de pliego de licitación como 'el licitante deberá').\n"
-        "4. Responde en JSON válido con esta estructura exacta: "
+        "4. En 'word_details.alcance_tecnico', redacta en párrafos o viñetas limpias el alcance técnico y operativo general; "
+        "PROHIBIDO insertar tablas Markdown ('| ... |') repitiendo la lista de equipos/partidas (eso ya va en la tabla económica oficial).\n"
+        "5. SOLO llena 'item_delivery_times' con cada partida/modelo si el anexo indica tiempos de entrega específicos o diferentes por partida; si el plazo es único o general, devuelve 'item_delivery_times': [].\n"
+        "6. Responde en JSON válido con esta estructura exacta: "
         "{'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
         "'word_details': {'section_title': str, 'subtitle': str, 'antecedentes': str, 'justificacion_tecnica': str, 'alcance_tecnico': str, 'entregables': str}, "
         "'pptx_details': {'cover_title': str, 'cover_subtitle': str, 'summary_headline': str, "
         "'pillar_1_title': str, 'pillar_1_desc': str, 'pillar_2_title': str, 'pillar_2_desc': str, "
         "'current_situation': [str, str, str], 'proposed_solution': [str, str, str], "
         "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}], 'justification_footer': str, "
-        "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}}"
+        "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}, "
+        "'item_delivery_times': [{'code': str, 'part_number': str, 'delivery_time': str}]}"
     )
     ai_res = _call_gemini_json(
         system_instruction=sys_inst,
@@ -1690,6 +1714,7 @@ def parse_annex_content(
                 ][:4],
                 "sequence_footer": str(pt_ai.get("sequence_footer") or ""),
             },
+            "item_delivery_times": _normalize_item_delivery_times(ai_res.get("item_delivery_times")),
         }
 
     # Fallback estructural limpio (sin plantillas heredadas ni supuestos inventados)
@@ -2011,6 +2036,8 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"7. CLIENTE Y DICTADO: Si el dictado del usuario indica un cliente distinto al actual (ej. 'Proyecto para Pablo Cañedo (el cliente)'), usa ese cliente del dictado en `metadata.company` y en todos los textos. Si el dictado describe agrupación/paquetes, redáctalo con claridad respetando las partidas reales.\n"
             f"8. SECUENCIA DE ENTREGA / IMPLEMENTACIÓN ('sequence_title', 'steps', 'sequence_footer'): Genera exactamente 4 pasos reales y concretos acordes al proyecto y su alcance (NO genéricos): "
             f"{'siendo SOLO SUMINISTRO, usa la ruta real de abastecimiento y logística (ej. 1. Recepción de Orden de Compra, 2. Procesamiento de pedido con fabricante/mayorista, 3. Fabricación, embarque y tránsito, 4. Llegada y entrega al cliente con garantías), y en sequence_footer indica únicamente la confirmación del programa tras la Orden de Compra (NO menciones instalación en sitio ni exclusiones en sequence_footer)' if supply_only else 'adapta los 4 pasos estrictamente a los equipos, servicios, entrega y puesta en marcha reales del proyecto'}.\n"
+            f"9. ALCANCE EN WORD Y ENTREGAS POR PARTIDA: En 'word_details.alcance_tecnico', redacta únicamente párrafos o viñetas claras sobre modalidad, alcance y cobertura general; PROHIBIDO generar tablas Markdown ('| ... |') ni repetir partida por partida las máquinas/SKUs (eso ya aparece en la tabla oficial de Alcance Técnico y Económico). "
+            f"Además, SOLO llena 'item_delivery_times' con el tiempo de entrega de cada partida si el dictado o anexo especifica plazos distintos por partida o máquina; si el tiempo de entrega es único o global, devuelve 'item_delivery_times': [].\n"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -2021,6 +2048,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], "
             "'justification_footer': str, "
             "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}, "
+            "'item_delivery_times': [{'code': str, 'part_number': str, 'delivery_time': str}], "
             "'assistant_reply': str}"
         )
 
@@ -2032,7 +2060,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "user_voice_dictation": prompt_raw,
             "existing_form_boxes": existing_text_context,
             "metadata": meta,
-            "items": valid_items[:15],
+            "items": valid_items[:30],
         }, ensure_ascii=False),
     )
     pref_brand = meta.get("preferred_brand") or meta.get("brand") or "Panduit"
@@ -2096,6 +2124,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
         return {
             "metadata": new_meta,
             "annexes": annexes_res,
+            "item_delivery_times": _normalize_item_delivery_times(ai_res.get("item_delivery_times")),
             "assistant_reply": ai_res.get("assistant_reply", "Outputs generated with AI."),
         }
 
@@ -2487,5 +2516,6 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     return {
         "metadata": meta,
         "annexes": annexes_out,
+        "item_delivery_times": [],
         "assistant_reply": reply_msg,
     }

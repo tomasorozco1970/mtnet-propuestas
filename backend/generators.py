@@ -455,6 +455,35 @@ def _has_service_scope(items: list, meta: dict) -> bool:
     return any(w in scope_l for w in ("instal", "llave", "turnkey", "implement", "integraci", "puesta", "servicio"))
 
 
+def _smart_truncate(text: str, max_len: int = 68) -> str:
+    """Recorta sin cortar palabras a la mitad ni dejar comas colgando."""
+    s = str(text or "").strip()
+    if len(s) <= max_len:
+        return s.rstrip(" ,;:-")
+    cut = s[:max_len]
+    if " " in cut[max(10, max_len // 2):]:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:-")
+
+
+def _add_rich_runs(p, text: str, font_name: str, font_size: float, base_color: RGBColor, base_bold: bool = False):
+    """Agrega texto al párrafo interpretando **negritas** Markdown como runs en negrita real."""
+    parts = re.split(r"(\*\*[^*]+?\*\*)", str(text or ""))
+    for part in parts:
+        if not part:
+            continue
+        is_b = base_bold
+        txt = part
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            txt = part[2:-2]
+            is_b = True
+        r = p.add_run(txt)
+        r.font.name = font_name
+        r.font.size = Pt(font_size)
+        r.font.bold = is_b
+        r.font.color.rgb = base_color
+
+
 def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str:
     """
     Construye un resumen ejecutivo estrictamente fiel a las partidas activas y al alcance definido.
@@ -469,22 +498,22 @@ def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str
 
     item_bits = []
     vendors = []
-    for it in items[:5]:
+    for it in items[:4]:
         qty = int(float(it.get("qty", 1) or 1))
         vendor = str(it.get("vendor") or "").strip()
         if vendor and vendor.lower() not in ("proveedor", "n/a") and vendor not in vendors:
             vendors.append(vendor)
         desc_first = str(it.get("description") or "").splitlines()[0].replace("Modelo:", "").strip()
         if vendor and vendor.lower() in desc_first.lower():
-            label = desc_first[:55]
+            label = _smart_truncate(desc_first, 68)
         elif vendor:
-            label = f"{vendor} {desc_first[:48]}"
+            label = _smart_truncate(f"{vendor} {desc_first}", 68)
         else:
-            label = desc_first[:55]
+            label = _smart_truncate(desc_first, 68)
         item_bits.append(f"{qty}× {label}")
 
-    if len(items) > 5:
-        extra = len(items) - 5
+    if len(items) > 4:
+        extra = len(items) - 4
         item_bits.append(f"and {extra} additional item(s)" if is_en else f"y {extra} partida(s) adicional(es)")
 
     items_summary = ", ".join(item_bits)
@@ -508,16 +537,108 @@ def build_turnkey_narrative(items: list, meta: dict, is_en: bool = False) -> str
         return f"{lead}: {items_summary}. {svc_clause}"
 
 
-def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor, SLATE_GRAY: RGBColor):
+def _split_markdown_tables(text: str) -> List[Tuple[str, Any]]:
     """
-    Formatea el Anexo Técnico con jerarquía visual ejecutiva y profesional:
-    - Encabezados de sección mayor con banner sombreado #F0F4FA, borde lateral azul MTnet y tipografía Space Grotesk.
-    - Subsecciones destacadas en Space Grotesk #0057FE.
-    - Requerimientos numerados (1.1, 2.1.1, etc.) con sangría francesa (hanging indent) y texto justificado.
-    - Especificaciones técnicas desglosadas en viñetas estructuradas con etiquetas en negrita.
-    - Párrafos de cuerpo 100% justificados con interlineado profesional (1.15).
+    Separa bloques de texto vs tablas Markdown (incluyendo tablas pegadas en una sola línea con '| |').
+    Retorna lista de tuplas ('text', str) o ('table', List[List[str]]).
     """
-    # 1. Limpieza de ruido de encabezados y pies de página de OCR/PDF
+    # Separar filas de tablas Markdown cuando quedaron pegadas en una línea (ej. "... | | :--- | | 1 | ...")
+    normalized = re.sub(r"\|\s+\|\s*(?=(?:[:\-]+|\d+|Partida|Item|Marca|Brand|N\.?[º°o]))", "|\n|", text)
+    raw_lines = normalized.splitlines()
+    blocks: List[Tuple[str, Any]] = []
+    text_buf: List[str] = []
+    table_buf: List[str] = []
+
+    def _flush_text():
+        if text_buf:
+            chunk = "\n".join(text_buf).strip()
+            if chunk:
+                blocks.append(("text", chunk))
+            text_buf.clear()
+
+    def _flush_table():
+        if table_buf:
+            parsed_rows: List[List[str]] = []
+            for tl in table_buf:
+                cells = [c.strip() for c in tl.strip().strip("|").split("|")]
+                # Saltar fila separadora | :--- | :--- |
+                if cells and all(re.fullmatch(r"[:\-\s]+", c or "") for c in cells):
+                    continue
+                if any(cells):
+                    parsed_rows.append(cells)
+            if len(parsed_rows) >= 2:
+                blocks.append(("table", parsed_rows))
+            else:
+                text_buf.extend(table_buf)
+            table_buf.clear()
+
+    for ln in raw_lines:
+        s = ln.strip()
+        if s.startswith("|") and s.count("|") >= 2:
+            _flush_text()
+            table_buf.append(s)
+        else:
+            _flush_table()
+            text_buf.append(ln)
+    _flush_table()
+    _flush_text()
+    return blocks
+
+
+def _is_redundant_items_table(rows: List[List[str]], items: List[Dict[str, Any]]) -> bool:
+    """Detecta si una tabla Markdown en alcance_tecnico solo repite el catálogo de partidas cotizadas."""
+    if not rows or not items:
+        return False
+    hdr = " ".join(rows[0]).lower()
+    looks_like_item_table = any(k in hdr for k in ("partida", "item", "núm", "num", "parte", "sku", "descripción", "descripcion", "modelo", "equipo"))
+    if not looks_like_item_table:
+        return False
+    body_blob = " ".join(" ".join(r) for r in rows[1:]).lower()
+    pns = [str(it.get("part_number") or "").strip().lower() for it in items if len(str(it.get("part_number") or "").strip()) >= 3]
+    matches = sum(1 for pn in pns if pn in body_blob)
+    return matches >= min(2, max(1, len(pns)))
+
+
+def _render_styled_md_table(doc, rows: List[List[str]], DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor):
+    if not rows:
+        return
+    num_cols = max(len(r) for r in rows)
+    tbl = doc.add_table(rows=len(rows), cols=num_cols)
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+    for r_i, row_vals in enumerate(rows):
+        row_cells = tbl.rows[r_i].cells
+        is_hdr = r_i == 0
+        bg_hex = "0057FE" if is_hdr else ("FFFFFF" if r_i % 2 == 1 else "F7F9FC")
+        for c_i in range(num_cols):
+            val = row_vals[c_i] if c_i < len(row_vals) else ""
+            _set_cell_background(row_cells[c_i], bg_hex)
+            _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
+            p = row_cells[c_i].paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            _add_rich_runs(
+                p,
+                val,
+                "Space Grotesk" if is_hdr else "Inter Tight Light",
+                9.0 if is_hdr else 8.8,
+                WHITE if is_hdr else DARK_NAVY,
+                base_bold=is_hdr,
+            )
+
+
+def _render_structured_annex_body(
+    doc,
+    raw_text: str,
+    is_en: bool,
+    DARK_NAVY: RGBColor,
+    MTNET_BLUE: RGBColor,
+    SLATE_GRAY: RGBColor,
+    items: Optional[List[Dict[str, Any]]] = None,
+) -> bool:
+    """
+    Formatea el Anexo Técnico con jerarquía visual ejecutiva y profesional.
+    Retorna True si se renderizó contenido real (párrafos o tablas no redundantes).
+    """
     cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\|\s*Dirección de Informática\s*Página\s*\d+", "", raw_text, flags=re.I)
     cleaned = re.sub(r"Poder Judicial del Estado de Nuevo León\s*\n\s*Dirección de Informática", "", cleaned, flags=re.I)
     cleaned = re.sub(r"\bPágina\s*\d+\b", "", cleaned, flags=re.I)
@@ -525,170 +646,154 @@ def _render_structured_annex_body(doc, raw_text: str, is_en: bool, DARK_NAVY: RG
     cleaned = re.sub(r"\bJUSTIFICACIÓN TECNOLÓGICA Y RETORNO OPERATIVO\b", "", cleaned)
     cleaned = re.sub(r"\bALCANCE TÉCNICO DE LA SOLUCIÓN\b", "", cleaned)
 
-    raw_paras = _reconstruct_flowing_paragraphs(cleaned)
-    lines = [_convert_licitacion_to_mtnet_proposal(p) for p in raw_paras if p.strip()]
+    blocks = _split_markdown_tables(cleaned)
+    filtered_blocks: List[Tuple[str, Any]] = []
+    skipped_redundant_table = False
+    for b_type, b_val in blocks:
+        if b_type == "table" and items and _is_redundant_items_table(b_val, items):
+            skipped_redundant_table = True
+            continue
+        filtered_blocks.append((b_type, b_val))
 
-    # Recorrer párrafo por párrafo estructurando según su tipo
-    idx = 0
-    while idx < len(lines):
-        line = lines[idx]
+    if not filtered_blocks:
+        return False
 
-        # A. Sección Mayor (ej. "1. Objetivo", "2. Requerimientos Funcionales", "3. Especificaciones Técnicas", "4. Servicios Requeridos", "5. Garantía...")
-        major_sec_match = re.match(r"^(\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,65})$", line)
-        if major_sec_match and not re.match(r"^\d+\.\d+", line):
-            sec_title = major_sec_match.group(1).strip()
-            # Banner ejecutivo institucional con acento lateral azul MTnet
-            b_tbl = doc.add_table(rows=1, cols=1)
-            b_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-            b_cell = b_tbl.cell(0, 0)
-            b_cell.width = Inches(7.5)
-            _set_cell_background(b_cell, "F0F4FA")
-            _set_cell_left_border(b_cell, "0057FE", "36")
-            _set_cell_margins(b_cell, top=70, bottom=70, left=140, right=140)
-            bp = b_cell.paragraphs[0]
-            bp.paragraph_format.space_before = Pt(2)
-            bp.paragraph_format.space_after = Pt(2)
-            brun = bp.add_run(sec_title.upper())
-            brun.font.name = "Space Grotesk"
-            brun.font.size = Pt(10.5)
-            brun.font.bold = True
-            brun.font.color.rgb = MTNET_BLUE
-            idx += 1
+    rendered_any = False
+    for b_type, b_val in filtered_blocks:
+        if b_type == "table":
+            _render_styled_md_table(doc, b_val, DARK_NAVY, MTNET_BLUE)
+            rendered_any = True
             continue
 
-        # B. Subsección (ej. "2.1. Inferencia de Modelos de Lenguaje (LLM)", "2.2. Base de Datos Vectorial", "4.1. Implementación...")
-        sub_sec_match = re.match(r"^(\d+\.\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,80})$", line)
-        if sub_sec_match and not re.match(r"^\d+\.\d+\.\d+", line):
-            p = doc.add_paragraph()
-            p.paragraph_format.space_before = Pt(10)
-            p.paragraph_format.space_after = Pt(4)
-            r = p.add_run(line)
-            r.font.name = "Space Grotesk"
-            r.font.size = Pt(10.0)
-            r.font.bold = True
-            r.font.color.rgb = MTNET_BLUE
-            idx += 1
-            continue
+        raw_paras = _reconstruct_flowing_paragraphs(b_val)
+        lines = [_convert_licitacion_to_mtnet_proposal(p) for p in raw_paras if p.strip()]
+        if skipped_redundant_table and len(lines) == 1 and lines[0].rstrip().endswith(":"):
+            lines[0] = lines[0].rstrip()[:-1].rstrip() + "."
 
-        # C. Requerimiento numerado con sangría francesa (ej. "2.1.1. Se deberá contar...", "1.1. Se deberá...")
-        req_match = re.match(r"^(\d+\.\d+(?:\.\d+)?\.?)\s+(.*)$", line)
-        if req_match:
-            num_prefix = req_match.group(1).strip()
-            req_text = req_match.group(2).strip()
+        idx = 0
+        while idx < len(lines):
+            line = lines[idx]
+            rendered_any = True
+
+            # A. Sección Mayor
+            major_sec_match = re.match(r"^(\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,65})$", line)
+            if major_sec_match and not re.match(r"^\d+\.\d+", line):
+                sec_title = major_sec_match.group(1).strip()
+                b_tbl = doc.add_table(rows=1, cols=1)
+                b_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+                b_cell = b_tbl.cell(0, 0)
+                b_cell.width = Inches(7.5)
+                _set_cell_background(b_cell, "F0F4FA")
+                _set_cell_left_border(b_cell, "0057FE", "36")
+                _set_cell_margins(b_cell, top=70, bottom=70, left=140, right=140)
+                bp = b_cell.paragraphs[0]
+                bp.paragraph_format.space_before = Pt(2)
+                bp.paragraph_format.space_after = Pt(2)
+                brun = bp.add_run(sec_title.upper())
+                brun.font.name = "Space Grotesk"
+                brun.font.size = Pt(10.5)
+                brun.font.bold = True
+                brun.font.color.rgb = MTNET_BLUE
+                idx += 1
+                continue
+
+            # B. Subsección
+            sub_sec_match = re.match(r"^(\d+\.\d+\.\s+[A-ZÁÉÍÓÚÑa-záéíóúñ\s\(\/\-]{3,80})$", line)
+            if sub_sec_match and not re.match(r"^\d+\.\d+\.\d+", line):
+                p = doc.add_paragraph()
+                p.paragraph_format.space_before = Pt(10)
+                p.paragraph_format.space_after = Pt(4)
+                _add_rich_runs(p, line, "Space Grotesk", 10.0, MTNET_BLUE, base_bold=True)
+                idx += 1
+                continue
+
+            # C. Requerimiento numerado
+            req_match = re.match(r"^(\d+\.\d+(?:\.\d+)?\.?)\s+(.*)$", line)
+            if req_match:
+                num_prefix = req_match.group(1).strip()
+                req_text = req_match.group(2).strip()
+                p = doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                p.paragraph_format.left_indent = Inches(0.35)
+                p.paragraph_format.first_line_indent = Inches(-0.25)
+                p.paragraph_format.space_before = Pt(2)
+                p.paragraph_format.space_after = Pt(3)
+                p.paragraph_format.line_spacing = 1.15
+
+                r_num = p.add_run(num_prefix + " ")
+                r_num.font.name = "Inter Tight Light"
+                r_num.font.size = Pt(9.5)
+                r_num.font.bold = True
+                r_num.font.color.rgb = MTNET_BLUE
+
+                if ":" in req_text[:45]:
+                    t_part, d_part = req_text.split(":", 1)
+                    _add_rich_runs(p, t_part.strip() + ": ", "Inter Tight Light", 9.5, DARK_NAVY, base_bold=True)
+                    _add_rich_runs(p, d_part.strip(), "Inter Tight Light", 9.5, DARK_NAVY)
+                else:
+                    _add_rich_runs(p, req_text, "Inter Tight Light", 9.5, DARK_NAVY)
+
+                idx += 1
+                continue
+
+            # D. Viñetas con sangría francesa
+            if line.startswith(("▪", "•", "*", "✓")) or (line.startswith("-") and not line.startswith("--")):
+                if not (line.startswith("**") and line.endswith("**")):
+                    clean_b = re.sub(r"^[▪•\*\✓\-]\s*", "", line)
+                    p = doc.add_paragraph()
+                    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                    p.paragraph_format.left_indent = Inches(0.40)
+                    p.paragraph_format.first_line_indent = Inches(-0.18)
+                    p.paragraph_format.space_before = Pt(2)
+                    p.paragraph_format.space_after = Pt(3)
+                    p.paragraph_format.line_spacing = 1.15
+
+                    r_bullet = p.add_run("• ")
+                    r_bullet.font.bold = True
+                    r_bullet.font.color.rgb = MTNET_BLUE
+
+                    if ":" in clean_b[:45]:
+                        bp_t, bp_d = clean_b.split(":", 1)
+                        _add_rich_runs(p, bp_t.strip() + ": ", "Inter Tight Light", 9.5, DARK_NAVY, base_bold=True)
+                        _add_rich_runs(p, bp_d.strip(), "Inter Tight Light", 9.5, DARK_NAVY)
+                    else:
+                        _add_rich_runs(p, clean_b, "Inter Tight Light", 9.5, DARK_NAVY)
+
+                    idx += 1
+                    continue
+
+            # E. Clave-valor corta
+            if ":" in line[:45] and len(line) < 300:
+                p = doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                p.paragraph_format.left_indent = Inches(0.35)
+                p.paragraph_format.first_line_indent = Inches(-0.18)
+                p.paragraph_format.space_before = Pt(2)
+                p.paragraph_format.space_after = Pt(3)
+                p.paragraph_format.line_spacing = 1.15
+
+                r_bullet = p.add_run("• ")
+                r_bullet.font.bold = True
+                r_bullet.font.color.rgb = MTNET_BLUE
+
+                lbl_part, desc_part = line.split(":", 1)
+                _add_rich_runs(p, lbl_part.strip() + ": ", "Inter Tight Light", 9.5, DARK_NAVY, base_bold=True)
+                _add_rich_runs(p, desc_part.strip(), "Inter Tight Light", 9.5, DARK_NAVY)
+                idx += 1
+                continue
+
+            # F. Párrafo regular
             p = doc.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            p.paragraph_format.left_indent = Inches(0.35)
-            p.paragraph_format.first_line_indent = Inches(-0.25)
+            p.paragraph_format.left_indent = Inches(0.0)
+            p.paragraph_format.first_line_indent = Inches(0.0)
             p.paragraph_format.space_before = Pt(2)
-            p.paragraph_format.space_after = Pt(3)
+            p.paragraph_format.space_after = Pt(5)
             p.paragraph_format.line_spacing = 1.15
-
-            r_num = p.add_run(num_prefix + " ")
-            r_num.font.name = "Inter Tight Light"
-            r_num.font.size = Pt(9.5)
-            r_num.font.bold = True
-            r_num.font.color.rgb = MTNET_BLUE
-
-            # Si contiene un título antes de dos puntos (ej. "Cómputo y Conmutadores: ...")
-            if ":" in req_text[:45]:
-                t_part, d_part = req_text.split(":", 1)
-                r_t = p.add_run(t_part.strip() + ": ")
-                r_t.font.name = "Inter Tight Light"
-                r_t.font.size = Pt(9.5)
-                r_t.font.bold = True
-                r_t.font.color.rgb = DARK_NAVY
-
-                r_d = p.add_run(d_part.strip())
-                r_d.font.name = "Inter Tight Light"
-                r_d.font.size = Pt(9.5)
-                r_d.font.color.rgb = DARK_NAVY
-            else:
-                r_d = p.add_run(req_text)
-                r_d.font.name = "Inter Tight Light"
-                r_d.font.size = Pt(9.5)
-                r_d.font.color.rgb = DARK_NAVY
-
+            _add_rich_runs(p, line, "Inter Tight Light", 9.5, DARK_NAVY)
             idx += 1
-            continue
 
-        # D. Viñetas con sangría francesa (ej. "▪ 2 (dos) procesadores...", "• 768 GB RAM...")
-        if line.startswith(("▪", "•", "*", "✓")) or (line.startswith("-") and not line.startswith("--")):
-            clean_b = re.sub(r"^[▪•\*\✓\-]\s*", "", line)
-            p = doc.add_paragraph()
-            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            p.paragraph_format.left_indent = Inches(0.40)
-            p.paragraph_format.first_line_indent = Inches(-0.18)
-            p.paragraph_format.space_before = Pt(2)
-            p.paragraph_format.space_after = Pt(3)
-            p.paragraph_format.line_spacing = 1.15
-
-            r_bullet = p.add_run("• ")
-            r_bullet.font.bold = True
-            r_bullet.font.color.rgb = MTNET_BLUE
-
-            if ":" in clean_b[:45]:
-                bp_t, bp_d = clean_b.split(":", 1)
-                r_bt = p.add_run(bp_t.strip() + ": ")
-                r_bt.font.name = "Inter Tight Light"
-                r_bt.font.size = Pt(9.5)
-                r_bt.font.bold = True
-                r_bt.font.color.rgb = DARK_NAVY
-
-                r_bd = p.add_run(bp_d.strip())
-                r_bd.font.name = "Inter Tight Light"
-                r_bd.font.size = Pt(9.5)
-                r_bd.font.color.rgb = DARK_NAVY
-            else:
-                r_bd = p.add_run(clean_b)
-                r_bd.font.name = "Inter Tight Light"
-                r_bd.font.size = Pt(9.5)
-                r_bd.font.color.rgb = DARK_NAVY
-
-            idx += 1
-            continue
-
-        # E. Párrafos regulares: Si contienen especificaciones técnicas o múltiples sentencias, desglosarlas ordenadamente
-        # Detectar si la línea describe hardware/servicios en formato clave-valor (ej. "Servidor: ...", "Almacenamiento: ...")
-        if ":" in line[:45] and len(line) < 300:
-            p = doc.add_paragraph()
-            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            p.paragraph_format.left_indent = Inches(0.35)
-            p.paragraph_format.first_line_indent = Inches(-0.18)
-            p.paragraph_format.space_before = Pt(2)
-            p.paragraph_format.space_after = Pt(3)
-            p.paragraph_format.line_spacing = 1.15
-
-            r_bullet = p.add_run("• ")
-            r_bullet.font.bold = True
-            r_bullet.font.color.rgb = MTNET_BLUE
-
-            lbl_part, desc_part = line.split(":", 1)
-            r_lbl = p.add_run(lbl_part.strip() + ": ")
-            r_lbl.font.name = "Inter Tight Light"
-            r_lbl.font.size = Pt(9.5)
-            r_lbl.font.bold = True
-            r_lbl.font.color.rgb = DARK_NAVY
-
-            r_desc = p.add_run(desc_part.strip())
-            r_desc.font.name = "Inter Tight Light"
-            r_desc.font.size = Pt(9.5)
-            r_desc.font.color.rgb = DARK_NAVY
-            idx += 1
-            continue
-
-        # Párrafo regular de prosa: 100% justificado y con interlineado profesional
-        p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-        p.paragraph_format.left_indent = Inches(0.0)
-        p.paragraph_format.first_line_indent = Inches(0.0)
-        p.paragraph_format.space_before = Pt(2)
-        p.paragraph_format.space_after = Pt(5)
-        p.paragraph_format.line_spacing = 1.15
-        r = p.add_run(line)
-        r.font.name = "Inter Tight Light"
-        r.font.size = Pt(9.5)
-        r.font.color.rgb = DARK_NAVY
-        idx += 1
+    return rendered_any
 
 
 def _add_indented_line(doc, line: str, is_en: bool, DARK_NAVY: RGBColor, MTNET_BLUE: RGBColor):
@@ -894,19 +999,28 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 jr_txt.font.size = Pt(9.5)
                 jr_txt.font.color.rgb = DARK_NAVY
 
-    # 4. Alcance Técnico de la Solución (Formato con viñetas estructuradas)
+    # 4. Alcance Técnico (solo narrativa conceptual; tablas redundantes de partidas se omiten porque abajo van en Alcance Técnico y Económico)
+    sec_num = 2
     if annex_w.get("alcance_tecnico"):
-        scope_heading = (
-            ("TECHNICAL TURNKEY SOLUTION SCOPE" if has_services else "TECHNICAL SCOPE")
-            if is_en
-            else ("ALCANCE TÉCNICO DE LA SOLUCIÓN LLAVE EN MANO" if has_services else "ALCANCE TÉCNICO DE LA PROPUESTA")
-        )
-        add_styled_para(
-            f"02. {scope_heading}",
-            size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
-        )
         alc_raw = str(annex_w.get("alcance_tecnico", ""))
-        _render_structured_annex_body(doc, alc_raw, is_en, DARK_NAVY, MTNET_BLUE, SLATE_GRAY)
+        has_non_redundant = bool(
+            [
+                b for b in _split_markdown_tables(alc_raw)
+                if not (b[0] == "table" and _is_redundant_items_table(b[1], items))
+            ]
+        )
+        if has_non_redundant:
+            scope_heading = (
+                ("TECHNICAL TURNKEY SOLUTION SCOPE" if has_services else "TECHNICAL SCOPE OVERVIEW")
+                if is_en
+                else ("ALCANCE TÉCNICO DE LA SOLUCIÓN LLAVE EN MANO" if has_services else "ALCANCE TÉCNICO GENERAL")
+            )
+            add_styled_para(
+                f"{sec_num:02d}. {scope_heading}",
+                size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
+            )
+            _render_structured_annex_body(doc, alc_raw, is_en, DARK_NAVY, MTNET_BLUE, SLATE_GRAY, items=items)
+            sec_num += 1
 
     # Diagrama de Arquitectura / Render Hiperrealista (solo si fue generado o subido)
     arch_img_data = (
@@ -950,9 +1064,10 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             else ("ENTREGABLES Y COMPROMISOS DE IMPLEMENTACIÓN" if has_services else "ENTREGABLES Y CONDICIONES DE SUMINISTRO")
         )
         add_styled_para(
-            f"03. {deliv_heading}",
+            f"{sec_num:02d}. {deliv_heading}",
             size=11.5, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=16, space_after=6
         )
+        sec_num += 1
         if delivery_weeks and delivery_weeks.lower() not in ("por definir", "to be confirmed"):
             deliv_banner = (
                 f"• Estimated Lead Time: {delivery_weeks} upon official purchase order placement."
@@ -970,17 +1085,17 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             if line.strip() and "entrega" not in line.lower() and "lead time" not in line.lower():
                 _add_indented_line(doc, line, is_en, DARK_NAVY, MTNET_BLUE)
 
-    # Salto de página para que la propuesta económica inicie en hoja limpia y ordenada
+    # Salto de página para que el Alcance Técnico y Económico inicie en hoja limpia y ordenada
     doc.add_page_break()
 
-    # 6. Tabla de Propuesta Económica y Resumen Ejecutivo
+    # 6. Alcance Técnico y Económico de la Solución + Resumen Ejecutivo antes de la Tabla
     currency = meta.get("currency", "USD")
     add_styled_para(
-        "04. " + (f"COMMERCIAL & INVESTMENT SCHEDULE ({currency})" if is_en else f"PROPUESTA ECONÓMICA Y CRONOGRAMA DE INVERSIÓN ({currency})"),
+        f"{sec_num:02d}. " + (f"TECHNICAL & COMMERCIAL SOLUTION SCOPE ({currency})" if is_en else f"ALCANCE TÉCNICO Y ECONÓMICO DE LA SOLUCIÓN ({currency})"),
         size=12.0, bold=True, color=MTNET_BLUE, font_name="Space Grotesk", space_before=8, space_after=6
     )
 
-    # Caja de Resumen Ejecutivo
+    # Caja de Resumen Ejecutivo (justo antes de la tabla económica)
     turnkey_summary = (
         annex_w.get("resumen_ejecutivo")
         or annex_w.get("bundle_narrative")
@@ -1022,12 +1137,30 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         p_sep.paragraph_format.space_before = Pt(0)
         p_sep.paragraph_format.space_after = Pt(4)
 
-    headers = (
-        ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
-        if is_en
-        else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", f"P. Unitario ({currency})", f"Monto ({currency})"]
+    show_item_delivery = any(
+        str(it.get("delivery_time") or "").strip()
+        and str(it.get("delivery_time") or "").strip().lower() not in ("por definir", "to be confirmed", "n/a", "tbd")
+        for it in items
     )
-    col_widths = [Inches(0.55), Inches(0.65), Inches(3.15), Inches(0.85), Inches(0.50), Inches(0.55), Inches(1.05), Inches(1.15)]
+
+    if show_item_delivery:
+        headers = (
+            ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", "Lead Time", f"Unit Price ({currency})", f"Extended ({currency})"]
+            if is_en
+            else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", "Entrega", f"P. Unitario ({currency})", f"Monto ({currency})"]
+        )
+        col_widths = [Inches(0.50), Inches(0.55), Inches(2.55), Inches(0.80), Inches(0.45), Inches(0.45), Inches(0.95), Inches(1.05), Inches(1.15)]
+        center_cols = {0, 1, 3, 4, 5, 6}
+        right_cols = {7, 8}
+    else:
+        headers = (
+            ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
+            if is_en
+            else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", f"P. Unitario ({currency})", f"Monto ({currency})"]
+        )
+        col_widths = [Inches(0.55), Inches(0.65), Inches(3.15), Inches(0.85), Inches(0.50), Inches(0.55), Inches(1.05), Inches(1.15)]
+        center_cols = {0, 1, 3, 4, 5}
+        right_cols = {6, 7}
 
     tbl = doc.add_table(rows=1, cols=len(headers))
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -1058,35 +1191,41 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             str(item.get("part_number", "")),
             f"{float(item.get('qty', 0)):,.0f}",
             unit_val,
+        ]
+        if show_item_delivery:
+            vals.append(str(item.get("delivery_time") or "").strip() or tbd_str)
+        vals.extend([
             f"${float(item.get('unit_price', 0)):,.2f}",
             f"${float(item.get('amount', 0)):,.2f}",
-        ]
+        ])
         for c_i, val in enumerate(vals):
             row_cells[c_i].width = col_widths[c_i]
             _set_cell_background(row_cells[c_i], bg_hex)
             _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
             p = row_cells[c_i].paragraphs[0]
-            if c_i in (6, 7):
+            if c_i in right_cols:
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-            elif c_i in (0, 1, 3, 4, 5):
+            elif c_i in center_cols:
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             else:
                 p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             run = p.add_run(val)
             run.font.name = "Inter Tight Light"
             run.font.size = Pt(8.5 if c_i == 2 and len(val) > 120 else 9.0)
-            run.font.bold = c_i in (0, 7)
+            run.font.bold = c_i == 0 or c_i == (len(headers) - 1) or (show_item_delivery and c_i == 6)
             run.font.color.rgb = DARK_NAVY
 
     sub_cells = tbl.add_row().cells
-    for c_i in range(6):
+    lbl_idx = len(headers) - 2
+    val_idx = len(headers) - 1
+    for c_i in range(lbl_idx):
         _set_cell_background(sub_cells[c_i], "EEF0F5")
-    _set_cell_background(sub_cells[6], "0057FE")
-    _set_cell_background(sub_cells[7], "0056FF")
-    _set_cell_margins(sub_cells[6], 90, 90, 80, 80)
-    _set_cell_margins(sub_cells[7], 90, 90, 80, 80)
+    _set_cell_background(sub_cells[lbl_idx], "0057FE")
+    _set_cell_background(sub_cells[val_idx], "0056FF")
+    _set_cell_margins(sub_cells[lbl_idx], 90, 90, 80, 80)
+    _set_cell_margins(sub_cells[val_idx], 90, 90, 80, 80)
 
-    p_sub_lbl = sub_cells[6].paragraphs[0]
+    p_sub_lbl = sub_cells[lbl_idx].paragraphs[0]
     p_sub_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     r_sub_lbl = p_sub_lbl.add_run(f"Subtotal ({currency})")
     r_sub_lbl.font.name = "Space Grotesk"
@@ -1094,7 +1233,7 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     r_sub_lbl.font.bold = True
     r_sub_lbl.font.color.rgb = WHITE
 
-    p_sub_val = sub_cells[7].paragraphs[0]
+    p_sub_val = sub_cells[val_idx].paragraphs[0]
     p_sub_val.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     r_sub_val = p_sub_val.add_run(f"${float(summary.get('subtotal_sale', 0)):,.2f}")
     r_sub_val.font.name = "Inter Tight Light"

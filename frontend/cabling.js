@@ -1824,6 +1824,9 @@ async function generateTechnicalNarrative() {
           pptx_details: { ...(prevAx.pptx_details || {}), ...(data.annexes.pptx_details || {}) },
         };
       }
+      if (Array.isArray(data.item_delivery_times)) {
+        applyItemDeliveryTimes(data.item_delivery_times, true);
+      }
       populateUIFromState();
       touchProjectVersion();
 
@@ -1851,7 +1854,8 @@ async function generateTechnicalNarrative() {
 
 function buildCompactAnnexItemsJson() {
   return JSON.stringify(
-    (appState.items || []).slice(0, 15).map((it) => ({
+    (appState.items || []).slice(0, 30).map((it) => ({
+      code: it.code || "",
       vendor: it.vendor || "",
       part_number: it.part_number || "",
       description: String(it.description || "").slice(0, 180),
@@ -1860,6 +1864,43 @@ function buildCompactAnnexItemsJson() {
       cost_type: it.cost_type || "Material",
     }))
   );
+}
+
+function applyItemDeliveryTimes(itemDeliveryTimes, allowClear) {
+  if (!Array.isArray(appState.items)) return;
+  if (!Array.isArray(itemDeliveryTimes) || itemDeliveryTimes.length === 0) {
+    if (allowClear) {
+      appState.items.forEach((it) => {
+        if (it && "delivery_time" in it) delete it.delivery_time;
+      });
+    }
+    return;
+  }
+  const byCode = {};
+  const byPn = {};
+  itemDeliveryTimes.forEach((entry) => {
+    const dt = String((entry && entry.delivery_time) || "").trim();
+    if (!dt || isTbdLabelValue(dt)) return;
+    const c = String(entry.code || "").trim().toLowerCase();
+    const pn = String(entry.part_number || "").trim().toLowerCase();
+    if (c) byCode[c] = dt;
+    if (pn) byPn[pn] = dt;
+  });
+  appState.items.forEach((it, idx) => {
+    const itCode = String(it.code || "").trim().toLowerCase();
+    const itShort = String(idx + 1);
+    const itPn = String(it.part_number || "").trim().toLowerCase();
+    const matched =
+      (itCode && byCode[itCode]) ||
+      byCode[itShort] ||
+      (itPn && byPn[itPn]) ||
+      (itemDeliveryTimes[idx] && !isTbdLabelValue(itemDeliveryTimes[idx].delivery_time) ? String(itemDeliveryTimes[idx].delivery_time).trim() : "");
+    if (matched) {
+      it.delivery_time = matched;
+    } else if (allowClear && "delivery_time" in it) {
+      delete it.delivery_time;
+    }
+  });
 }
 
 function isTbdLabelValue(val) {
@@ -1958,6 +1999,9 @@ function applyParsedAnnex(data, scope) {
   }
   if ((scope === "all" || scope === "pptx") && data.pptx_details) {
     appState.annexes.pptx_details = { ...(appState.annexes.pptx_details || {}), ...data.pptx_details };
+  }
+  if (Array.isArray(data.item_delivery_times)) {
+    applyItemDeliveryTimes(data.item_delivery_times, scope === "all");
   }
   populateUIFromState();
   touchProjectVersion();
