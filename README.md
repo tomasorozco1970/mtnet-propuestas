@@ -92,8 +92,9 @@ $$\text{[2 letras Cliente]} + \text{[1 letra Mes]} + \text{[2 dígitos Día]} + 
 ### Moneda Base y Cobertura Cambiaria
 * **Moneda de Cotización:** Permite cotizar en **USD** (Dólares Americanos) o **MXN** (Moneda Nacional).
 * **Tipo de Cambio DOF Oficial:** Tipo de cambio oficial publicado por el Diario Oficial de la Federación (default `$18.54 MXN`).
-* **Cobertura Cambiaria:** Protección financiera por volatilidad calculada mediante la fórmula corporativa:
-  $$\text{T.C. con Cobertura} = \text{DOF} \times (1 + 0.015 \times \text{Meses Proyectados})$$
+* **Cobertura Cambiaria:** Protección financiera por volatilidad calculada mediante las fórmulas corporativas:
+  $$\text{T.C. Cobertura (USD}\rightarrow\text{MXN)} = \text{DOF} \times 1.01115^{\text{Meses Proyectados}}$$
+  $$\text{T.C. Cobertura (MXN}\rightarrow\text{USD)} = \text{DOF} \times 0.991^{\text{Meses Proyectados}}$$
 * **Conversión Automática Bidireccional:** Si una partida se ingresa en USD y la cotización es en MXN, el sistema la convierte con la cobertura proyectada; igualmente convierte de MXN a USD si la cotización es en dólares.
 
 ### Carga y Análisis de Partidas

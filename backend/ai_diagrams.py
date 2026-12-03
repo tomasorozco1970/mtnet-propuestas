@@ -115,7 +115,6 @@ def ai_status() -> Dict[str, Any]:
         "text_model": text_model(),
         "image_models": image_models(),
         "verify": verify_enabled(),
-        "env_path": ENV_PATH,
     }
 
 
@@ -902,6 +901,7 @@ def generate_ai_diagram_bytes(payload: Dict[str, Any], mode: str = "conceptual")
 # ---------------------------------------------------------------------------
 _JOBS: Dict[str, Dict[str, Any]] = {}
 _LOCK = threading.Lock()
+_DIAGRAM_SEMAPHORE = threading.Semaphore(3)  # Máximo 3 pipelines de diagrama simultáneos
 
 
 def _purge_old(max_age: int = 3600) -> None:
@@ -946,14 +946,20 @@ def start_job(payload: Dict[str, Any], mode: str) -> str:
                 job["summary"] = summary
 
     def worker() -> None:
+        with _DIAGRAM_SEMAPHORE:
+            _run_worker()
+
+    def _run_worker() -> None:
         has_gemini = bool(get_api_key())
         gemini_err_msg = ""
         if has_gemini:
             try:
                 result = run_pipeline(payload, mode, progress)
+                summary_data = dict(result.get("summary") or {})
+                summary_data["engine"] = "ai"
                 with _LOCK:
                     job["png"] = result["png"]
-                    job["summary"] = result["summary"]
+                    job["summary"] = summary_data
                     job["progress"] = 100
                     job["stage"] = "done"
                     job["message"] = "Diagrama de arquitectura listo."
@@ -1015,6 +1021,8 @@ def start_job(payload: Dict[str, Any], mode: str) -> str:
                     "assumptions": [],
                     "sources": [],
                     "warnings": warnings_list,
+                    "engine": "fallback",
+                    "fallback_reason": gemini_err_msg,
                     "models": {"text": "Análisis local", "image": "MTnet Dynamic Engine"},
                 }
                 job["progress"] = 100

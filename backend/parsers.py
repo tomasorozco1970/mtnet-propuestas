@@ -12,11 +12,14 @@ Motor de Inteligencia Artificial y Analizador Estructural de Documentos MTnet (p
 """
 
 from __future__ import annotations
+import ast
 import csv
 import io
 import json
+import operator
 import os
 import re
+import zipfile
 from typing import Dict, List, Any, Optional, Tuple
 import openpyxl
 import docx
@@ -38,6 +41,48 @@ except ImportError:
     requests = None
 
 
+_SAFE_ARITH_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _safe_eval_arithmetic(expr: str) -> float:
+    node = ast.parse(expr, mode="eval").body
+
+    def _eval_node(n: ast.AST) -> float:
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return float(n.value)
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _SAFE_ARITH_OPS:
+            return float(_SAFE_ARITH_OPS[type(n.op)](_eval_node(n.operand)))
+        if isinstance(n, ast.BinOp) and type(n.op) in _SAFE_ARITH_OPS:
+            right = _eval_node(n.right)
+            if isinstance(n.op, ast.Div) and right == 0:
+                raise ZeroDivisionError("division by zero")
+            return float(_SAFE_ARITH_OPS[type(n.op)](_eval_node(n.left), right))
+        raise ValueError("unsupported expression")
+
+    return _eval_node(node)
+
+
+def _validate_office_zip_safety(content: bytes, max_entries: int = 1500, max_uncompressed: int = 120 * 1024 * 1024) -> None:
+    """Protege contra archivos Office comprimidos desproporcionados (ZIP bombs)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > max_entries:
+                raise ValueError("El archivo contiene demasiadas entradas internas comprimidas.")
+            total_size = sum(max(0, zi.file_size) for zi in infos)
+            if total_size > max_uncompressed:
+                raise ValueError("El tamaño descomprimido del documento supera el límite permitido.")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("El archivo Office no tiene un formato ZIP válido.") from exc
+
+
 def _clean_number(val: Any) -> float:
     if val is None:
         return 0.0
@@ -48,7 +93,7 @@ def _clean_number(val: Any) -> float:
         expr = s[1:].strip()
         if re.match(r"^[0-9.\s+\-*/()]+$", expr):
             try:
-                return float(eval(expr, {"__builtins__": {}}, {}))
+                return _safe_eval_arithmetic(expr)
             except Exception:
                 pass
     if re.search(r"\d+\.\d{3},\d{2}$", s):
@@ -674,6 +719,7 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
         return res
 
     if fname.endswith((".xlsx", ".xlsm")):
+        _validate_office_zip_safety(content)
         wb = openpyxl.load_workbook(io.BytesIO(content), data_only=False)
         wb_val = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
         if "Plantilla-USD" in wb.sheetnames:
@@ -1558,6 +1604,7 @@ def parse_annex_content(
         raw = _clean_annex_noise_lines(raw)
         paragraphs = _reconstruct_flowing_paragraphs(raw)
     elif fname.endswith(".docx"):
+        _validate_office_zip_safety(content)
         doc = docx.Document(io.BytesIO(content))
         raw_paras = []
         for p in doc.paragraphs:
@@ -1571,6 +1618,7 @@ def parse_annex_content(
                     raw_paras.append(row_txt)
         paragraphs = _reconstruct_flowing_paragraphs("\n".join(raw_paras))
     elif fname.endswith(".pptx"):
+        _validate_office_zip_safety(content)
         prs = pptx.Presentation(io.BytesIO(content))
         raw_paras = []
         for s in prs.slides:
@@ -1581,6 +1629,7 @@ def parse_annex_content(
                         raw_paras.append(t)
         paragraphs = _reconstruct_flowing_paragraphs("\n".join(raw_paras))
     elif fname.endswith((".xlsx", ".xlsm")):
+        _validate_office_zip_safety(content)
         wb_v = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
         raw_rows = []
         for sname in wb_v.sheetnames:
@@ -1786,7 +1835,7 @@ def parse_annex_content(
 
 
 def _detect_explicit_client_in_prompt(prompt: str) -> str:
-    """Detecta un cliente nombrado explícitamente en el dictado/prompt (incluso con muletillas de dictado como 'para para')."""
+    """Detecta un cliente nombrado explícitamente en el dictado/prompt (evitando capturar frases coloquiales)."""
     if not prompt:
         return ""
     norm = re.sub(r"\bpara(?:\s+para)+\b", "para", prompt, flags=re.IGNORECASE)
@@ -1794,14 +1843,16 @@ def _detect_explicit_client_in_prompt(prompt: str) -> str:
         "oficinas", "escuelas", "aulas", "suministro", "instalacion", "instalación",
         "proyecto", "servidores", "equipos", "computadoras", "cotizacion", "cotización",
         "infraestructura", "despliegue", "entrega", "datos", "cableado", "renglon", "renglón",
+        "de", "ahí", "ahi", "pues", "ya", "le", "lo", "la", "el", "un", "una", "como",
+        "si", "no", "pero", "este", "esta", "que", "porque", "nivel", "lista", "finales",
     }
     patterns = [
-        r"\bcliente\s*[:=]\s*([A-ZÁÉÍÓÚÑa-záéíóúñ0-9&.,\s]{2,45}?)(?=\s*\(|\s*[:;\n]|$)",
+        r"\b(?:cliente|empresa)\s*[:=]\s*([A-ZÁÉÍÓÚÑa-záéíóúñ0-9&.,\s]{2,45}?)(?=\s*\(|\s*[:;\n]|$)",
         r"(?:para\s+(?:el\s+|la\s+)?)(?:cliente\s+)?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&.\s]{1,42}?)\s*\(\s*(?:el\s+)?cliente\s*\)",
         r"(?:para\s+el\s+)(gobierno\s+(?:del\s+estado\s+)?de\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)?)",
-        r"(?:para\s+la\s+)((?:secretar[ií]a|fiscal[ií]a|universidad|empresa|compañ[ií]a)\s+[A-ZÁÉÍÓÚÑa-záéíóúñ0-9&\s]{2,40}?)(?=\s*\(|\s*[:,.\n]|\s+(?:este|ellos|donde|que|para|tienen|quieren|suministro)\b|$)",
-        r"(?:proyecto\s+para\s+)(?:(?:el|la)\s+)?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&.\s]{2,42}?)(?=\s*\(|\s*[:,.\n]|\s+(?:suministro|este|ellos|donde|que|para|tienen|quieren)\b|$)",
-        r"\b(?:cliente|empresa|for\s+client)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9&.\s]{2,40}?)(?=\s*\(|\s*[:,.\n]|\s+(?:este|ellos|donde|que|para|tienen|quieren|suministro)\b|$)",
+        r"(?:para\s+la\s+)((?:secretar[ií]a|fiscal[ií]a|universidad|empresa|compañ[ií]a)\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&\s]{2,45}?)(?=\s*\(|\s*[:,.\n]|\s+(?:este|ellos|donde|que|para|tienen|quieren|suministro|con\s+(?:entrega|tiempos))\b|$)",
+        r"(?:proyecto\s+para\s+)(?:(?:el|la)\s+)?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&.\s]{2,45}?)(?=\s*\(|\s*[:,.\n]|\s+(?:suministro|este|ellos|donde|que|para|tienen|quieren|con\s+(?:entrega|tiempos))\b|$)",
+        r"\b(?:para\s+(?:el\s+)?cliente|for\s+client)\s+([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9&.\s]{2,45}?)(?=\s*\(|\s*[:,.\n]|\s+(?:este|ellos|donde|que|para|tienen|quieren|suministro|con\s+(?:entrega|tiempos))\b|$)",
     ]
     small = {"de", "del", "la", "el", "los", "las", "y", "en", "of", "the"}
     for pat in patterns:
@@ -1809,16 +1860,120 @@ def _detect_explicit_client_in_prompt(prompt: str) -> str:
         if not m:
             continue
         raw_c = re.sub(r"\s*\([^)]*\)\s*$", "", m.group(1)).strip(" .,:;-")
-        raw_c = re.split(r"\b(?:este|ellos|donde|que|para|tienen|quieren|suministro)\b", raw_c, flags=re.IGNORECASE)[0].strip(" .,:;-")
+        raw_c = re.split(r"\b(?:este|ellos|donde|que|para|tienen|quieren|suministro|de\s+ah[ií]|pues|ya\s+le|con\s+(?:entrega|tiempos))\b", raw_c, flags=re.IGNORECASE)[0].strip(" .,:;-")
         words = [w for w in raw_c.split() if w]
         if len(raw_c) < 3 or not words or words[0][0].isdigit():
             continue
+        if words[0].lower() in stop_nouns:
+            continue
         if len(words) == 1 and words[0].lower() in stop_nouns:
             continue
-        if all(w.lower() in stop_nouns or w.lower() in small for w in words):
+        if sum(1 for w in words if w.lower() in stop_nouns) > len(words) / 2:
             continue
         return " ".join(w.capitalize() if (i == 0 or w.lower() not in small) else w.lower() for i, w in enumerate(words))
     return ""
+
+
+def _extract_item_delivery_times_from_prompt(prompt: str, items: List[Dict[str, Any]], is_en: bool = False) -> List[Dict[str, str]]:
+    """
+    Extrae de forma determinista tiempos de entrega por partida cuando el usuario pega una lista SKU/semanas
+    o dicta plazos por partida (ej. 'QSC1250 + SE2225HM\\t3' o 'Partida 1: 4 a 6 semanas').
+    Aplica rango +N semanas solo si el prompt pide agregar margen (ej. 'agregarle dos semanas').
+    """
+    if not prompt or not items:
+        return []
+    low = prompt.lower()
+
+    # Detectar si pidió agregar N semanas como rango (ej. "agregarle dos semanas más", "si dice 10 semanas poner de 10 a 12")
+    add_weeks = 0
+    if re.search(r"agregar(?:le)?\s+(?:dos|2)\s+semanas|de\s+10\s+a\s+12\s+semanas|de\s+(?:seis|6)\s+a\s+(?:ocho|8)\s+semanas", low):
+        add_weeks = 2
+    else:
+        m_add = re.search(r"agregar(?:le)?\s+(\d+)\s+semanas", low)
+        if m_add:
+            add_weeks = max(0, min(8, int(m_add.group(1))))
+
+    unit_lbl = "weeks" if is_en else "semanas"
+    conn_lbl = "to" if is_en else "a"
+
+    def _fmt_dt(n1: int, n2: Optional[int] = None) -> str:
+        if n2 is not None and n2 > n1:
+            return f"{n1} {conn_lbl} {n2} {unit_lbl}"
+        if add_weeks > 0:
+            return f"{n1} {conn_lbl} {n1 + add_weeks} {unit_lbl}"
+        return f"{n1} {unit_lbl}"
+
+    # 1. Buscar líneas tabulares o clave-valor con SKU / ID al inicio y semanas/número al final
+    # Ej: "QSC1250 + SE2225HM\t3" o "ec24260   5" o "ec24250_reg_01: 6 semanas"
+    pn_set = {str(it.get("part_number") or "").strip().lower() for it in items if str(it.get("part_number") or "").strip()}
+    pn_prefixes = {pn[:6] for pn in pn_set if len(pn) >= 5}
+
+    row_candidates: List[Tuple[str, str]] = []  # (key_lower, formatted_dt)
+    for ln in prompt.splitlines():
+        s = ln.strip()
+        if not s or "semanas desde hoy" in s.lower() or "n.º de parte" in s.lower():
+            continue
+        # Partida N ...
+        m_p = re.match(r"^(?:partida|rengl[oó]n|item)\s*(\d+(?:\.\d+)?)\s*[:\-–\t ]+(?:.*?\b)?(\d{1,2})(?:\s*(?:a|-|to)\s*(\d{1,2}))?\s*(?:semanas|weeks)?\b", s, re.IGNORECASE)
+        if m_p:
+            dt_str = _fmt_dt(int(m_p.group(2)), int(m_p.group(3)) if m_p.group(3) else None)
+            row_candidates.append((f"code:{m_p.group(1).strip()}", dt_str))
+            continue
+        # SKU [tab/espacios/:] numero [a numero] [semanas]
+        m_sku = re.match(r"^([A-Za-z0-9_+.\-/ ]{3,45}?)(?:\t+|\s{2,}|\s*[:=]\s*|\s+)(\d{1,2})(?:\s*(?:a|-|to)\s*(\d{1,2}))?\s*(?:semanas|weeks)?\.?\s*$", s, re.IGNORECASE)
+        if m_sku:
+            key = m_sku.group(1).strip().lower()
+            n1 = int(m_sku.group(2))
+            n2 = int(m_sku.group(3)) if m_sku.group(3) else None
+            if 1 <= n1 <= 52 and (key in pn_set or any(key.startswith(pref) or pref in key for pref in pn_prefixes)):
+                row_candidates.append((key, _fmt_dt(n1, n2)))
+
+    if len(row_candidates) < 2:
+        return []
+
+    results: List[Dict[str, str]] = []
+    used_item_idxs = set()
+
+    # Emparejar respetando orden secuencial para SKUs repetidos (ej. ec24260 aparece 3 veces)
+    for key, dt_str in row_candidates:
+        if key.startswith("code:"):
+            target_code = key[5:]
+            for idx, it in enumerate(items):
+                if idx in used_item_idxs:
+                    continue
+                it_c = str(it.get("code") or f"1.{idx+1}").strip()
+                if it_c == target_code or str(idx + 1) == target_code:
+                    used_item_idxs.add(idx)
+                    results.append({"code": it_c, "part_number": str(it.get("part_number") or ""), "delivery_time": dt_str})
+                    break
+        else:
+            # 1) Coincidencia exacta de SKU pendiente, 2) prefijo/subcadena pendiente
+            matched_idx = None
+            for idx, it in enumerate(items):
+                if idx in used_item_idxs:
+                    continue
+                pn = str(it.get("part_number") or "").strip().lower()
+                if pn and pn == key:
+                    matched_idx = idx
+                    break
+            if matched_idx is None:
+                for idx, it in enumerate(items):
+                    if idx in used_item_idxs:
+                        continue
+                    pn = str(it.get("part_number") or "").strip().lower()
+                    if pn and (pn in key or key in pn or (len(pn) >= 5 and len(key) >= 5 and pn[:5] == key[:5])):
+                        matched_idx = idx
+                        break
+            if matched_idx is not None:
+                used_item_idxs.add(matched_idx)
+                it = items[matched_idx]
+                results.append({
+                    "code": str(it.get("code") or f"1.{matched_idx+1}").strip(),
+                    "part_number": str(it.get("part_number") or ""),
+                    "delivery_time": dt_str,
+                })
+
+    return results
 
 
 def _extract_entities_from_voice_prompt(prompt: str, current_meta: Dict[str, Any], is_en: bool = False) -> Tuple[str, str, str]:
@@ -2037,7 +2192,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"8. SECUENCIA DE ENTREGA / IMPLEMENTACIÓN ('sequence_title', 'steps', 'sequence_footer'): Genera exactamente 4 pasos reales y concretos acordes al proyecto y su alcance (NO genéricos): "
             f"{'siendo SOLO SUMINISTRO, usa la ruta real de abastecimiento y logística (ej. 1. Recepción de Orden de Compra, 2. Procesamiento de pedido con fabricante/mayorista, 3. Fabricación, embarque y tránsito, 4. Llegada y entrega al cliente con garantías), y en sequence_footer indica únicamente la confirmación del programa tras la Orden de Compra (NO menciones instalación en sitio ni exclusiones en sequence_footer)' if supply_only else 'adapta los 4 pasos estrictamente a los equipos, servicios, entrega y puesta en marcha reales del proyecto'}.\n"
             f"9. ALCANCE EN WORD Y ENTREGAS POR PARTIDA: En 'word_details.alcance_tecnico', redacta únicamente párrafos o viñetas claras sobre modalidad, alcance y cobertura general; PROHIBIDO generar tablas Markdown ('| ... |') ni repetir partida por partida las máquinas/SKUs (eso ya aparece en la tabla oficial de Alcance Técnico y Económico). "
-            f"Además, SOLO llena 'item_delivery_times' con el tiempo de entrega de cada partida si el dictado o anexo especifica plazos distintos por partida o máquina; si el tiempo de entrega es único o global, devuelve 'item_delivery_times': [].\n"
+            f"Además, SOLO llena 'item_delivery_times' (con UN elemento por CADA partida en el mismo orden usando su `code` exacto `1.1`, `1.2`, etc., incluso si dos partidas comparten SKU) cuando el dictado o anexo especifique tiempos de entrega por partida/máquina o una tabla SKU-semanas. Si el usuario pide sumar margen de semanas (ej. 'si dice 10 poner de 10 a 12' o 'agregar 2 semanas más'), aplica esa suma dando el rango '10 a 12 semanas' SIN escribir frases como 'margen' ni 'le agregué'. Si el plazo es único/global, devuelve 'item_delivery_times': [].\n"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -2121,10 +2276,17 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             annexes_res["raw_text"] = raw_annex_txt
         if is_cabling:
             annexes_res = _sanitize_cabling_annexes(annexes_res, pref_brand, tray_brand)
+        ai_idts = _normalize_item_delivery_times(ai_res.get("item_delivery_times"))
+        det_idts = _extract_item_delivery_times_from_prompt(prompt_raw, valid_items, is_en=is_en)
+        # Si el extractor determinista captó la lista de partidas/semanas del usuario (ej. 14 renglones con SKUs repetidos), priorizarlo si cubre más partidas o complementar
+        if len(det_idts) >= max(2, len(ai_idts)):
+            final_idts = det_idts
+        else:
+            final_idts = ai_idts
         return {
             "metadata": new_meta,
             "annexes": annexes_res,
-            "item_delivery_times": _normalize_item_delivery_times(ai_res.get("item_delivery_times")),
+            "item_delivery_times": final_idts,
             "assistant_reply": ai_res.get("assistant_reply", "Outputs generated with AI."),
         }
 
@@ -2516,6 +2678,6 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     return {
         "metadata": meta,
         "annexes": annexes_out,
-        "item_delivery_times": [],
+        "item_delivery_times": _extract_item_delivery_times_from_prompt(prompt_raw, valid_items, is_en=is_en),
         "assistant_reply": reply_msg,
     }

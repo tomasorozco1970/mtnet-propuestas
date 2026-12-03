@@ -56,7 +56,7 @@ def _get_font(size: int = 14, bold: bool = False, mono: bool = False) -> ImageFo
 
 def generate_hyperrealistic_prompt(payload: Dict[str, Any]) -> str:
     meta = payload.get("metadata", {})
-    company = meta.get("company", "Poder Judicial del Estado de Nuevo León")
+    company = meta.get("company") or "Cliente"
     prompt = (
         f"A hyperrealistic cinematic commercial photograph of an enterprise mission-critical datacenter rack hosting a "
         f"Dell PowerEdge XE7745 4U AI server for {company}. "

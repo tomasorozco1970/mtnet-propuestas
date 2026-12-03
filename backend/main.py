@@ -13,6 +13,7 @@ import zipfile
 from typing import Dict, Any, Optional
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,9 +32,6 @@ PROJECT_ROOT = os.path.dirname(BASE_DIR)
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
 
-SCRATCH_DIR = "/Users/tomasorozco/.gemini/antigravity/brain/5417403c-44c0-481e-a0d2-df8e222e5e0f/scratch"
-UPLOADED_DIR = "/Users/tomasorozco/.gemini/antigravity/brain/5417403c-44c0-481e-a0d2-df8e222e5e0f/.user_uploaded"
-
 
 def _resolve_template(filename: str, fallback_paths: list[str]) -> str:
     candidate = os.path.join(TEMPLATES_DIR, filename)
@@ -50,7 +48,6 @@ def get_excel_template_path() -> str:
         "SCJ2926-A01_Corregido.xlsm",
         [
             os.path.join(PROJECT_ROOT, "SCJ2926-A01_Corregido.xlsm"),
-            os.path.join(SCRATCH_DIR, "SCJ2926-A01_Corregido.xlsm"),
         ],
     )
 
@@ -60,8 +57,6 @@ def get_word_template_path() -> str:
         "plantilla_word.docx",
         [
             os.path.join(PROJECT_ROOT, "plantilla_word.docx"),
-            os.path.join(SCRATCH_DIR, "plantilla_word.docx"),
-            os.path.join(UPLOADED_DIR, "media_1794937070331_bbc22e93.docx"),
         ],
     )
 
@@ -71,8 +66,6 @@ def get_pptx_template_path() -> str:
         "plantilla_presentacion.pptx",
         [
             os.path.join(PROJECT_ROOT, "plantilla_presentacion.pptx"),
-            os.path.join(SCRATCH_DIR, "plantilla_presentacion.pptx"),
-            os.path.join(UPLOADED_DIR, "media_1794937043676_ffc331d4.pptx"),
         ],
     )
 
@@ -105,6 +98,15 @@ async def add_no_cache_headers(request: Request, call_next):
 
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB máximo por archivo subido
+MAX_RAW_TEXT_CHARS = 250_000  # Máximo ~250k caracteres para entradas de texto pegado
+
+
+def _validate_raw_text_limit(raw_text: Optional[str]) -> None:
+    if raw_text and len(raw_text) > MAX_RAW_TEXT_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"El texto excede el límite máximo permitido ({MAX_RAW_TEXT_CHARS:,} caracteres).",
+        )
 
 
 async def _read_upload_limited(upload: UploadFile) -> bytes:
@@ -157,7 +159,10 @@ def get_dof_exchange_rate():
 @app.post("/api/calculate")
 def api_calculate(payload: Dict[str, Any]):
     """Recalcula todas las partidas, coberturas cambiarias USD<->MXN, márgenes GP y viáticos."""
-    return calculate_proposal(payload)
+    try:
+        return calculate_proposal(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/parse-quote")
@@ -175,9 +180,10 @@ async def api_parse_quote(
         is_en = (language or "").strip().lower() in ("inglés", "ingles", "en", "english")
         if file and file.filename:
             content = await _read_upload_limited(file)
-            return parse_supplier_quote_file(file.filename, content, default_currency, is_en=is_en)
+            return await run_in_threadpool(parse_supplier_quote_file, file.filename, content, default_currency, is_en=is_en)
         elif raw_text and raw_text.strip():
-            return parse_supplier_quote_text(raw_text, default_currency, is_en=is_en)
+            _validate_raw_text_limit(raw_text)
+            return await run_in_threadpool(parse_supplier_quote_text, raw_text, default_currency, is_en=is_en)
         else:
             raise HTTPException(status_code=400, detail="Proporcione un archivo o texto con la cotización de proveedor.")
     except HTTPException:
@@ -214,9 +220,10 @@ async def api_parse_annex(
                 items_list = None
         if file and file.filename:
             content = await _read_upload_limited(file)
-            return parse_annex_content(file.filename, content, target_scope, language=language, items=items_list)
+            return await run_in_threadpool(parse_annex_content, file.filename, content, target_scope, language=language, items=items_list)
         elif raw_text and raw_text.strip():
-            return parse_annex_content("anexo.txt", raw_text.encode("utf-8"), target_scope, language=language, items=items_list)
+            _validate_raw_text_limit(raw_text)
+            return await run_in_threadpool(parse_annex_content, "anexo.txt", raw_text.encode("utf-8"), target_scope, language=language, items=items_list)
         else:
             raise HTTPException(status_code=400, detail="Proporcione un archivo o texto de anexo técnico.")
     except HTTPException:
@@ -238,8 +245,9 @@ def api_deduce_annex(body: Dict[str, Any]):
     y las Diapositivas de la Presentación.
     """
     proposal = body.get("proposal", body)
-    user_prompt = body.get("user_prompt", "")
-    return deduce_annexes_from_proposal(proposal, user_prompt)
+    user_prompt = body.get("user_prompt", "") or ""
+    _validate_raw_text_limit(str(user_prompt))
+    return deduce_annexes_from_proposal(proposal, str(user_prompt))
 
 
 @app.post("/api/generate-diagram-image")
@@ -253,32 +261,41 @@ def api_generate_diagram_image(body: Dict[str, Any]):
     if mode not in ("hyperrealistic", "technical", "block", "conceptual", "layered"):
         mode = "conceptual"
 
+    fallback_reason = ""
     # Si hay clave de IA configurada, generar con la IA real
     if get_api_key():
         try:
             png_bytes, summary = generate_ai_diagram_bytes(payload, mode=mode)
             b64_str = base64.b64encode(png_bytes).decode("utf-8")
             data_url = f"data:image/png;base64,{b64_str}"
+            if isinstance(summary, dict):
+                summary = {**summary, "engine": "ai"}
             return {
                 "status": "ok",
                 "mode": mode,
+                "engine": "ai",
                 "image_data_url": data_url,
                 "size_bytes": len(png_bytes),
                 "summary": summary,
             }
         except Exception as exc:
+            fallback_reason = str(exc)
             print(f"[api_generate_diagram_image] Falló generación con IA, usando fallback: {exc}")
 
     try:
         img_bytes = generate_architecture_diagram(payload, mode=mode)
         b64_str = base64.b64encode(img_bytes).decode("utf-8")
         data_url = f"data:image/png;base64,{b64_str}"
-        return {
+        resp = {
             "status": "ok",
             "mode": mode,
+            "engine": "fallback",
             "image_data_url": data_url,
             "size_bytes": len(img_bytes),
         }
+        if fallback_reason:
+            resp["fallback_reason"] = fallback_reason
+        return resp
     except Exception:
         import traceback
         import uuid
@@ -438,9 +455,21 @@ def api_generate_document(output_format: str, payload: Dict[str, Any]):
             },
         )
     elif fmt in ("all", "zip", "bundle"):
-        xl_bytes = generate_excel_bytes(payload, get_excel_template_path())
-        doc_bytes = generate_word_bytes(payload, get_word_template_path())
-        ppt_bytes = generate_pptx_bytes(payload, get_pptx_template_path())
+        def _build_deliverable(label: str, fn, template_path: str) -> bytes:
+            try:
+                return fn(payload, template_path)
+            except Exception as exc:
+                import uuid
+                err_ref = uuid.uuid4().hex[:8]
+                print(f"[generate/all][{label}][ref={err_ref}] Error generando entregable: {exc}")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Error generando el entregable {label} del paquete (Ref: {err_ref}).",
+                )
+
+        xl_bytes = _build_deliverable("Excel (.xlsm)", generate_excel_bytes, get_excel_template_path())
+        doc_bytes = _build_deliverable("Word (.docx)", generate_word_bytes, get_word_template_path())
+        ppt_bytes = _build_deliverable("Presentación (.pptx)", generate_pptx_bytes, get_pptx_template_path())
         pkg_meta = {
             "quote_id": quote_id,
             "project_uid": project_uid,

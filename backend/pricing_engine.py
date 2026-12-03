@@ -75,67 +75,41 @@ DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
     "sections": [
         {
             "section_id": "1",
-            "title": "Equipamiento de Cómputo, Servidores e Infraestructura",
+            "title": "Equipamiento e Infraestructura Tecnológica",
         }
     ],
     "items": [],
     "annexes": {
         "excel_notes": {
-            "delivery_time": "6-8 semanas",
+            "delivery_time": "Por definir",
             "technical_assumptions": (
                 "Favor de revisar y validar infraestructura y requerimientos (energía/UPS, red, cableado y licencias). "
                 "Solo se suministrará lo descrito en la cotización; lo no especificado queda fuera de alcance y se cotiza aparte. "
-                "Entrega y existencia sujetas a fabricante, pueden variar por inventario/logística."
+                "Entrega y existencia sujetas a disponibilidad de fabricante y logística."
             ),
-            "payment_terms_1": "Facturación del monto total del anticipo (40%) a la recepción de la orden de compra",
-            "payment_terms_2": "Facturación del 40% contra entrega de material.",
-            "payment_terms_3": "Facturación del 20% al término de los trabajos.",
+            "payment_terms_1": "Por definir",
+            "payment_terms_2": "",
+            "payment_terms_3": "",
         },
         "word_details": {
             "section_title": "ANTECEDENTES Y ALCANCE DE LA PROPUESTA",
-            "subtitle": 'Suministro e integración de infraestructura de cómputo empresarial, estaciones de trabajo y servidores de misión crítica',
-            "antecedentes": (
-                "El presente documento establece la propuesta técnica y económica de MTnet Services para el suministro de equipamiento "
-                "tecnológico de alto desempeño, diseñado para consolidar el uso y aprovechamiento de las tecnologías de la información y "
-                "comunicación (TIC) en la institución. Su propósito es fortalecer la infraestructura digital mediante equipos empresariales "
-                "con garantía en sitio de 3 años y soporte certificado de fabricante."
-            ),
-            "alcance_tecnico": (
-                "La solución contempla el suministro de servidores Dell PowerEdge de última generación con redundancia eléctrica y arreglo RAID 5, "
-                "computadoras de escritorio empresariales Dell Pro Tower Plus con procesadores Intel Core Ultra y NPU integrada para cargas de IA, "
-                "así como estaciones de trabajo móviles Dell Pro Precision y laptops empresariales con certificaciones ENERGY STAR y EPEAT Climate+."
-            ),
-            "entregables": (
-                "1. Entrega física de equipos en sitio conforme a números de parte y configuraciones autorizadas.\n"
-                "2. Pólizas de garantía de 3 años registradas ante el fabricante (ProSupport / Basic Onsite).\n"
-                "3. Memoria técnica de números de serie e inventario de activos entregados."
-            ),
+            "subtitle": "Propuesta técnica y económica de infraestructura tecnológica",
+            "antecedentes": "",
+            "alcance_tecnico": "",
+            "entregables": "",
         },
         "pptx_details": {
-            "cover_title": "GOBIERNO DE CHIAPAS | EQUIPOS DE CÓMPUTO",
-            "cover_subtitle": "Cómputo empresarial, servidores y estaciones de trabajo de alto desempeño",
-            "cover_client_date": "Gobierno de Chiapas\nNoviembre 2026",
-            "summary_headline": "Renovación tecnológica con desempeño, seguridad y soporte empresarial por 3 años",
-            "pillar_1_title": "01  Cómputo de Usuario Final y Movilidad",
-            "pillar_1_desc": "Despliegue de equipos de escritorio Dell Pro Tower Plus QBT1250, estaciones móviles Precision PW514261 con GPU RTX PRO y laptops Dell Pro 14 con procesadores con NPU.",
-            "pillar_2_title": "02  Procesamiento Central y Servidores",
-            "pillar_2_desc": "Incorporación de servidores Dell PowerEdge T560 con doble procesador Intel Xeon Gold de 5ª generación, 64 GB DDR5 ECC y almacenamiento SAS en RAID 5.",
-            "current_situation": [
-                "Requerimiento de modernización de parque informático y servidores departamentales.",
-                "Necesidad de equipos con capacidades de IA en el borde (NPU) y gráficos dedicados.",
-                "Estandarización de garantías en sitio por 3 años con respaldo directo de fabricante.",
-            ],
-            "proposed_solution": [
-                "4 Servidores Dell PowerEdge T560 con 2× Xeon Gold 6526Y, 64 GB RAM y 4.8 TB SAS.",
-                "1,000 Computadoras Dell Pro Tower Plus QBT1250 con monitor FHD de 23.8 pulgadas.",
-                "416 Workstations móviles Dell Pro Precision PW514261 y 500 Laptops Dell Pro 14.",
-            ],
-            "steps": [
-                ("Levantamiento", "Confirmar sedes de entrega, contactos técnicos y calendario logístico."),
-                ("Validación", "Aprobar configuraciones finales de fábrica, números de parte y orden de compra."),
-                ("Suministro", "Recepción, control de números de serie y distribución controlada de equipos."),
-                ("Entrega y Garantía", "Firma de actas de entrega-recepción y activación de garantías por 3 años."),
-            ],
+            "cover_title": "PROPUESTA TÉCNICA Y ECONÓMICA",
+            "cover_subtitle": "Arquitectura, equipamiento y servicios profesionales MTnet",
+            "cover_client_date": "",
+            "summary_headline": "",
+            "pillar_1_title": "",
+            "pillar_1_desc": "",
+            "pillar_2_title": "",
+            "pillar_2_desc": "",
+            "current_situation": [],
+            "proposed_solution": [],
+            "steps": [],
             "include_experience_slides": True,
         },
     },
@@ -222,23 +196,32 @@ def _evaluate_travel_row(row: Dict[str, Any]) -> float:
         return unit
 
 
+def _finite_float(val: Any, default: float = 0.0) -> float:
+    if val is None or val == "":
+        return default
+    f = float(val)
+    if not math.isfinite(f):
+        raise ValueError(f"Valor numérico inválido (no finito): {val}")
+    return f
+
+
 def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
     meta = payload.get("metadata", {})
     currency = meta.get("currency", "USD").upper()
     if currency not in ("USD", "MXN"):
         currency = "USD"
 
-    validity_days = int(meta.get("validity_days", 10) or 10)
-    credit_days = int(meta.get("credit_days", 30) or 30)
+    validity_days = int(_finite_float(meta.get("validity_days", 10), 10.0) or 10)
+    credit_days = int(_finite_float(meta.get("credit_days", 30), 30.0) or 30)
 
     cc = payload.get("currency_control", {})
-    dof_rate = float(cc.get("dof_rate", 18.54) or 18.54)
+    dof_rate = _finite_float(cc.get("dof_rate", 18.54), 18.54) or 18.54
 
     if cc.get("projected_months") is not None:
-        projected_months = float(cc.get("projected_months", 3.0))
+        projected_months = _finite_float(cc.get("projected_months", 3.0), 3.0)
         protection_days = int(round(projected_months * 30))
     elif cc.get("protection_days") is not None:
-        protection_days = int(cc.get("protection_days", 90))
+        protection_days = int(_finite_float(cc.get("protection_days", 90), 90.0))
         projected_months = round(protection_days / 30.0, 4)
     else:
         projected_months = 3.0
@@ -249,15 +232,15 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     gp_cfg = payload.get("gp_config", {})
     gp_map = {
-        "Material": float(gp_cfg.get("Material", DEFAULT_GP_BY_CATEGORY["Material"])),
-        "MT Service": float(gp_cfg.get("MT Service", DEFAULT_GP_BY_CATEGORY["MT Service"])),
-        "Inst. Specialized": float(gp_cfg.get("Inst. Specialized", DEFAULT_GP_BY_CATEGORY["Inst. Specialized"])),
-        "Inst. Conduit": float(gp_cfg.get("Inst. Conduit", DEFAULT_GP_BY_CATEGORY["Inst. Conduit"])),
-        "Inst. SCS": float(gp_cfg.get("Inst. SCS", DEFAULT_GP_BY_CATEGORY["Inst. SCS"])),
-        "Travel Expenses": float(gp_cfg.get("Travel Expenses", DEFAULT_GP_BY_CATEGORY["Travel Expenses"])),
-        "Additional Expenses": float(gp_cfg.get("Additional Expenses", DEFAULT_GP_BY_CATEGORY["Additional Expenses"])),
+        "Material": _finite_float(gp_cfg.get("Material", DEFAULT_GP_BY_CATEGORY["Material"]), DEFAULT_GP_BY_CATEGORY["Material"]),
+        "MT Service": _finite_float(gp_cfg.get("MT Service", DEFAULT_GP_BY_CATEGORY["MT Service"]), DEFAULT_GP_BY_CATEGORY["MT Service"]),
+        "Inst. Specialized": _finite_float(gp_cfg.get("Inst. Specialized", DEFAULT_GP_BY_CATEGORY["Inst. Specialized"]), DEFAULT_GP_BY_CATEGORY["Inst. Specialized"]),
+        "Inst. Conduit": _finite_float(gp_cfg.get("Inst. Conduit", DEFAULT_GP_BY_CATEGORY["Inst. Conduit"]), DEFAULT_GP_BY_CATEGORY["Inst. Conduit"]),
+        "Inst. SCS": _finite_float(gp_cfg.get("Inst. SCS", DEFAULT_GP_BY_CATEGORY["Inst. SCS"]), DEFAULT_GP_BY_CATEGORY["Inst. SCS"]),
+        "Travel Expenses": _finite_float(gp_cfg.get("Travel Expenses", DEFAULT_GP_BY_CATEGORY["Travel Expenses"]), DEFAULT_GP_BY_CATEGORY["Travel Expenses"]),
+        "Additional Expenses": _finite_float(gp_cfg.get("Additional Expenses", DEFAULT_GP_BY_CATEGORY["Additional Expenses"]), DEFAULT_GP_BY_CATEGORY["Additional Expenses"]),
     }
-    disc = float(gp_cfg.get("general_discount", 0.0) or 0.0)
+    disc = _finite_float(gp_cfg.get("general_discount", 0.0), 0.0)
     manual_cat_costs = payload.get("manual_category_costs", {}) or {}
 
     # Procesar Tabla Dinámica de Viáticos y Gastos Adicionales (S5:T14)
@@ -304,13 +287,13 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "row_prop_sale": round(row_prop_sale, 2),
             })
     else:
-        avion = float(trav.get("avion", 8000.0) or 0.0)
-        comidas = float(trav.get("comidas", 1500.0) or 0.0)
-        personas = max(1.0, float(trav.get("personas", 1.0) or 1.0))
-        hotel = float(trav.get("hotel", 2000.0) or 0.0)
-        taxis = float(trav.get("taxis", 500.0) or 0.0)
-        otros = float(trav.get("otros", 1000.0) or 0.0)
-        dias_viaticos = float(trav.get("dias", 8.0) or 0.0)
+        avion = _finite_float(trav.get("avion", 0.0), 0.0)
+        comidas = _finite_float(trav.get("comidas", 0.0), 0.0)
+        personas = max(0.0, _finite_float(trav.get("personas", 0.0), 0.0))
+        hotel = _finite_float(trav.get("hotel", 0.0), 0.0)
+        taxis = _finite_float(trav.get("taxis", 0.0), 0.0)
+        otros = _finite_float(trav.get("otros", 0.0), 0.0)
+        dias_viaticos = _finite_float(trav.get("dias", 0.0), 0.0)
         total_viaticos_mxn = ((comidas + hotel) * personas + taxis + otros) * dias_viaticos + (avion * personas)
 
     # Cálculo por partida
@@ -326,7 +309,7 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         section_counters[sec] = section_counters.get(sec, 0) + 1
         code = item.get("code") or f"{sec}.{section_counters[sec]}"
 
-        qty = float(item.get("qty", 0) or 0)
+        qty = _finite_float(item.get("qty", 0), 0.0)
         cost_type = item.get("cost_type", "Material")
         if cost_type not in gp_map:
             cost_type = "Material"
@@ -335,23 +318,23 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         sub_costs_mxn = item.get("sub_costs_mxn") or []
         sub_costs_usd = item.get("sub_costs_usd") or []
         if len(sub_costs_mxn) > 1:
-            base_mxn = sum(float(sc.get("amount", 0.0) or 0.0) for sc in sub_costs_mxn)
-            mxn_parts = [f"{float(sc.get('amount', 0.0)):.2f}" for sc in sub_costs_mxn if float(sc.get("amount", 0.0) or 0.0) != 0]
+            base_mxn = sum(_finite_float(sc.get("amount", 0.0), 0.0) for sc in sub_costs_mxn)
+            mxn_parts = [f"{_finite_float(sc.get('amount', 0.0), 0.0):.2f}" for sc in sub_costs_mxn if _finite_float(sc.get("amount", 0.0), 0.0) != 0]
             base_cost_mxn_formula = "=" + "+".join(mxn_parts) if len(mxn_parts) > 1 else None
         else:
-            base_mxn = float(item.get("base_cost_mxn", 0.0) or 0.0)
+            base_mxn = _finite_float(item.get("base_cost_mxn", 0.0), 0.0)
             base_cost_mxn_formula = item.get("base_cost_mxn_formula")
 
         if len(sub_costs_usd) > 1:
-            base_usd = sum(float(sc.get("amount", 0.0) or 0.0) for sc in sub_costs_usd)
-            usd_parts = [f"{float(sc.get('amount', 0.0)):.2f}" for sc in sub_costs_usd if float(sc.get("amount", 0.0) or 0.0) != 0]
+            base_usd = sum(_finite_float(sc.get("amount", 0.0), 0.0) for sc in sub_costs_usd)
+            usd_parts = [f"{_finite_float(sc.get('amount', 0.0), 0.0):.2f}" for sc in sub_costs_usd if _finite_float(sc.get('amount', 0.0), 0.0) != 0]
             base_cost_usd_formula = "=" + "+".join(usd_parts) if len(usd_parts) > 1 else None
         else:
-            base_usd = float(item.get("base_cost_usd", 0.0) or 0.0)
+            base_usd = _finite_float(item.get("base_cost_usd", 0.0), 0.0)
             base_cost_usd_formula = item.get("base_cost_usd_formula")
 
-        gp_var = float(item.get("gp_var", 0.0) or 0.0)
-        cost_var = float(item.get("cost_var", 0.0) or 0.0)
+        gp_var = _finite_float(item.get("gp_var", 0.0), 0.0)
+        cost_var = _finite_float(item.get("cost_var", 0.0), 0.0)
 
         if currency == "USD":
             unit_cost = (base_usd + (base_mxn / tc_mxn_dlls if tc_mxn_dlls else 0.0)) * (1.0 + cost_var)

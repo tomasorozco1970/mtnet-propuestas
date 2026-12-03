@@ -1,5 +1,10 @@
 .git
 .gitignore
+.env
+.env.*
+!.env.example
+env.yaml
+projects.db
 __pycache__
 *.pyc
 .DS_Store

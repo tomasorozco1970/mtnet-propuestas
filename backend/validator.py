@@ -220,6 +220,23 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
             "message": "El campo de Alcance Técnico para Word está vacío.",
         })
 
+    # Validar márgenes GP >= 100% en partidas activas (evitar división por cero / saturación silenciosa)
+    gp_cfg = calc.get("gp_config") or payload.get("gp_config") or {}
+    for it in active_items:
+        ctype = it.get("cost_type") or "Material"
+        cat_gp = float(gp_cfg.get(ctype, 0.20) or 0.0)
+        gp_var = float(it.get("gp_var") or 0.0)
+        if 1.0 - cat_gp - gp_var <= 0.0001:
+            blocking.append({
+                "section": "Precios y Márgenes (GP)",
+                "code": "INVALID_GP_MARGIN",
+                "message": (
+                    f"La partida {it.get('code') or it.get('part_number') or 'sin clave'} tiene margen combinado "
+                    f"GP >= 100% ({(cat_gp + gp_var) * 100:.1f}%). Ajusta el GP antes de enviar al cliente."
+                ),
+            })
+            break
+
     status = "blocked" if blocking else ("warning" if warnings else "ready")
     return {
         "status": status,

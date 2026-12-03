@@ -15,6 +15,11 @@ const API_BASE = window.location.protocol.startsWith("http")
 let openSubCostRows = {};
 let speechRec = null;
 let isRecordingVoice = false;
+let isProjectDirty = false;
+
+function markProjectDirty() {
+  isProjectDirty = true;
+}
 
 function defaultTravelRows() {
   return [];
@@ -1237,7 +1242,10 @@ function renderItemsTable() {
       <td><textarea rows="1" onchange="updateItemField(${idx}, 'description', this.value)">${escapeHtml(it.description)}</textarea></td>
       <td><input type="text" value="${escapeHtml(it.part_number)}" onchange="updateItemField(${idx}, 'part_number', this.value)" /></td>
       <td><input type="number" step="1" style="text-align:center;font-weight:700;" value="${it.qty}" oninput="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" /></td>
-      <td><input type="text" style="text-align:center;" value="${escapeHtml(it.unit)}" onchange="updateItemField(${idx}, 'unit', this.value)" /></td>
+      <td>
+        <input type="text" style="text-align:center;" value="${escapeHtml(it.unit)}" onchange="updateItemField(${idx}, 'unit', this.value)" />
+        <input type="text" placeholder="Entrega opc." value="${escapeHtml(it.delivery_time || '')}" onchange="updateItemField(${idx}, 'delivery_time', this.value)" title="Tiempo de entrega opcional para esta partida (habilita columna Entrega en Word)" style="margin-top:4px;font-size:10px;text-align:center;color:#0F766E;background:#F0FDFA;border-color:#CCFBF1;padding:2px 4px;" />
+      </td>
       <td class="cell-computed cell-price">${fmtMoney(it.unit_price)}</td>
       <td class="cell-computed cell-amount">${fmtMoney(it.amount)}</td>
       <td style="background:#F8FAFC;">
@@ -1780,7 +1788,8 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 }
 
 function updateItemField(idx, field, val) {
@@ -2097,27 +2106,36 @@ function applyItemDeliveryTimes(itemDeliveryTimes, allowClear) {
     }
     return;
   }
-  const byCode = {};
-  const byPn = {};
-  itemDeliveryTimes.forEach((entry) => {
-    const dt = String((entry && entry.delivery_time) || "").trim();
-    if (!dt || isTbdLabelValue(dt)) return;
-    const c = String(entry.code || "").trim().toLowerCase();
-    const pn = String(entry.part_number || "").trim().toLowerCase();
-    if (c) byCode[c] = dt;
-    if (pn) byPn[pn] = dt;
-  });
+  const normalizedEntries = itemDeliveryTimes.map((entry) => ({
+    code: String((entry && entry.code) || "").trim().toLowerCase(),
+    pn: String((entry && entry.part_number) || "").trim().toLowerCase(),
+    dt: String((entry && entry.delivery_time) || "").trim(),
+  }));
+  const usedEntries = new Set();
+
   appState.items.forEach((it, idx) => {
     const itCode = String(it.code || "").trim().toLowerCase();
     const itShort = String(idx + 1);
     const itPn = String(it.part_number || "").trim().toLowerCase();
-    const matched =
-      (itCode && byCode[itCode]) ||
-      byCode[itShort] ||
-      (itPn && byPn[itPn]) ||
-      (itemDeliveryTimes[idx] && !isTbdLabelValue(itemDeliveryTimes[idx].delivery_time) ? String(itemDeliveryTimes[idx].delivery_time).trim() : "");
-    if (matched) {
-      it.delivery_time = matched;
+
+    let matchIdx = -1;
+    if (itCode) {
+      matchIdx = normalizedEntries.findIndex((e, i) => !usedEntries.has(i) && e.code && e.code === itCode && e.dt && !isTbdLabelValue(e.dt));
+    }
+    if (matchIdx < 0) {
+      matchIdx = normalizedEntries.findIndex((e, i) => !usedEntries.has(i) && e.code && e.code === itShort && e.dt && !isTbdLabelValue(e.dt));
+    }
+    if (matchIdx < 0 && itPn) {
+      // Buscar el primer SKU coincidente no consumido (permite múltiples filas con el mismo SKU y distintos tiempos)
+      matchIdx = normalizedEntries.findIndex((e, i) => !usedEntries.has(i) && e.pn && e.pn === itPn && e.dt && !isTbdLabelValue(e.dt));
+    }
+    if (matchIdx < 0 && normalizedEntries[idx] && !usedEntries.has(idx) && normalizedEntries[idx].dt && !isTbdLabelValue(normalizedEntries[idx].dt)) {
+      matchIdx = idx;
+    }
+
+    if (matchIdx >= 0) {
+      usedEntries.add(matchIdx);
+      it.delivery_time = normalizedEntries[matchIdx].dt;
     } else if (allowClear && "delivery_time" in it) {
       delete it.delivery_time;
     }
@@ -2417,9 +2435,18 @@ async function runDiagramJob(mode) {
       if (job.status === "done") {
         applyDiagramImage(job.image_data_url);
         renderDiagramSummary(job.summary);
-        const usedImg = ((job.summary || {}).models || {}).image || "IA";
-        setDiagramBadges(`${label} listo (${usedImg})`, "#10B981");
-        showToast(`¡${label} generado a partir de tu cotización y contexto!`);
+        const sumObj = job.summary || {};
+        const usedImg = (sumObj.models || {}).image || "IA";
+        const isFallback = sumObj.engine === "fallback";
+        setDiagramBadges(
+          isFallback ? `${label} listo (Respaldo gráfico MTnet)` : `${label} listo (${usedImg})`,
+          isFallback ? "#D97706" : "#10B981"
+        );
+        if (isFallback && sumObj.fallback_reason) {
+          showDiagramWarning(`⚠️ <strong>Aviso:</strong> IA no disponible momentáneamente (${escapeHtml(sumObj.fallback_reason)}). Se generó el diagrama con el motor gráfico local de MTnet.`);
+        }
+        showToast(isFallback ? `Diagrama generado con el motor gráfico local MTnet.` : `¡${label} generado a partir de tu cotización y contexto!`);
+        markProjectDirty();
         updateLivePreviews();
         return job;
       }
@@ -3110,6 +3137,7 @@ function createNewProjectClean() {
   clearTransientProjectInputs();
   resetDiagramPreviewUI();
   populateUIFromState();
+  isProjectDirty = false;
   showToast("✨ Proyecto nuevo iniciado. Todos los datos están listos y limpios.");
 }
 
@@ -3126,6 +3154,7 @@ async function saveCurrentProject() {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     appState._id = data.id;
+    isProjectDirty = false;
     showToast(`✅ Proyecto guardado con éxito. Folio: ${data.quote_id} (${data.company})`);
   } catch (err) {
     showToast(`Error al guardar proyecto: ${err.message}`);
@@ -3235,6 +3264,7 @@ async function loadSavedProject(id) {
         resetDiagramPreviewUI();
       }
       closeSavedProjectsModal();
+      isProjectDirty = false;
       showToast(`¡Proyecto ${escapeHtml(appState.metadata.quote_id)} (${escapeHtml(appState.metadata.company)}) cargado con éxito!`);
     }
   } catch (err) {
@@ -3258,4 +3288,22 @@ async function deleteSavedProject(id, event) {
 window.addEventListener("DOMContentLoaded", () => {
   populateUIFromState();
   refreshAiStatus();
+  isProjectDirty = false;
+  document.addEventListener("input", (ev) => {
+    if (ev.target && !ev.target.closest("#modal-projects") && !ev.target.closest("#modal-readme")) {
+      isProjectDirty = true;
+    }
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target && !ev.target.closest("#modal-projects") && !ev.target.closest("#modal-readme")) {
+      isProjectDirty = true;
+    }
+  });
+});
+
+window.addEventListener("beforeunload", (ev) => {
+  if (isProjectDirty && (appState.items.length > 0 || (appState.metadata && appState.metadata.project))) {
+    ev.preventDefault();
+    ev.returnValue = "";
+  }
 });

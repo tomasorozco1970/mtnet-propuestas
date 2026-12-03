@@ -8,6 +8,7 @@ Almacena proyectos completos de cotización de forma persistente:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -72,9 +73,19 @@ def _get_connection() -> sqlite3.Connection:
     return conn
 
 
+@contextlib.contextmanager
+def _open_db():
+    conn = _get_connection()
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
 def init_db() -> None:
     """Crea la tabla de proyectos e índices en SQLite si no existen."""
-    with _get_connection() as conn:
+    with _open_db() as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS projects (
@@ -214,7 +225,7 @@ def save_project(payload: Dict[str, Any], project_id: Optional[str] = None) -> D
         }
 
     init_db()
-    with _get_connection() as conn:
+    with _open_db() as conn:
         existing = conn.execute("SELECT id, created_at FROM projects WHERE id = ?", (target_id,)).fetchone()
         if existing:
             created_at = existing["created_at"]
@@ -347,7 +358,7 @@ def list_projects(search: str = "") -> List[Dict[str, Any]]:
         return items[:100]
 
     init_db()
-    with _get_connection() as conn:
+    with _open_db() as conn:
         if q:
             query = """
                 SELECT id, quote_id, company, project, scope, currency, created_by,
@@ -395,7 +406,7 @@ def get_project(project_id: str) -> Optional[Dict[str, Any]]:
             return None
 
     init_db()
-    with _get_connection() as conn:
+    with _open_db() as conn:
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (safe_pid,)).fetchone()
         if not row:
             return None
@@ -426,7 +437,7 @@ def delete_project(project_id: str) -> bool:
             return False
 
     init_db()
-    with _get_connection() as conn:
+    with _open_db() as conn:
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (safe_pid,))
         conn.commit()
         return cur.rowcount > 0
@@ -442,7 +453,7 @@ def init_knowledge_store() -> None:
     de mayoristas (Syscom, Anixter, Luger, Panduit, CommScope, Charofil).
     """
     init_db()
-    with _get_connection() as conn:
+    with _open_db() as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS catalog_skus (
@@ -518,7 +529,7 @@ def save_knowledge_quote(supplier_name: str, filename: str, items: List[Dict[str
     now_iso = datetime.now().isoformat()
     clean_items = [it for it in items if str(it.get("part_number") or it.get("sku") or "").strip()]
 
-    with _get_connection() as conn:
+    with _open_db() as conn:
         conn.execute(
             """
             INSERT INTO knowledge_quotes (id, supplier_name, filename, items_count, items_json, uploaded_at)
@@ -555,7 +566,7 @@ def save_knowledge_quote(supplier_name: str, filename: str, items: List[Dict[str
 def list_knowledge_skus(search: str = "") -> List[Dict[str, Any]]:
     """Consulta la base de conocimientos de SKUs de cableado con búsqueda rápida."""
     init_knowledge_store()
-    with _get_connection() as conn:
+    with _open_db() as conn:
         if search:
             pat = f"%{search.strip()}%"
             rows = conn.execute(

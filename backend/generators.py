@@ -196,13 +196,13 @@ def generate_excel_bytes(payload: Dict[str, Any], template_xlsm_path: str) -> by
         ws["T13"].value = float(trav.get("dias", 8) or 8)
         ws["T14"].value = "=((T7+T9)*MAX(1,T8)+T10+T12)*T13+T6*MAX(1,T8)+T11"
     else:
-        ws["T6"].value = float(trav.get("avion", 8000.0))
-        ws["T7"].value = float(trav.get("comidas", 1500.0))
-        ws["T8"].value = float(trav.get("personas", 1.0))
-        ws["T9"].value = float(trav.get("hotel", 2000.0))
-        ws["T10"].value = float(trav.get("taxis", 500.0))
-        ws["T12"].value = float(trav.get("otros", 1000.0))
-        ws["T13"].value = float(trav.get("dias", 8.0))
+        ws["T6"].value = float(trav.get("avion", 0.0) or 0.0)
+        ws["T7"].value = float(trav.get("comidas", 0.0) or 0.0)
+        ws["T8"].value = float(trav.get("personas", 0.0) or 0.0)
+        ws["T9"].value = float(trav.get("hotel", 0.0) or 0.0)
+        ws["T10"].value = float(trav.get("taxis", 0.0) or 0.0)
+        ws["T12"].value = float(trav.get("otros", 0.0) or 0.0)
+        ws["T13"].value = float(trav.get("dias", 0.0) or 0.0)
         ws["T14"].value = "=((T7+T9)*MAX(1,T8)+T10+T12)*T13+T6*MAX(1,T8)"
 
     # 2. Capturar estilos y alturas originales de las filas del pie (filas 34..57) ANTES de insertar/borrar filas
@@ -456,10 +456,16 @@ def _has_service_scope(items: list, meta: dict) -> bool:
 
 
 def _smart_truncate(text: str, max_len: int = 68) -> str:
-    """Recorta sin cortar palabras a la mitad ni dejar comas colgando."""
+    """Recorta sin cortar palabras a la mitad ni dejar especificaciones truncadas (ej. 'hasta 0.8')."""
     s = str(text or "").strip()
     if len(s) <= max_len:
         return s.rstrip(" ,;:-")
+    # Si hay una primera cláusula completa antes de coma o paréntesis de longitud razonable (>= 24 chars), usarla
+    for sep in (",", "("):
+        if sep in s:
+            head = s.split(sep, 1)[0].strip()
+            if 22 <= len(head) <= max_len:
+                return head.rstrip(" ,;:-")
     cut = s[:max_len]
     if " " in cut[max(10, max_len // 2):]:
         cut = cut.rsplit(" ", 1)[0]

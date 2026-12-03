@@ -1876,27 +1876,35 @@ function applyItemDeliveryTimes(itemDeliveryTimes, allowClear) {
     }
     return;
   }
-  const byCode = {};
-  const byPn = {};
-  itemDeliveryTimes.forEach((entry) => {
-    const dt = String((entry && entry.delivery_time) || "").trim();
-    if (!dt || isTbdLabelValue(dt)) return;
-    const c = String(entry.code || "").trim().toLowerCase();
-    const pn = String(entry.part_number || "").trim().toLowerCase();
-    if (c) byCode[c] = dt;
-    if (pn) byPn[pn] = dt;
-  });
+  const normalizedEntries = itemDeliveryTimes.map((entry) => ({
+    code: String((entry && entry.code) || "").trim().toLowerCase(),
+    pn: String((entry && entry.part_number) || "").trim().toLowerCase(),
+    dt: String((entry && entry.delivery_time) || "").trim(),
+  }));
+  const usedEntries = new Set();
+
   appState.items.forEach((it, idx) => {
     const itCode = String(it.code || "").trim().toLowerCase();
     const itShort = String(idx + 1);
     const itPn = String(it.part_number || "").trim().toLowerCase();
-    const matched =
-      (itCode && byCode[itCode]) ||
-      byCode[itShort] ||
-      (itPn && byPn[itPn]) ||
-      (itemDeliveryTimes[idx] && !isTbdLabelValue(itemDeliveryTimes[idx].delivery_time) ? String(itemDeliveryTimes[idx].delivery_time).trim() : "");
-    if (matched) {
-      it.delivery_time = matched;
+
+    let matchIdx = -1;
+    if (itCode) {
+      matchIdx = normalizedEntries.findIndex((e, i) => !usedEntries.has(i) && e.code && e.code === itCode && e.dt && !isTbdLabelValue(e.dt));
+    }
+    if (matchIdx < 0) {
+      matchIdx = normalizedEntries.findIndex((e, i) => !usedEntries.has(i) && e.code && e.code === itShort && e.dt && !isTbdLabelValue(e.dt));
+    }
+    if (matchIdx < 0 && itPn) {
+      matchIdx = normalizedEntries.findIndex((e, i) => !usedEntries.has(i) && e.pn && e.pn === itPn && e.dt && !isTbdLabelValue(e.dt));
+    }
+    if (matchIdx < 0 && normalizedEntries[idx] && !usedEntries.has(idx) && normalizedEntries[idx].dt && !isTbdLabelValue(normalizedEntries[idx].dt)) {
+      matchIdx = idx;
+    }
+
+    if (matchIdx >= 0) {
+      usedEntries.add(matchIdx);
+      it.delivery_time = normalizedEntries[matchIdx].dt;
     } else if (allowClear && "delivery_time" in it) {
       delete it.delivery_time;
     }
