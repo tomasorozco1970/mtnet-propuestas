@@ -3287,7 +3287,14 @@ async function deleteSavedProject(id, event) {
 
 window.addEventListener("DOMContentLoaded", () => {
   populateUIFromState();
-  refreshAiStatus();
+  if (window.__mtnetAuthPromise && typeof window.__mtnetAuthPromise.then === "function") {
+    window.__mtnetAuthPromise.then(() => refreshAiStatus());
+  } else {
+    refreshAiStatus();
+  }
+  window.addEventListener("mtnet-auth-ready", () => {
+    refreshAiStatus();
+  });
   isProjectDirty = false;
   document.addEventListener("input", (ev) => {
     if (ev.target && !ev.target.closest("#modal-projects") && !ev.target.closest("#modal-readme")) {

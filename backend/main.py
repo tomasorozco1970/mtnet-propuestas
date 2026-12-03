@@ -26,6 +26,23 @@ from diagrams import generate_architecture_diagram
 from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
 from db import init_db, save_project, list_projects, get_project, delete_project
 from scs_engine import compute_scs_design, convert_scs_bom_to_mtnet_proposal, DEFAULT_SCS_CATALOG, match_multiple_supplier_quotes
+from auth import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    AuthError,
+    add_allowed_user,
+    create_session_token,
+    get_admin_emails,
+    get_allowed_domain,
+    get_env_allowed_emails,
+    get_google_client_id,
+    is_auth_enforced,
+    is_email_authorized,
+    load_dynamic_allowed_users,
+    parse_session_token,
+    remove_allowed_user,
+    verify_google_id_token,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(BASE_DIR)
@@ -86,10 +103,29 @@ app.add_middleware(
 )
 
 
+def _is_https_request(request: Request) -> bool:
+    proto = str(request.headers.get("x-forwarded-proto") or request.url.scheme or "").lower()
+    return proto == "https"
+
+
 @app.middleware("http")
-async def add_no_cache_headers(request: Request, call_next):
-    response = await call_next(request)
+async def enforce_auth_and_headers(request: Request, call_next):
     path = request.url.path
+    if (
+        path.startswith("/api/")
+        and path != "/api/health"
+        and not path.startswith("/api/auth/")
+        and is_auth_enforced()
+    ):
+        user = parse_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+        if not user:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Sesión requerida. Inicia sesión con tu cuenta de Google autorizada."},
+            )
+        request.state.user = user
+
+    response = await call_next(request)
     if path in ("/", "/datacenter", "/cabling", "/portal") or path.startswith("/assets") or path.endswith((".html", ".js", ".css")):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
@@ -139,9 +175,111 @@ def health_check():
     return {
         "status": "ok" if all(tpl_status.values()) else "degraded",
         "service": "mtnet-proposal-studio",
+        "auth_required": is_auth_enforced(),
         "storage": get_storage_info(),
         "templates": tpl_status,
     }
+
+
+def _require_admin_user(request: Request) -> Dict[str, Any]:
+    if not is_auth_enforced():
+        return {"email": "local-admin@mtnet.com.mx", "name": "Local Admin", "is_admin": True}
+    user = parse_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    if not user:
+        raise HTTPException(status_code=401, detail="Sesión requerida.")
+    if not user.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Solo el administrador puede gestionar usuarios.")
+    return user
+
+
+@app.get("/api/auth/me")
+def api_auth_me(request: Request):
+    enforced = is_auth_enforced()
+    user = parse_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    return {
+        "auth_required": enforced,
+        "google_client_id": get_google_client_id(),
+        "allowed_domain": get_allowed_domain(),
+        "authenticated": bool(user) if enforced else True,
+        "user": user,
+    }
+
+
+@app.post("/api/auth/google")
+def api_auth_google(body: Dict[str, Any], request: Request):
+    credential = str((body or {}).get("credential") or "").strip()
+    try:
+        info = verify_google_id_token(credential)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    email = info["email"]
+    if not is_email_authorized(email):
+        admins = sorted(get_admin_emails())
+        admin_hint = f" ({admins[0]})" if admins else ""
+        raise HTTPException(
+            status_code=403,
+            detail=f"La cuenta {email} no está autorizada para entrar a MTnet Proposal Studio. Solicita acceso al administrador{admin_hint}.",
+        )
+
+    session_token = create_session_token(email, info["name"], info.get("picture", ""))
+    user_obj = {
+        "email": email,
+        "name": info["name"],
+        "picture": info.get("picture", ""),
+        "is_admin": email in get_admin_emails(),
+    }
+    resp = JSONResponse({"status": "ok", "user": user_obj})
+    resp.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session_token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return resp
+
+
+@app.post("/api/auth/logout")
+def api_auth_logout():
+    resp = JSONResponse({"status": "ok"})
+    resp.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return resp
+
+
+@app.get("/api/auth/users")
+def api_auth_list_users(request: Request):
+    _require_admin_user(request)
+    return {
+        "allowed_domain": get_allowed_domain(),
+        "admins": sorted(get_admin_emails()),
+        "env_allowed": sorted(get_env_allowed_emails()),
+        "users": load_dynamic_allowed_users(),
+    }
+
+
+@app.post("/api/auth/users")
+def api_auth_add_user(body: Dict[str, Any], request: Request):
+    admin_user = _require_admin_user(request)
+    email = str((body or {}).get("email") or "").strip().lower()
+    note = str((body or {}).get("note") or "").strip()
+    try:
+        users = add_allowed_user(email, note=note, added_by=admin_user["email"])
+        return {"status": "ok", "users": users}
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@app.delete("/api/auth/users/{email}")
+def api_auth_remove_user(email: str, request: Request):
+    _require_admin_user(request)
+    try:
+        users = remove_allowed_user(email)
+        return {"status": "ok", "users": users}
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
 @app.get("/api/initial-data")
