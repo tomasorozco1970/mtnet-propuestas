@@ -11,11 +11,12 @@ import json
 import os
 import zipfile
 from typing import Dict, Any, Optional
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
+from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_rate
@@ -27,21 +28,27 @@ from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_
 from db import init_db, save_project, list_projects, get_project, delete_project
 from scs_engine import compute_scs_design, convert_scs_bom_to_mtnet_proposal, DEFAULT_SCS_CATALOG, match_multiple_supplier_quotes
 from auth import (
+    OAUTH_STATE_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
     AuthError,
     add_allowed_user,
+    build_google_authorize_url,
+    create_oauth_state_token,
     create_session_token,
+    exchange_google_code_for_user,
     get_admin_emails,
     get_allowed_domain,
     get_env_allowed_emails,
     get_google_client_id,
+    get_google_client_secret,
     is_auth_enforced,
     is_email_authorized,
     load_dynamic_allowed_users,
     parse_session_token,
     remove_allowed_user,
     verify_google_id_token,
+    verify_oauth_state_token,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -199,10 +206,88 @@ def api_auth_me(request: Request):
     return {
         "auth_required": enforced,
         "google_client_id": get_google_client_id(),
+        "oauth_mode": "redirect" if get_google_client_secret() else "gsi",
         "allowed_domain": get_allowed_domain(),
         "authenticated": bool(user) if enforced else True,
         "user": user,
     }
+
+
+def _build_oauth_callback_uri(request: Request) -> str:
+    override = str(os.environ.get("GOOGLE_REDIRECT_URI") or "").strip()
+    if override:
+        return override
+    proto = "https" if _is_https_request(request) else (request.url.scheme or "http")
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}/api/auth/callback"
+
+
+@app.get("/api/auth/login")
+def api_auth_login(request: Request, next: str = "/"):
+    state = create_oauth_state_token(next)
+    callback_uri = _build_oauth_callback_uri(request)
+    try:
+        auth_url = build_google_authorize_url(callback_uri, state)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    resp = RedirectResponse(url=auth_url, status_code=302)
+    resp.set_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        value=state,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return resp
+
+
+@app.get("/api/auth/callback")
+def api_auth_callback(
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+):
+    if error:
+        qs = urlencode({"auth_error": "cancelled"})
+        return RedirectResponse(url=f"/?{qs}", status_code=302)
+
+    cookie_state = request.cookies.get(OAUTH_STATE_COOKIE_NAME)
+    next_path = verify_oauth_state_token(state, cookie_state)
+    if not next_path:
+        qs = urlencode({"auth_error": "invalid_state"})
+        return RedirectResponse(url=f"/?{qs}", status_code=302)
+
+    callback_uri = _build_oauth_callback_uri(request)
+    try:
+        info = exchange_google_code_for_user(code or "", callback_uri)
+    except AuthError:
+        qs = urlencode({"auth_error": "google_failed"})
+        return RedirectResponse(url=f"/?{qs}", status_code=302)
+
+    email = info["email"]
+    if not is_email_authorized(email):
+        qs = urlencode({"auth_error": "unauthorized", "email": email})
+        resp = RedirectResponse(url=f"/?{qs}", status_code=302)
+        resp.delete_cookie(key=OAUTH_STATE_COOKIE_NAME, path="/")
+        return resp
+
+    session_token = create_session_token(email, info["name"], info.get("picture", ""))
+    resp = RedirectResponse(url=next_path, status_code=302)
+    resp.delete_cookie(key=OAUTH_STATE_COOKIE_NAME, path="/")
+    resp.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session_token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return resp
 
 
 @app.post("/api/auth/google")

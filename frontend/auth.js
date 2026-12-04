@@ -15,6 +15,7 @@
     auth_required: false,
     authenticated: false,
     google_client_id: "",
+    oauth_mode: "redirect",
     allowed_domain: "mtnet.com.mx",
     user: null,
   };
@@ -285,10 +286,22 @@
       return;
     }
 
+    const container = document.getElementById("mtnet-google-btn");
+    if (!container) return;
+
+    if (authState.oauth_mode === "redirect") {
+      const nextUrl = encodeURIComponent(window.location.pathname || "/");
+      container.innerHTML = `
+        <a href="${API_BASE}/api/auth/login?next=${nextUrl}" style="display:inline-flex;align-items:center;justify-content:center;gap:12px;width:100%;max-width:320px;padding:11px 18px;border-radius:8px;background:#1A73E8;color:#FFFFFF;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:14.5px;text-decoration:none;box-shadow:0 4px 14px rgba(26,115,232,0.3);transition:background .15s ease;">
+          <span style="background:#FFFFFF;border-radius:4px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#1A73E8;font-size:14px;">G</span>
+          <span>Continuar con Google</span>
+        </a>
+      `;
+      return;
+    }
+
     loadGoogleIdentityScript()
       .then(() => {
-        const container = document.getElementById("mtnet-google-btn");
-        if (!container) return;
         container.innerHTML = "";
         window.google.accounts.id.initialize({
           client_id: authState.google_client_id,
@@ -459,10 +472,37 @@
     }
   }
 
+  function _consumeUrlAuthError() {
+    try {
+      const qs = new URLSearchParams(window.location.search || "");
+      const errCode = qs.get("auth_error");
+      if (!errCode) return "";
+      const email = qs.get("email") || "";
+      qs.delete("auth_error");
+      qs.delete("email");
+      const cleanQs = qs.toString();
+      const newUrl = window.location.pathname + (cleanQs ? "?" + cleanQs : "") + (window.location.hash || "");
+      window.history.replaceState({}, "", newUrl);
+      if (errCode === "unauthorized") {
+        return `La cuenta ${email || "seleccionada"} no está autorizada. Solicita acceso al administrador.`;
+      }
+      if (errCode === "cancelled") {
+        return "Inicio de sesión cancelado. Intenta de nuevo cuando estés listo.";
+      }
+      if (errCode === "invalid_state") {
+        return "La solicitud de acceso expiró. Presiona Continuar con Google nuevamente.";
+      }
+      return "No se pudo validar tu sesión con Google. Intenta nuevamente.";
+    } catch (_) {
+      return "";
+    }
+  }
+
   async function initAuth() {
     if (document.body) {
       renderAuthOverlay(false);
     }
+    const urlErrorMsg = _consumeUrlAuthError();
     try {
       const resp = await _origFetch(`${API_BASE}/api/auth/me`);
       const data = await resp.json();
@@ -478,7 +518,7 @@
         }
         window.dispatchEvent(new CustomEvent("mtnet-auth-ready", { detail: data.user || null }));
       } else {
-        renderAuthOverlay(true, "");
+        renderAuthOverlay(true, urlErrorMsg);
       }
     } catch (_) {
       renderAuthOverlay(false);

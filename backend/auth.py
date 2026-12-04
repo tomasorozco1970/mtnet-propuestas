@@ -17,13 +17,16 @@ import secrets
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
+from urllib.parse import urlencode
 
+import requests
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 
 import db
 
 SESSION_COOKIE_NAME = "mtnet_session"
+OAUTH_STATE_COOKIE_NAME = "mtnet_oauth_state"
 SESSION_TTL_SECONDS = 14 * 24 * 3600  # 14 días
 GCS_ALLOWED_USERS_BLOB = "auth/allowed_users.json"
 
@@ -60,6 +63,10 @@ def _get_session_secret() -> bytes:
 
 def get_google_client_id() -> str:
     return str(os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+
+
+def get_google_client_secret() -> str:
+    return str(os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 
 
 def get_allowed_domain() -> str:
@@ -237,3 +244,82 @@ def parse_session_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
         }
     except Exception:
         return None
+
+
+def sanitize_next_path(next_path: Optional[str]) -> str:
+    val = str(next_path or "/").strip()
+    if not val.startswith("/") or val.startswith("//") or val.startswith("/\\"):
+        return "/"
+    return val
+
+
+def create_oauth_state_token(next_path: str = "/") -> str:
+    payload = {
+        "nonce": secrets.token_hex(16),
+        "next": sanitize_next_path(next_path),
+        "exp": int(time.time()) + 600,
+    }
+    body_b64 = _b64u_encode(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    sig = hmac.new(_get_session_secret(), body_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{body_b64}.{_b64u_encode(sig)}"
+
+
+def verify_oauth_state_token(state_param: Optional[str], cookie_state: Optional[str]) -> Optional[str]:
+    if not state_param or not cookie_state or "." not in state_param:
+        return None
+    if not hmac.compare_digest(str(state_param), str(cookie_state)):
+        return None
+    try:
+        body_b64, sig_b64 = state_param.split(".", 1)
+        expected_sig = hmac.new(_get_session_secret(), body_b64.encode("ascii"), hashlib.sha256).digest()
+        if not hmac.compare_digest(expected_sig, _b64u_decode(sig_b64)):
+            return None
+        payload = json.loads(_b64u_decode(body_b64).decode("utf-8"))
+        if int(payload.get("exp") or 0) <= int(time.time()):
+            return None
+        return sanitize_next_path(payload.get("next"))
+    except Exception:
+        return None
+
+
+def build_google_authorize_url(redirect_uri: str, state: str) -> str:
+    client_id = get_google_client_id()
+    if not client_id:
+        raise AuthError("GOOGLE_CLIENT_ID no está configurado en el servidor.", status_code=500)
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "prompt": "select_account",
+    }
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)
+
+
+def exchange_google_code_for_user(code: str, redirect_uri: str) -> Dict[str, Any]:
+    client_id = get_google_client_id()
+    client_secret = get_google_client_secret()
+    if not client_id or not client_secret:
+        raise AuthError("Faltan credenciales OAuth (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).", status_code=500)
+    if not code:
+        raise AuthError("Falta código de autorización de Google.", status_code=400)
+
+    resp = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code",
+        },
+        timeout=15,
+    )
+    if resp.status_code != 200:
+        raise AuthError(f"Error intercambiando código con Google (HTTP {resp.status_code}).", status_code=401)
+    token_data = resp.json()
+    raw_id_token = str(token_data.get("id_token") or "")
+    if not raw_id_token:
+        raise AuthError("Google no devolvió id_token.", status_code=401)
+    return verify_google_id_token(raw_id_token)
