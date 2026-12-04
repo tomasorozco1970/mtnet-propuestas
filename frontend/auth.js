@@ -305,9 +305,9 @@
         <div class="mtnet-auth-help">
           <strong>¿Primera vez que ingresas? Sigue estos 3 pasos:</strong>
           <ol>
-            <li>Si tu correo <strong>${domTxt}</strong> aún no está vinculado a Google, créalo en 1 minuto <a href="https://accounts.google.com/SignUp" target="_blank" rel="noopener" style="color:#0057FE;font-weight:700;">aquí ↗</a> eligiendo <em>"Usa tu dirección de correo electrónico existente"</em>.</li>
-            <li>Solicita al administrador que active tu cuenta: <a href="${mailtoHref}" style="color:#0057FE;font-weight:700;">📧 Avisar a ${adminMail}</a>.</li>
-            <li>Una vez autorizado, presiona <strong>Continuar con Google</strong> con tu correo ${domTxt}.</li>
+            <li>Si tu correo <strong>${domTxt}</strong> aún no tiene cuenta de Google, regístralo en 1 min <a href="https://accounts.google.com/SignUp" target="_blank" rel="noopener" style="color:#0057FE;font-weight:700;">aquí ↗</a>: pon tu Nombre y Fecha → en la 3.ª pantalla (<em>"Cómo acceder"</em>) <strong>no crees un @gmail.com</strong>, haz clic abajo en <strong>"Usar tu correo electrónico existente"</strong>, escribe tu <strong>nombre${domTxt}</strong> y confirma con el código de verificación que llegará a tu correo de MTnet.</li>
+            <li>Avisa al administrador para que active tu acceso: <a href="${mailtoHref}" style="color:#0057FE;font-weight:700;">📧 Avisar a ${adminMail}</a>.</li>
+            <li>Una vez autorizado, regresa aquí y presiona <strong>Continuar con Google</strong> con tu correo ${domTxt}.</li>
           </ol>
         </div>
       </div>
