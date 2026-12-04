@@ -171,8 +171,116 @@
     .card-top {
       display: flex;
       align-items: flex-start;
-      gap: 16px;
-      margin-bottom: 20px;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .card-top-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .btn-guide {
+      background: rgba(255, 255, 255, 0.08);
+      color: #E2E8F0;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-family: var(--font-heading);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 0.18s ease;
+    }
+
+    .datacenter .btn-guide:hover { background: rgba(56, 189, 248, 0.22); border-color: #38BDF8; color: #FFFFFF; }
+    .cabling .btn-guide:hover { background: rgba(52, 211, 153, 0.22); border-color: #34D399; color: #FFFFFF; }
+    .dc-physical .btn-guide:hover { background: rgba(167, 139, 250, 0.22); border-color: #A78BFA; color: #FFFFFF; }
+
+    .quick-flow {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 16px;
+      padding: 10px 12px;
+      background: rgba(5, 11, 26, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      font-size: 11px;
+      color: #CBD5E1;
+    }
+
+    .quick-flow .qf-step {
+      background: rgba(255, 255, 255, 0.07);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+
+    .quick-flow .qf-arrow {
+      color: #64748B;
+      font-weight: 700;
+    }
+
+    #portal-guide-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 99990;
+      background: rgba(4, 8, 20, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .portal-guide-box {
+      width: 100%;
+      max-width: 680px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: #FFFFFF;
+      color: #0F172A;
+      border-radius: 18px;
+      padding: 26px 28px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.5);
+    }
+
+    .guide-step-card {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+    }
+
+    .guide-step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #0057FE;
+      color: #FFFFFF;
+      font-family: var(--font-heading);
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
     }
 
     .card-icon {
@@ -394,11 +502,17 @@
     <div class="portal-card datacenter">
       <div>
         <div class="card-top">
-          <div class="card-icon">🏢</div>
-          <div>
-            <span class="card-tag">Módulo 1</span>
-            <h3 class="card-title">Infraestructura TI & Cómputo</h3>
+          <div class="card-top-main">
+            <div class="card-icon">🏢</div>
+            <div>
+              <span class="card-tag">Módulo 1</span>
+              <h3 class="card-title">Infraestructura TI & Cómputo</h3>
+            </div>
           </div>
+          <button type="button" class="btn-guide" onclick="openModuleGuide('datacenter')" title="Ver instructivo paso a paso">
+            <span>📖</span>
+            <span>Instructivo</span>
+          </button>
         </div>
         <p class="card-desc">
           Cotizador financiero para servidores, cómputo empresarial, almacenamiento All-Flash, switches de red Core, proyectos de IA y renders 3D fotorrealistas.
@@ -423,6 +537,13 @@
         </ul>
       </div>
       <div>
+        <div class="quick-flow">
+          <span class="qf-step">1. Cargar partidas / DOF</span>
+          <span class="qf-arrow">→</span>
+          <span class="qf-step">2. Redactar anexos IA</span>
+          <span class="qf-arrow">→</span>
+          <span class="qf-step">3. Diagrama y Descarga</span>
+        </div>
         <a href="/datacenter" class="btn-enter">
           <span>Abrir Cotizador de TI</span>
           <span>➔</span>
@@ -434,11 +555,17 @@
     <div class="portal-card cabling">
       <div>
         <div class="card-top">
-          <div class="card-icon">🔌</div>
-          <div>
-            <span class="card-tag">Módulo 2</span>
-            <h3 class="card-title">Diseño de Cableado Estructurado</h3>
+          <div class="card-top-main">
+            <div class="card-icon">🔌</div>
+            <div>
+              <span class="card-tag">Módulo 2</span>
+              <h3 class="card-title">Diseño de Cableado Estructurado</h3>
+            </div>
           </div>
+          <button type="button" class="btn-guide" onclick="openModuleGuide('cabling')" title="Ver instructivo paso a paso">
+            <span>📖</span>
+            <span>Instructivo</span>
+          </button>
         </div>
         <p class="card-desc">
           Estudio de ingeniería sobre planos (PDF o DWG/DXF): ruteo ortogonal a 90° esquivando columnas, dimensionamiento de escalerilla bajo TIA-569, cajas de cable de 305m y generación de BOM.
@@ -463,6 +590,13 @@
         </ul>
       </div>
       <div>
+        <div class="quick-flow">
+          <span class="qf-step">1. Subir plano y escala</span>
+          <span class="qf-arrow">→</span>
+          <span class="qf-step">2. Sembrar nodos y rutear</span>
+          <span class="qf-arrow">→</span>
+          <span class="qf-step">3. BOM y Entregables</span>
+        </div>
         <a href="/cabling" class="btn-enter">
           <span>Abrir Estudio de Cableado</span>
           <span>➔</span>
@@ -474,11 +608,17 @@
     <div class="portal-card dc-physical">
       <div>
         <div class="card-top">
-          <div class="card-icon">⚡</div>
-          <div>
-            <span class="card-tag">Módulo 3 · Nuevo</span>
-            <h3 class="card-title">MTNet Datacenter (Infraestructura Física)</h3>
+          <div class="card-top-main">
+            <div class="card-icon">⚡</div>
+            <div>
+              <span class="card-tag">Módulo 3 · Nuevo</span>
+              <h3 class="card-title">MTNet Datacenter (Infraestructura Física)</h3>
+            </div>
           </div>
+          <button type="button" class="btn-guide" onclick="openModuleGuide('dc_physical')" title="Ver instructivo paso a paso">
+            <span>📖</span>
+            <span>Instructivo</span>
+          </button>
         </div>
         <p class="card-desc">
           Diseñador de infraestructura física de centros de datos alineado a TIA-942-C y BICSI 002-2024, multimarca Schneider, Vertiv y CPI.
@@ -503,6 +643,13 @@
         </ul>
       </div>
       <div>
+        <div class="quick-flow">
+          <span class="qf-step">1. Datos de sala</span>
+          <span class="qf-arrow">→</span>
+          <span class="qf-step">2. Layout 2D / Unifilar</span>
+          <span class="qf-arrow">→</span>
+          <span class="qf-step">3. Memoria y Pre-BOM</span>
+        </div>
         <a href="https://mtnet-dc-designer-rlmcotnh7q-uc.a.run.app/" target="_blank" rel="noopener" class="btn-enter">
           <span>Abrir MTNet Datacenter</span>
           <span>↗</span>
@@ -512,10 +659,163 @@
 
   </main>
 
+  <!-- MODAL INSTRUCTIVO DETALLADO POR MÓDULO -->
+  <div id="portal-guide-modal" role="dialog" aria-modal="true" aria-labelledby="pgm-title">
+    <div class="portal-guide-box">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;">
+        <div>
+          <span id="pgm-tag" style="display:inline-block;background:#EEF2FF;color:#0057FE;font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;text-transform:uppercase;margin-bottom:6px;"></span>
+          <h3 id="pgm-title" style="margin:0;font-family:var(--font-heading);font-size:21px;color:#0A1128;"></h3>
+          <p id="pgm-subtitle" style="margin:4px 0 0;font-size:13px;color:#475569;"></p>
+        </div>
+        <button type="button" onclick="closeModuleGuide()" style="border:none;background:#F1F5F9;color:#334155;border-radius:8px;padding:6px 11px;font-weight:700;cursor:pointer;">✕</button>
+      </div>
+      <div id="pgm-steps"></div>
+      <div id="pgm-tip" style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1E3A8A;font-size:12.5px;padding:11px 14px;border-radius:10px;margin:14px 0 18px;line-height:1.45;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+        <button type="button" onclick="closeModuleGuide()" style="background:#F1F5F9;color:#334155;border:1px solid #CBD5E1;border-radius:8px;padding:9px 16px;font-weight:700;font-size:13px;cursor:pointer;">Cerrar</button>
+        <a id="pgm-cta" href="#" style="background:#0057FE;color:#FFFFFF;border-radius:8px;padding:9px 18px;font-weight:700;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;"></a>
+      </div>
+    </div>
+  </div>
+
   <!-- PIE DE PÁGINA -->
   <footer class="portal-footer">
     MTnet Services ≈ Todos los derechos reservados · Plataforma Oficial de Preventa e Ingeniería de Soluciones
   </footer>
+
+  <script>
+    const MODULE_GUIDES = {
+      datacenter: {
+        tag: "Módulo 1 · Guía Rápida",
+        title: "Cómo usar el Cotizador de Infraestructura TI & Cómputo",
+        subtitle: "Flujo en 3 pestañas para pasar de la cotización del mayorista a los 3 entregables oficiales.",
+        accent: "#0057FE",
+        ctaText: "Abrir Cotizador de TI ➔",
+        ctaHref: "/datacenter",
+        external: false,
+        steps: [
+          {
+            title: "Paso 1 · Datos Generales, Moneda y Partidas (Pestaña 1)",
+            desc: "Captura Cliente, Proyecto, Folio y Alcance (Solo suministro o Llave en mano). Configura Moneda (USD/MXN), consulta el T.C. DOF y sube o pega tu cotización de proveedor (PDF, Excel, CSV o Word) en el Analizador IA. Si necesitas entregas distintas por máquina, edita el campo opcional «Entrega opc.» debajo de cada unidad y ajusta márgenes GP o viáticos si aplica."
+          },
+          {
+            title: "Paso 2 · Anexos Técnicos y Redacción IA (Pestaña 2)",
+            desc: "Dicta por voz, escribe notas comerciales (ej. tiempos de entrega o opciones por partida) o sube un anexo técnico. El sistema redacta automáticamente las Notas de Excel, los Antecedentes/Alcance de Word y los textos de la Presentación Ejecutiva."
+          },
+          {
+            title: "Paso 3 · Diagrama / Render 3D y Exportación (Pestaña 3)",
+            desc: "Opcionalmente genera un diagrama o render 3D con IA, revisa que el semáforo de validación esté en verde y descarga de forma individual o en paquete ZIP tu Excel (.xlsm), Word (.docx) y PowerPoint (.pptx)."
+          },
+          {
+            title: "Guardar y retomar proyectos en la nube",
+            desc: "Usa 💾 Guardar arriba a la derecha para conservar la cotización completa (incluyendo el diagrama) y 📂 Abrir para consultarla o editarla después."
+          }
+        ],
+        tip: "💡 Tip práctico: Si dictas o pegas una lista de SKUs con semanas distintas por máquina y pides sumar margen (ej. +2 semanas), revisa que la columna «Entrega opc.» quede prellenada en Tab 1 antes de descargar el Word."
+      },
+      cabling: {
+        tag: "Módulo 2 · Guía Rápida",
+        title: "Cómo usar el Estudio de Cableado Estructurado (SCS)",
+        subtitle: "Flujo guiado en 4 pasos desde el plano arquitectónico hasta el BOM y documentos MTnet.",
+        accent: "#059669",
+        ctaText: "Abrir Estudio de Cableado ➔",
+        ctaHref: "/cabling",
+        external: false,
+        steps: [
+          {
+            title: "Paso 1 · Parámetros de Ingeniería y Plano Base",
+            desc: "Selecciona categoría de cable (Cat6 / Cat6A), marcas preferentes (Panduit, CommScope, Belden, charola Charofil), altura de montaje y moneda. Sube tu plano (PDF o DWG/DXF) y calibra la escala marcando dos puntos con medida conocida en metros."
+          },
+          {
+            title: "Paso 2 · Sembrado de Nodos, IDF y Ruteo 2D",
+            desc: "Coloca el rack IDF/MDF, siembra los nodos/salidas de red y marca columnas u obstáculos. Ejecuta el ruteo ortogonal a 90° bajo TIA-569 para calcular recorridos reales, metraje de cable, cajas de 305 m y charola por tramos de 3 m con accesorios."
+          },
+          {
+            title: "Paso 3 · Cotizador Financiero y Cruce con Mayoristas",
+            desc: "La ingeniería se convierte en partidas de material e instalación (Inst. SCS, Inst. Conduit). Puedes ajustar márgenes GP, T.C. DOF o cargar cotizaciones de distribuidores (Syscom, Anixter, Luger) para actualizar los costos reales del proyecto."
+          },
+          {
+            title: "Paso 4 · Redacción y Entregables Oficiales MTnet",
+            desc: "Revisa el alcance redactado y descarga el Excel con macros (.xlsm), la Propuesta Formal en Word (.docx) incluyendo el plano ruteado, y la Presentación Ejecutiva (.pptx)."
+          }
+        ],
+        tip: "💡 Tip práctico: Calibra bien una puerta o muro de referencia en el Paso 1 antes de rutear; de esa medida depende la precisión de cajas de cable, charola y soportes."
+      },
+      dc_physical: {
+        tag: "Módulo 3 · Guía Rápida",
+        title: "Cómo usar MTNet Datacenter (Infraestructura Física)",
+        subtitle: "Aplicación externa especializada en ingeniería física de Data Centers (TIA-942-C / BICSI 002-2024).",
+        accent: "#7C3AED",
+        ctaText: "Abrir MTNet Datacenter ↗",
+        ctaHref: "https://mtnet-dc-designer-rlmcotnh7q-uc.a.run.app/",
+        external: true,
+        steps: [
+          {
+            title: "Paso 1 · Cuestionario Progresivo de Sitio",
+            desc: "Registra dimensiones de sala, altitud del sitio, temperatura ASHRAE, capacidad kW requerida y nivel de redundancia deseado."
+          },
+          {
+            title: "Paso 2 · Plano 2D de Sala y Diagrama Unifilar",
+            desc: "Visualiza la distribución física de racks, pasillos fríos/calientes, equipos de precisión, UPS y el esquema eléctrico unifilar integrado."
+          },
+          {
+            title: "Paso 3 · Selección Multimarca y Estándares",
+            desc: "Consulta fichas y opciones alineadas a TIA-942-C y BICSI 002-2024 con equipamiento Schneider Electric, Vertiv y CPI."
+          },
+          {
+            title: "Paso 4 · Checklist de Visita, Memoria y Pre-BOM",
+            desc: "Genera la memoria de cálculo y el Pre-BOM técnico listo para llevarlo después al cotizador financiero del Módulo 1."
+          }
+        ],
+        tip: "💡 Nota: Este módulo abre en una pestaña independiente como servicio especializado de diseño físico."
+      }
+    };
+
+    function openModuleGuide(key) {
+      const g = MODULE_GUIDES[key];
+      const modal = document.getElementById("portal-guide-modal");
+      if (!g || !modal) return;
+      document.getElementById("pgm-tag").textContent = g.tag;
+      document.getElementById("pgm-tag").style.color = g.accent;
+      document.getElementById("pgm-title").textContent = g.title;
+      document.getElementById("pgm-subtitle").textContent = g.subtitle;
+      document.getElementById("pgm-tip").textContent = g.tip;
+      const cta = document.getElementById("pgm-cta");
+      cta.textContent = g.ctaText;
+      cta.href = g.ctaHref;
+      cta.style.background = g.accent;
+      if (g.external) {
+        cta.target = "_blank";
+        cta.rel = "noopener";
+      } else {
+        cta.removeAttribute("target");
+        cta.removeAttribute("rel");
+      }
+      document.getElementById("pgm-steps").innerHTML = g.steps.map((s, idx) => `
+        <div class="guide-step-card">
+          <div class="guide-step-num" style="background:${g.accent};">${idx + 1}</div>
+          <div>
+            <div style="font-family:var(--font-heading);font-weight:700;font-size:14px;color:#0F172A;margin-bottom:3px;">${s.title}</div>
+            <div style="font-size:12.5px;color:#475569;line-height:1.5;">${s.desc}</div>
+          </div>
+        </div>
+      `).join("");
+      modal.style.display = "flex";
+    }
+
+    function closeModuleGuide() {
+      const modal = document.getElementById("portal-guide-modal");
+      if (modal) modal.style.display = "none";
+    }
+
+    document.getElementById("portal-guide-modal").addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "portal-guide-modal") closeModuleGuide();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeModuleGuide();
+    });
+  </script>
 
   <script src="/assets/auth.js?v=20261203_v5" onerror="this.src='auth.js?v=20261203_v5'"></script>
 </body>
