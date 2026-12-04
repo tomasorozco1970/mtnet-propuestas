@@ -26,7 +26,14 @@ from validator import validate_proposal
 from diagrams import generate_architecture_diagram
 from ai_diagrams import AIDiagramError, ai_status, get_job, start_job, generate_ai_diagram_bytes, get_api_key
 from db import init_db, save_project, list_projects, get_project, delete_project
-from scs_engine import compute_scs_design, convert_scs_bom_to_mtnet_proposal, DEFAULT_SCS_CATALOG, match_multiple_supplier_quotes
+from scs_engine import (
+    compute_scs_design,
+    convert_scs_bom_to_mtnet_proposal,
+    DEFAULT_SCS_CATALOG,
+    match_multiple_supplier_quotes,
+    render_blueprint_to_canvas_png,
+    build_supplier_quote_review,
+)
 from auth import (
     OAUTH_STATE_COOKIE_NAME,
     SESSION_COOKIE_NAME,
@@ -763,15 +770,39 @@ def api_get_scs_catalog():
     return {"status": "ok", "catalog": DEFAULT_SCS_CATALOG}
 
 
+@app.post("/api/scs/render-plan")
+async def api_scs_render_plan(
+    file: UploadFile = File(...),
+    page_index: int = Form(0),
+):
+    """
+    Rasteriza un plano PDF, CAD DXF o imagen raster (PNG/JPG) a PNG base64
+    para cargarse como fondo real del canvas 2D de Cableado Estructurado.
+    """
+    filename = file.filename or "plano"
+    content = await _read_upload_limited(file)
+    try:
+        return await run_in_threadpool(render_blueprint_to_canvas_png, filename, content, page_index)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"No se pudo renderizar el plano '{filename}': {str(exc)}")
+
+
 @app.post("/api/scs/compute-design")
 def api_compute_scs_design(body: Dict[str, Any]):
     """
     Calcula el diseño de cableado estructurado bajo TIA-568 y TIA-569:
-    ruteo ortogonal a 90° esquivando columnas, dimensionamiento de escalerilla,
-    soportes cada 1.2-1.5m, cajas de cable de 305m y generación del BOM con pendientes.
+    ruteo ortogonal a 90° esquivando columnas, fusión de charola compartida,
+    cables individuales por enlace, dimensionamiento en U sugerido y trazabilidad del BOM.
     """
     try:
-        return compute_scs_design(body)
+        res = compute_scs_design(body)
+        if res.get("status") == "blocked_uncalibrated":
+            return JSONResponse(status_code=400, content=res)
+        return res
     except Exception as exc:
         import traceback
         traceback.print_exc()
@@ -781,30 +812,23 @@ def api_compute_scs_design(body: Dict[str, Any]):
 @app.post("/api/scs/match-quotes")
 def api_scs_match_quotes(body: Dict[str, Any]):
     """
-    Cruza el BOM actual con múltiples cotizaciones de distribuidores (Syscom, Anixter, Luger, etc.)
-    y actualiza los costos base unitarios con la mejor o última oferta de mayorista.
-    Además, guarda permanentemente las cotizaciones y SKUs en la Base de Conocimientos de SQLite.
+    Compara el BOM actual contra cotizaciones de distribuidores para revisión explícita
+    (SKU, unidad, moneda, vigencia, costo actual vs propuesto) SIN modificar costos
+    históricos automáticamente ni sobrescribir sin confirmación del usuario.
     """
     bom_items = body.get("bom_items", [])
     supplier_quotes = body.get("supplier_quotes", [])
-    updated_bom, summary = match_multiple_supplier_quotes(bom_items, supplier_quotes)
+    preview_only = bool(body.get("preview_only", False))
 
-    # Persistir en la base de conocimientos
-    try:
-        from db import save_knowledge_quote
-        for q in supplier_quotes:
-            s_name = str(q.get("supplier_name") or "Mayorista").strip()
-            f_name = str(q.get("filename") or "cotizacion").strip()
-            items_list = q.get("items") or []
-            if items_list:
-                save_knowledge_quote(s_name, f_name, items_list)
-    except Exception as exc:
-        print("Aviso: No se pudo persistir cotización en knowledge_quotes:", exc)
+    review_rows = build_supplier_quote_review(bom_items, supplier_quotes)
+    updated_bom, summary = match_multiple_supplier_quotes(bom_items, supplier_quotes)
 
     return {
         "status": "ok",
-        "bom_items": updated_bom,
+        "preview_only": preview_only,
+        "bom_items": bom_items if preview_only else updated_bom,
         "quotes_summary": summary,
+        "review_rows": review_rows,
     }
 
 

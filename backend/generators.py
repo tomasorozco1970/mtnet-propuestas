@@ -31,6 +31,10 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn, nsdecls
 import pptx
+from pptx.util import Pt as PptxPt, Inches as PptxInches
+from pptx.dml.color import RGBColor as PptxRGB
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 
 from pricing_engine import calculate_proposal
 from parsers import _reconstruct_flowing_paragraphs, _convert_licitacion_to_mtnet_proposal
@@ -1405,6 +1409,57 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     _replace_shape_text(_find_shape_by_name(s1, "Text 1"), cover_title)
     _replace_shape_text(_find_shape_by_name(s1, "Text 2"), cover_sub)
 
+    # Cubrir recuadro azul fijo #0057FA ("Nidec / Noviembre 2026" en Picture 5) con cliente y fecha dinámicos
+    _months_es = [
+        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+    ]
+    _months_en = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ]
+    _now = datetime.date.today()
+    _default_month_year = (
+        f"{_months_en[_now.month - 1]} {_now.year}"
+        if is_en
+        else f"{_months_es[_now.month - 1]} {_now.year}"
+    )
+    cover_client_label = str(annex_p.get("cover_client") or company or "Cliente").strip()[:38]
+    cover_date_label = str(annex_p.get("cover_date") or _default_month_year).strip()[:30]
+    try:
+        box_patch = s1.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            PptxInches(9.10),
+            PptxInches(6.35),
+            PptxInches(3.60),
+            PptxInches(0.68),
+        )
+        box_patch.fill.solid()
+        box_patch.fill.fore_color.rgb = PptxRGB(0, 87, 250)  # #0057FA exacto de Picture 5
+        box_patch.line.fill.background()
+        tf = box_patch.text_frame
+        tf.word_wrap = True
+        tf.margin_left = PptxInches(0.12)
+        tf.margin_top = PptxInches(0.06)
+        tf.margin_right = PptxInches(0.08)
+        tf.margin_bottom = PptxInches(0.04)
+        p1 = tf.paragraphs[0]
+        r1 = p1.add_run()
+        r1.text = cover_client_label
+        r1.font.name = "Aptos"
+        r1.font.size = PptxPt(15)
+        r1.font.bold = True
+        r1.font.color.rgb = PptxRGB(255, 255, 255)
+        p2 = tf.add_paragraph()
+        r2 = p2.add_run()
+        r2.text = cover_date_label
+        r2.font.name = "Aptos"
+        r2.font.size = PptxPt(11.5)
+        r2.font.bold = False
+        r2.font.color.rgb = PptxRGB(220, 232, 255)
+    except Exception:
+        pass
+
     # 2. SLIDE 2: Propuesta Integral
     s2 = slides[1]
     _replace_shape_text(_find_shape_by_name(s2, "Text 2"), "Executive Summary" if is_en else "Propuesta integral")
@@ -1742,6 +1797,7 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
     )
 
     keep_nidec_diagrams = bool(annex_p.get("keep_all_template_slides", False))
+    sldIdLst = prs.slides._sldIdLst
     if not keep_nidec_diagrams:
         # Si se generó o adjuntó el render hiperrealista / diagrama de arquitectura, conservamos Slide 6 (index 5)
         # Y SIEMPRE conservamos Slide 11 (index 10) que es la Justificación Tecnológica antes de Inversión Consolidada.
@@ -1751,12 +1807,161 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         else:
             indices_to_remove = [17, 16, 15, 14, 13, 9, 8, 7, 6, 5]
 
-        sldIdLst = prs.slides._sldIdLst
         for rem_idx in indices_to_remove:
             if rem_idx < len(sldIdLst):
                 rId = sldIdLst[rem_idx].rId
                 prs.part.drop_rel(rId)
                 del sldIdLst[rem_idx]
+
+    # Desglose completo en diapositiva(s) de Detalle de Inversión cuando hay más de 4 partidas activas
+    if len(active_items) > 4:
+        chunk_size = 9
+        total_chunks = (len(active_items) + chunk_size - 1) // chunk_size
+        try:
+            seq_insert_pos = list(prs.slides).index(s13)
+        except Exception:
+            seq_insert_pos = max(0, len(sldIdLst) - 1)  # Justo antes del slide final ("Secuencia recomendada")
+        blank_layout = prs.slide_layouts[min(6, len(prs.slide_layouts) - 1)]
+
+        for chunk_idx in range(total_chunks):
+            chunk = active_items[chunk_idx * chunk_size : (chunk_idx + 1) * chunk_size]
+            d_slide = prs.slides.add_slide(blank_layout)
+
+            # Fondo claro limpio MTnet
+            bg = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0), PptxInches(0), PptxInches(13.333), PptxInches(7.5))
+            bg.fill.solid()
+            bg.fill.fore_color.rgb = PptxRGB(248, 250, 252)
+            bg.line.fill.background()
+
+            # Banda superior corporativa
+            top_bar = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0), PptxInches(0), PptxInches(13.333), PptxInches(0.95))
+            top_bar.fill.solid()
+            top_bar.fill.fore_color.rgb = PptxRGB(0, 39, 129)  # #002781
+            top_bar.line.fill.background()
+
+            accent_strip = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0), PptxInches(0.95), PptxInches(13.333), PptxInches(0.06))
+            accent_strip.fill.solid()
+            accent_strip.fill.fore_color.rgb = PptxRGB(7, 90, 255)  # #075AFF
+            accent_strip.line.fill.background()
+
+            title_box = d_slide.shapes.add_textbox(PptxInches(0.55), PptxInches(0.16), PptxInches(8.5), PptxInches(0.65))
+            t_tf = title_box.text_frame
+            t_p = t_tf.paragraphs[0]
+            t_r = t_p.add_run()
+            t_r.text = (
+                f"Itemized Investment Breakdown ({chunk_idx + 1}/{total_chunks})"
+                if is_en
+                else f"Detalle de Inversión · Desglose de Partidas ({chunk_idx + 1}/{total_chunks})"
+            )
+            t_r.font.name = "Aptos"
+            t_r.font.size = PptxPt(20)
+            t_r.font.bold = True
+            t_r.font.color.rgb = PptxRGB(255, 255, 255)
+
+            sub_box = d_slide.shapes.add_textbox(PptxInches(9.0), PptxInches(0.24), PptxInches(3.8), PptxInches(0.5))
+            s_tf = sub_box.text_frame
+            s_p = s_tf.paragraphs[0]
+            s_p.alignment = PP_ALIGN.RIGHT
+            s_r = s_p.add_run()
+            s_r.text = f"{company.upper()} · {meta.get('quote_id', '')} ({currency})"
+            s_r.font.name = "Aptos"
+            s_r.font.size = PptxPt(11)
+            s_r.font.bold = True
+            s_r.font.color.rgb = PptxRGB(191, 219, 254)
+
+            is_last_chunk = chunk_idx == total_chunks - 1
+            n_rows = len(chunk) + 1 + (1 if is_last_chunk else 0)
+            tbl_shape = d_slide.shapes.add_table(
+                n_rows, 5,
+                PptxInches(0.5), PptxInches(1.22),
+                PptxInches(12.33), PptxInches(min(5.55, 0.50 + 0.52 * (n_rows - 1))),
+            )
+            tbl = tbl_shape.table
+            col_widths = [PptxInches(0.95), PptxInches(2.15), PptxInches(5.63), PptxInches(1.60), PptxInches(2.00)]
+            for ci, cw in enumerate(col_widths):
+                tbl.columns[ci].width = cw
+
+            headers = (
+                ["Code", "Brand / SKU", "Description", "Qty / Unit", f"Amount ({currency})"]
+                if is_en
+                else ["Partida", "Marca / SKU", "Descripción Técnica", "Cant. / Unid.", f"Importe ({currency})"]
+            )
+            for ci, h_txt in enumerate(headers):
+                cell = tbl.cell(0, ci)
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = PptxRGB(7, 90, 255)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                p = cell.text_frame.paragraphs[0]
+                p.alignment = PP_ALIGN.RIGHT if ci == 4 else (PP_ALIGN.CENTER if ci in (0, 3) else PP_ALIGN.LEFT)
+                r = p.add_run()
+                r.text = h_txt
+                r.font.name = "Aptos"
+                r.font.size = PptxPt(10.5)
+                r.font.bold = True
+                r.font.color.rgb = PptxRGB(255, 255, 255)
+
+            for ri, it in enumerate(chunk, start=1):
+                bg_rgb = PptxRGB(255, 255, 255) if ri % 2 == 1 else PptxRGB(242, 246, 251)
+                first_desc = str(it.get("description", "")).splitlines()[0].strip()
+                qty_val = float(it.get("qty", 0) or 0)
+                qty_fmt = f"{int(qty_val)}" if qty_val.is_integer() else f"{qty_val:.1f}"
+                row_vals = [
+                    str(it.get("code") or f"1.{chunk_idx * chunk_size + ri}"),
+                    f"{str(it.get('vendor', '')).strip()}\n{str(it.get('part_number', '')).strip()}".strip(),
+                    first_desc[:105] + ("…" if len(first_desc) > 105 else ""),
+                    f"{qty_fmt} {it.get('unit', 'pza')}",
+                    f"${float(it.get('amount', 0) or 0):,.2f}",
+                ]
+                for ci, val in enumerate(row_vals):
+                    cell = tbl.cell(ri, ci)
+                    cell.fill.solid()
+                    cell.fill.fore_color.rgb = bg_rgb
+                    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                    p = cell.text_frame.paragraphs[0]
+                    p.alignment = PP_ALIGN.RIGHT if ci == 4 else (PP_ALIGN.CENTER if ci in (0, 3) else PP_ALIGN.LEFT)
+                    r = p.add_run()
+                    r.text = val
+                    r.font.name = "Aptos"
+                    r.font.size = PptxPt(9.5 if ci == 2 else 10)
+                    r.font.bold = ci in (0, 4)
+                    r.font.color.rgb = PptxRGB(28, 40, 56)
+
+            if is_last_chunk:
+                tot_row = len(chunk) + 1
+                sub_val = float(calc.get("subtotal_sale", 0) or 0)
+                for ci in range(5):
+                    cell = tbl.cell(tot_row, ci)
+                    cell.fill.solid()
+                    cell.fill.fore_color.rgb = PptxRGB(0, 39, 129)
+                    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                    p = cell.text_frame.paragraphs[0]
+                    p.alignment = PP_ALIGN.RIGHT if ci in (3, 4) else PP_ALIGN.LEFT
+                    r = p.add_run()
+                    if ci == 2:
+                        r.text = f"SUBTOTAL ({currency}) — Before 16% VAT" if is_en else f"SUBTOTAL INVERSIÓN ({currency}) — Antes de IVA (16%)"
+                    elif ci == 4:
+                        r.text = f"${sub_val:,.2f}"
+                    else:
+                        r.text = ""
+                    r.font.name = "Aptos"
+                    r.font.size = PptxPt(10.5)
+                    r.font.bold = True
+                    r.font.color.rgb = PptxRGB(255, 255, 255)
+
+            # Pie corporativo discreto
+            foot_box = d_slide.shapes.add_textbox(PptxInches(0.5), PptxInches(6.95), PptxInches(12.33), PptxInches(0.35))
+            f_p = foot_box.text_frame.paragraphs[0]
+            f_r = f_p.add_run()
+            f_r.text = f"MTnet · Propuesta {meta.get('quote_id', '')} · {len(active_items)} partidas cotizadas"
+            f_r.font.name = "Aptos"
+            f_r.font.size = PptxPt(9)
+            f_r.font.color.rgb = PptxRGB(99, 112, 131)
+
+            # Mover esta diapositiva justo antes de Secuencia Recomendada (seq_insert_pos)
+            new_sld_el = sldIdLst[-1]
+            sldIdLst.remove(new_sld_el)
+            sldIdLst.insert(seq_insert_pos, new_sld_el)
+            seq_insert_pos += 1
 
     out = io.BytesIO()
     prs.save(out)

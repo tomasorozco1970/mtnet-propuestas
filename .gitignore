@@ -1,6 +1,7 @@
 .env
 env.yaml
 projects.db
+respaldos_ia/
 __pycache__/
 *.pyc
 .DS_Store

@@ -179,25 +179,33 @@ let scsDesignState = {
     include_fiber: false,
     fiber_links_count: 2,
     scale_px_per_meter: 25.0,
+    scale_verified: false,
+    design_mode: "plan", // "plan" | "manual"
+    manual_width_m: 0,
+    manual_length_m: 0,
   },
-  idf: { x: 120, y: 140, name: "IDF Cuarto de Telecomunicaciones" },
-  nodes: [
-    { id: "N-01", x: 260, y: 140, ports: 2, type: "Datos + Voz", area: "Operaciones" },
-    { id: "N-02", x: 440, y: 140, ports: 2, type: "Datos + Voz", area: "Operaciones" },
-    { id: "N-03", x: 620, y: 220, ports: 4, type: "Estación Ejecutiva", area: "Dirección" },
-    { id: "N-04", x: 380, y: 340, ports: 1, type: "AP WiFi Techo", area: "Pasillo Central" },
-    { id: "N-05", x: 580, y: 440, ports: 2, type: "Datos", area: "Sala de Juntas" },
-    { id: "N-06", x: 800, y: 440, ports: 1, type: "CCTV IP", area: "Acceso Lateral" },
+  idf: { id: "IDF-01", x: 120, y: 150, name: "IDF Principal", role: "IDF", existing: true },
+  cabinets: [
+    { id: "IDF-01", x: 120, y: 150, name: "IDF Principal", role: "IDF", existing: true },
   ],
-  obstacles: [
-    { x: 340, y: 210, w: 40, h: 40, name: "Columna C1" },
-    { x: 520, y: 210, w: 40, h: 40, name: "Columna C2" },
-    { x: 700, y: 210, w: 40, h: 40, name: "Columna C3" },
-    { x: 340, y: 390, w: 40, h: 40, name: "Columna C4" },
-    { x: 520, y: 390, w: 40, h: 40, name: "Columna C5" },
-  ],
+  nodes: [],
+  obstacles: [],
   rawDesignResult: null,
+  previousTraceNodes: {},
+  backgroundImageUrl: "",
+  backgroundMeta: null, // { filename, format, page_count, page_index, width, height }
+  calibrationBar: null, // { p1, p2, meters }
+  manualBox: null, // { x, y, w, h, width_m, length_m }
+  customArchUpload: false,
 };
+
+let backgroundImageObj = null;
+let defaultNodePorts = 2;
+let selectedElement = null; // { kind: "node"|"cabinet"|"obstacle", index: number }
+let calibrationClicks = [];
+let draggedWaypoint = null; // { nodeIndex, vertexIndex }
+let pendingReviewRows = [];
+let pendingQuotesSummary = [];
 
 // Canvas
 let canvas = null;
@@ -212,6 +220,8 @@ document.addEventListener("DOMContentLoaded", () => {
     initCanvasEvents();
     drawPlan();
   }
+  updateScaleUI();
+  setDefaultNodePorts(2);
 
   // Inicializar estado del cotizador financiero
   isSuppressingTouch = true;
@@ -239,19 +249,36 @@ function goToStep(step) {
   if (step === 2 && canvas) {
     setTimeout(() => {
       drawPlan();
+      renderCanvasInspector();
+      renderCabinetRecommendations();
     }, 50);
   } else if (step === 3) {
     if (appState.items.length === 0) {
-      calculateRoutingAndBOM();
+      calculateRoutingAndBOM(true);
     } else {
       recalculate();
+      renderTraceabilityAuditPanel();
     }
+  } else if (step === 4) {
+    drawPlan();
+    if (!scsDesignState.customArchUpload) {
+      captureRoutedPlanToState(false);
+    } else {
+      refreshDeliverablesArchPreview();
+    }
+    renderDeliverablesLiveSummary();
   }
 }
 
 function setTool(tool) {
   currentTool = tool;
-  const tools = ["select", "idf", "node", "obstacle"];
+  if (tool !== "calibrate") {
+    calibrationClicks = [];
+  } else {
+    calibrationClicks = [];
+    showToast("Haz clic en el Punto A y luego en el Punto B de una medida conocida del plano.");
+  }
+  const tools = ["select", "calibrate", "cabinet", "node", "obstacle", "edit_tray"];
   tools.forEach((t) => {
     const el = document.getElementById(`tool-${t}`);
     if (el) {
@@ -259,81 +286,404 @@ function setTool(tool) {
       else el.classList.remove("active");
     }
   });
+  drawPlan();
 }
 
 // ---------------------------------------------------------------------------
 // Canvas 2D: Ruteo Ortogonal a 90° con Evasión de Columnas
 // ---------------------------------------------------------------------------
+function setSurveyMode(mode) {
+  scsDesignState.params.design_mode = mode === "manual" ? "manual" : "plan";
+  const btnPlan = document.getElementById("btn-mode-plan");
+  const btnMan = document.getElementById("btn-mode-manual");
+  const panelPlan = document.getElementById("panel-mode-plan");
+  const panelMan = document.getElementById("panel-mode-manual");
+  if (btnPlan) btnPlan.classList.toggle("active", mode !== "manual");
+  if (btnMan) btnMan.classList.toggle("active", mode === "manual");
+  if (panelPlan) panelPlan.style.display = mode !== "manual" ? "block" : "none";
+  if (panelMan) panelMan.style.display = mode === "manual" ? "block" : "none";
+  updateScaleUI();
+}
+
+function applyManualDimensions() {
+  const wM = parseFloat(document.getElementById("scs-manual-width")?.value || 0);
+  const lM = parseFloat(document.getElementById("scs-manual-length")?.value || 0);
+  if (!wM || wM <= 0 || !lM || lM <= 0) {
+    showToast("⚠️ Captura Ancho y Largo válidos en metros (mayores a 0).");
+    return;
+  }
+  const cw = canvas ? canvas.width : 1200;
+  const ch = canvas ? canvas.height : 590;
+  const padX = 100;
+  const padY = 80;
+  const pxPerM = Math.min((cw - padX) / wM, (ch - padY) / lM);
+  const boxW = Math.round(wM * pxPerM);
+  const boxH = Math.round(lM * pxPerM);
+  const boxX = Math.round((cw - boxW) / 2);
+  const boxY = Math.round((ch - boxH) / 2);
+
+  scsDesignState.params.design_mode = "manual";
+  scsDesignState.params.manual_width_m = wM;
+  scsDesignState.params.manual_length_m = lM;
+  scsDesignState.params.scale_px_per_meter = Math.round(pxPerM * 100) / 100;
+  scsDesignState.params.scale_verified = true;
+  scsDesignState.manualBox = { x: boxX, y: boxY, w: boxW, h: boxH, width_m: wM, length_m: lM };
+  scsDesignState.backgroundImageUrl = "";
+  scsDesignState.backgroundMeta = null;
+  backgroundImageObj = null;
+
+  // Ubicar gabinete principal dentro del perímetro si quedó fuera
+  if (scsDesignState.cabinets.length > 0) {
+    const c0 = scsDesignState.cabinets[0];
+    if (c0.x < boxX || c0.x > boxX + boxW || c0.y < boxY || c0.y > boxY + boxH) {
+      c0.x = boxX + 35;
+      c0.y = boxY + 45;
+      scsDesignState.idf = c0;
+    }
+  }
+
+  const manLbl = document.getElementById("scs-manual-scale-status");
+  if (manLbl) {
+    manLbl.textContent = `✓ Área verificada: ${wM}m × ${lM}m (${scsDesignState.params.scale_px_per_meter} px/m)`;
+    manLbl.style.color = "#059669";
+  }
+  updateScaleUI();
+  drawPlan();
+  refreshLiveCanvasPreview();
+  showToast(`✅ Escala manual fijada: ${wM} m × ${lM} m (${scsDesignState.params.scale_px_per_meter} px/m).`);
+}
+
+function updateScaleUI() {
+  const verified = !!scsDesignState.params.scale_verified;
+  const pxM = parseFloat(scsDesignState.params.scale_px_per_meter || 25);
+  const step1Pill = document.getElementById("step1-scale-pill");
+  if (step1Pill) {
+    if (verified) {
+      step1Pill.textContent = scsDesignState.params.design_mode === "manual"
+        ? `✅ Levantamiento manual verificado (${scsDesignState.params.manual_width_m}×${scsDesignState.params.manual_length_m} m · ${pxM.toFixed(1)} px/m)`
+        : `✅ Escala calibrada (${pxM.toFixed(1)} px/m)`;
+      step1Pill.style.color = "#059669";
+    } else {
+      step1Pill.textContent = "⚠️ Escala: Pendiente de verificar";
+      step1Pill.style.color = "#B45309";
+    }
+  }
+
+  const banner = document.getElementById("canvas-scale-banner");
+  if (banner) {
+    if (verified) {
+      banner.style.background = "#ECFDF5";
+      banner.style.borderColor = "#A7F3D0";
+      banner.style.borderLeftColor = "#059669";
+      banner.style.color = "#065F46";
+      banner.innerHTML = `
+        <div>
+          <strong>✅ Escala verificada (${pxM.toFixed(2)} px/m):</strong> ${scsDesignState.params.design_mode === "manual" ? `Levantamiento manual ${scsDesignState.params.manual_width_m} m × ${scsDesignState.params.manual_length_m} m` : "Plano calibrado con medida real"}. Todas las longitudes y el BOM se calculan con precisión métrica.
+        </div>
+        <button type="button" class="btn btn-secondary btn-xs" onclick="setTool('calibrate')" style="background:#FFFFFF;border-color:#10B981;color:#065F46;">
+          📏 Recalibrar
+        </button>
+      `;
+    } else {
+      banner.style.background = "#FFFBEB";
+      banner.style.borderColor = "#FDE68A";
+      banner.style.borderLeftColor = "#D97706";
+      banner.style.color = "#92400E";
+      banner.innerHTML = `
+        <div>
+          <strong>⚠️ Escala aún no verificada:</strong> Puedes dibujar nodos, gabinetes y obstáculos en el lienzo, pero debes usar <strong>📏 Calibrar Escala (2 pts)</strong> o definir dimensiones en <em>Levantamiento Manual</em> antes de cerrar cantidades del BOM.
+        </div>
+        <button type="button" class="btn btn-secondary btn-xs" onclick="setTool('calibrate')" style="background:#FFFFFF;border-color:#F59E0B;color:#92400E;font-weight:700;">
+          📏 Calibrar Escala Ahora
+        </button>
+      `;
+    }
+  }
+}
+
+function setDefaultNodePorts(val, fromCustomInput = false) {
+  const n = Math.max(1, Math.min(96, parseInt(val || 2, 10) || 2));
+  defaultNodePorts = n;
+  [1, 2, 3, 4].forEach((k) => {
+    const el = document.getElementById(`port-preset-${k}`);
+    if (el) el.classList.toggle("active", !fromCustomInput && n === k);
+  });
+  const inp = document.getElementById("default-node-ports-n");
+  if (inp && !fromCustomInput) inp.value = n;
+}
+
+function _getCanvasCoords(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  return {
+    x: (e.clientX - rect.left) * scaleX,
+    y: (e.clientY - rect.top) * scaleY,
+  };
+}
+
+function _distToSegment(px, py, x1, y1, x2, y2) {
+  const l2 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
+  if (l2 === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+}
+
 function initCanvasEvents() {
   canvas.addEventListener("mousedown", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = _getCanvasCoords(e);
 
-    if (currentTool === "idf") {
-      scsDesignState.idf = { x: Math.round(x), y: Math.round(y), name: "IDF Principal" };
+    // Herramienta de calibración de 2 puntos
+    if (currentTool === "calibrate") {
+      calibrationClicks.push([Math.round(x), Math.round(y)]);
       drawPlan();
-      setTool("select");
+      if (calibrationClicks.length === 2) {
+        const [p1, p2] = calibrationClicks;
+        const pxDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+        if (pxDist < 10) {
+          calibrationClicks = [];
+          showToast("⚠️ Selecciona dos puntos separados para calibrar la escala.");
+          drawPlan();
+          return;
+        }
+        const rawMeters = prompt(`Distancia en pantalla: ${Math.round(pxDist)} px.\n¿Cuántos METROS REALES mide este tramo en el plano?`, "10");
+        calibrationClicks = [];
+        const realM = parseFloat(rawMeters || "0");
+        if (realM > 0) {
+          scsDesignState.params.scale_px_per_meter = Math.round((pxDist / realM) * 100) / 100;
+          scsDesignState.params.scale_verified = true;
+          scsDesignState.params.design_mode = "plan";
+          scsDesignState.calibrationBar = { p1, p2, meters: realM };
+          updateScaleUI();
+          drawPlan();
+          refreshLiveCanvasPreview();
+          showToast(`✅ Escala calibrada: ${scsDesignState.params.scale_px_per_meter} px/m (${realM} m verificados).`);
+          setTool("select");
+        } else {
+          drawPlan();
+        }
+      }
       return;
     }
 
-    if (currentTool === "node") {
-      const nextNum = scsDesignState.nodes.length + 1;
-      scsDesignState.nodes.push({
-        id: `N-${nextNum < 10 ? "0" + nextNum : nextNum}`,
+    // Herramienta poner gabinete MDF / IDF / TE
+    if (currentTool === "cabinet") {
+      const role = document.getElementById("new-cabinet-role")?.value || "IDF";
+      const existingRoleCount = scsDesignState.cabinets.filter((c) => c.role === role).length + 1;
+      const cabId = `${role}-${existingRoleCount < 10 ? "0" + existingRoleCount : existingRoleCount}`;
+      const newCab = {
+        id: cabId,
+        name: role === "TE" ? `TE Gabinete ${existingRoleCount}` : `${role} ${existingRoleCount}`,
+        role,
         x: Math.round(x),
         y: Math.round(y),
-        ports: 2,
+        existing: role === "MDF",
+      };
+      scsDesignState.cabinets.push(newCab);
+      scsDesignState.idf = scsDesignState.cabinets[0];
+      selectedElement = { kind: "cabinet", index: scsDesignState.cabinets.length - 1 };
+      drawPlan();
+      renderCanvasInspector();
+      refreshLiveCanvasPreview();
+      return;
+    }
+
+    // Herramienta sembrar nodo (1p, 2p, 3p, 4p, N)
+    if (currentTool === "node") {
+      const nextNum = scsDesignState.nodes.length + 1;
+      const nodeId = `W-${nextNum < 10 ? "0" + nextNum : nextNum}`;
+      const nearestCab = _findNearestCabinet(x, y);
+      scsDesignState.nodes.push({
+        id: nodeId,
+        port_prefix: nodeId,
+        cabinet_id: nearestCab ? nearestCab.id : "IDF-01",
+        x: Math.round(x),
+        y: Math.round(y),
+        ports: defaultNodePorts,
         type: "Datos + Voz",
         area: "Área de Trabajo",
       });
+      selectedElement = { kind: "node", index: scsDesignState.nodes.length - 1 };
       drawPlan();
+      renderCanvasInspector();
+      refreshLiveCanvasPreview();
       return;
     }
 
+    // Herramienta columna / muro obstáculo
     if (currentTool === "obstacle") {
       const nextC = scsDesignState.obstacles.length + 1;
       scsDesignState.obstacles.push({
-        x: Math.round(x - 20),
-        y: Math.round(y - 20),
-        w: 40,
-        h: 40,
+        x: Math.round(x - 18),
+        y: Math.round(y - 18),
+        w: 36,
+        h: 36,
         name: `Columna C${nextC}`,
       });
+      selectedElement = { kind: "obstacle", index: scsDesignState.obstacles.length - 1 };
       drawPlan();
+      renderCanvasInspector();
+      refreshLiveCanvasPreview();
       return;
     }
 
-    if (currentTool === "select") {
-      const dIdf = Math.hypot(scsDesignState.idf.x - x, scsDesignState.idf.y - y);
-      if (dIdf < 18) {
-        isDragging = true;
-        draggedItem = scsDesignState.idf;
-        return;
+    // Herramienta editar trayectoria de escalerilla (mover codos o insertar vértice)
+    if (currentTool === "edit_tray") {
+      const rnList = (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) || [];
+      for (let rn of rnList) {
+        const nodeIdx = scsDesignState.nodes.findIndex((n) => n.id === rn.id);
+        if (nodeIdx < 0 || !rn.path || rn.path.length < 2) continue;
+        // 1) Verificar si tocó un vértice intermedio existente (codo)
+        for (let vi = 1; vi < rn.path.length - 1; vi++) {
+          if (Math.hypot(rn.path[vi][0] - x, rn.path[vi][1] - y) <= 13) {
+            if (!scsDesignState.nodes[nodeIdx].custom_path) {
+              scsDesignState.nodes[nodeIdx].custom_path = rn.path.map((p) => [p[0], p[1]]);
+            }
+            draggedWaypoint = { nodeIndex: nodeIdx, vertexIndex: vi };
+            selectedElement = { kind: "node", index: nodeIdx };
+            isDragging = true;
+            renderCanvasInspector();
+            return;
+          }
+        }
       }
-      for (let n of scsDesignState.nodes) {
-        if (Math.hypot(n.x - x, n.y - y) < 14) {
+      // 2) Si tocó sobre un segmento de charola, insertar codo editable ahí
+      for (let rn of rnList) {
+        const nodeIdx = scsDesignState.nodes.findIndex((n) => n.id === rn.id);
+        if (nodeIdx < 0 || !rn.path || rn.path.length < 2) continue;
+        for (let si = 0; si < rn.path.length - 1; si++) {
+          const d = _distToSegment(x, y, rn.path[si][0], rn.path[si][1], rn.path[si + 1][0], rn.path[si + 1][1]);
+          if (d <= 9) {
+            const pts = rn.path.map((p) => [p[0], p[1]]);
+            pts.splice(si + 1, 0, [Math.round(x), Math.round(y)]);
+            scsDesignState.nodes[nodeIdx].custom_path = pts;
+            draggedWaypoint = { nodeIndex: nodeIdx, vertexIndex: si + 1 };
+            selectedElement = { kind: "node", index: nodeIdx };
+            isDragging = true;
+            drawPlan();
+            renderCanvasInspector();
+            refreshLiveCanvasPreview();
+            return;
+          }
+        }
+      }
+    }
+
+    // Herramienta select: mover gabinetes, nodos, obstáculos o codos
+    if (currentTool === "select") {
+      // Codos de rutas custom existentes
+      const rnList = (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) || [];
+      for (let rn of rnList) {
+        const nodeIdx = scsDesignState.nodes.findIndex((n) => n.id === rn.id);
+        if (nodeIdx < 0 || !rn.path) continue;
+        for (let vi = 1; vi < rn.path.length - 1; vi++) {
+          if (Math.hypot(rn.path[vi][0] - x, rn.path[vi][1] - y) <= 10) {
+            if (!scsDesignState.nodes[nodeIdx].custom_path) {
+              scsDesignState.nodes[nodeIdx].custom_path = rn.path.map((p) => [p[0], p[1]]);
+            }
+            draggedWaypoint = { nodeIndex: nodeIdx, vertexIndex: vi };
+            selectedElement = { kind: "node", index: nodeIdx };
+            isDragging = true;
+            renderCanvasInspector();
+            return;
+          }
+        }
+      }
+
+      for (let ci = 0; ci < scsDesignState.cabinets.length; ci++) {
+        const c = scsDesignState.cabinets[ci];
+        if (Math.hypot(c.x - x, c.y - y) < 20) {
           isDragging = true;
-          draggedItem = n;
+          draggedItem = c;
+          selectedElement = { kind: "cabinet", index: ci };
+          drawPlan();
+          renderCanvasInspector();
           return;
         }
       }
+      for (let ni = 0; ni < scsDesignState.nodes.length; ni++) {
+        const n = scsDesignState.nodes[ni];
+        if (Math.hypot(n.x - x, n.y - y) < 16) {
+          isDragging = true;
+          draggedItem = n;
+          selectedElement = { kind: "node", index: ni };
+          drawPlan();
+          renderCanvasInspector();
+          return;
+        }
+      }
+      for (let oi = 0; oi < scsDesignState.obstacles.length; oi++) {
+        const obs = scsDesignState.obstacles[oi];
+        if (x >= obs.x && x <= obs.x + obs.w && y >= obs.y && y <= obs.y + obs.h) {
+          isDragging = true;
+          draggedItem = obs;
+          draggedItem._dragOffsetX = x - obs.x;
+          draggedItem._dragOffsetY = y - obs.y;
+          selectedElement = { kind: "obstacle", index: oi };
+          drawPlan();
+          renderCanvasInspector();
+          return;
+        }
+      }
+      selectedElement = null;
+      drawPlan();
+      renderCanvasInspector();
     }
   });
 
   canvas.addEventListener("mousemove", (e) => {
-    if (isDragging && draggedItem) {
-      const rect = canvas.getBoundingClientRect();
-      draggedItem.x = Math.round(e.clientX - rect.left);
-      draggedItem.y = Math.round(e.clientY - rect.top);
+    if (!isDragging) return;
+    const { x, y } = _getCanvasCoords(e);
+    if (draggedWaypoint) {
+      const node = scsDesignState.nodes[draggedWaypoint.nodeIndex];
+      if (node && node.custom_path && node.custom_path[draggedWaypoint.vertexIndex]) {
+        node.custom_path[draggedWaypoint.vertexIndex] = [Math.round(x), Math.round(y)];
+        drawPlan();
+      }
+      return;
+    }
+    if (draggedItem) {
+      if (draggedItem._dragOffsetX !== undefined) {
+        draggedItem.x = Math.round(x - draggedItem._dragOffsetX);
+        draggedItem.y = Math.round(y - draggedItem._dragOffsetY);
+      } else {
+        draggedItem.x = Math.round(x);
+        draggedItem.y = Math.round(y);
+      }
       drawPlan();
     }
   });
 
   canvas.addEventListener("mouseup", () => {
+    const moved = isDragging && (draggedItem || draggedWaypoint);
+    if (draggedItem) {
+      delete draggedItem._dragOffsetX;
+      delete draggedItem._dragOffsetY;
+    }
     isDragging = false;
     draggedItem = null;
+    draggedWaypoint = null;
+    if (moved) {
+      scsDesignState.idf = scsDesignState.cabinets[0] || scsDesignState.idf;
+      refreshLiveCanvasPreview();
+    }
   });
+}
+
+function _findNearestCabinet(x, y) {
+  const cabs = scsDesignState.cabinets || [];
+  if (!cabs.length) return null;
+  let best = cabs[0];
+  let bestD = Infinity;
+  for (let c of cabs) {
+    const d = Math.abs(c.x - x) + Math.abs(c.y - y);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
 }
 
 function drawPlan() {
@@ -344,42 +694,80 @@ function drawPlan() {
   ctx.fillStyle = "#0F172A";
   ctx.fillRect(0, 0, w, h);
 
-  // Grilla
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
-  ctx.lineWidth = 1;
-  const gridStep = scsDesignState.params.scale_px_per_meter || 25;
-  for (let x = 0; x < w; x += gridStep) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
-    ctx.stroke();
+  // 1) Plano real cargado (PDF / DXF / Imagen) o área manual con medidas reales
+  if (backgroundImageObj && backgroundImageObj.complete && backgroundImageObj.naturalWidth > 0) {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, w, h);
+    const scale = Math.min(w / backgroundImageObj.naturalWidth, h / backgroundImageObj.naturalHeight);
+    const dw = backgroundImageObj.naturalWidth * scale;
+    const dh = backgroundImageObj.naturalHeight * scale;
+    const dx = (w - dw) / 2;
+    const dy = (h - dh) / 2;
+    ctx.drawImage(backgroundImageObj, dx, dy, dw, dh);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.08)";
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    // Grilla métrica limpia
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.lineWidth = 1;
+    const gridStep = Math.max(12, Math.min(80, scsDesignState.params.scale_px_per_meter || 25));
+    for (let x = 0; x < w; x += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y < h; y += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    if (scsDesignState.manualBox) {
+      const mb = scsDesignState.manualBox;
+      ctx.strokeStyle = "#38BDF8";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(mb.x, mb.y, mb.w, mb.h);
+      ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
+      ctx.fillRect(mb.x, mb.y, mb.w, mb.h);
+      ctx.fillStyle = "#38BDF8";
+      ctx.font = "bold 12px 'Space Grotesk', sans-serif";
+      ctx.fillText(`Área Levantamiento Manual: ${mb.width_m} m × ${mb.length_m} m`, mb.x + 8, mb.y - 8);
+    }
   }
-  for (let y = 0; y < h; y += gridStep) {
+
+  // Barra de calibración de escala (si existe o está en progreso)
+  if (scsDesignState.calibrationBar) {
+    const { p1, p2, meters } = scsDesignState.calibrationBar;
+    ctx.strokeStyle = "#F59E0B";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
+    ctx.moveTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
     ctx.stroke();
+    ctx.setLineDash([]);
+    const mx = (p1[0] + p2[0]) / 2;
+    const my = (p1[1] + p2[1]) / 2;
+    ctx.fillStyle = "#FEF3C7";
+    ctx.fillRect(mx - 36, my - 11, 72, 18);
+    ctx.fillStyle = "#92400E";
+    ctx.font = "bold 10.5px 'Space Grotesk', sans-serif";
+    ctx.fillText(`📏 ${meters} m`, mx - 28, my + 2);
+  }
+  for (let pt of calibrationClicks) {
+    ctx.fillStyle = "#F59E0B";
+    ctx.beginPath();
+    ctx.arc(pt[0], pt[1], 7, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // Muros perimetrales
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
-  ctx.lineWidth = 4;
-  ctx.strokeRect(60, 60, w - 120, h - 120);
-
-  // Pasillo central
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(60, 270);
-  ctx.lineTo(w - 60, 270);
-  ctx.moveTo(60, 310);
-  ctx.lineTo(w - 60, 310);
-  ctx.stroke();
-
-  // Columnas prohibidas
-  for (let obs of scsDesignState.obstacles) {
-    ctx.fillStyle = "rgba(239, 68, 68, 0.35)";
-    ctx.strokeStyle = "#EF4444";
-    ctx.lineWidth = 2;
+  // Columnas / obstáculos
+  scsDesignState.obstacles.forEach((obs, oi) => {
+    const isSel = selectedElement && selectedElement.kind === "obstacle" && selectedElement.index === oi;
+    ctx.fillStyle = "rgba(239, 68, 68, 0.42)";
+    ctx.strokeStyle = isSel ? "#FACC15" : "#EF4444";
+    ctx.lineWidth = isSel ? 3 : 2;
     ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
     ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
 
@@ -390,107 +778,278 @@ function drawPlan() {
     ctx.lineTo(obs.x, obs.y + obs.h);
     ctx.stroke();
 
-    ctx.fillStyle = "#F87171";
-    ctx.font = "10px 'Space Grotesk', sans-serif";
-    ctx.fillText(obs.name || "Columna", obs.x + 2, obs.y - 4);
-  }
+    ctx.fillStyle = "#EF4444";
+    ctx.font = "bold 10.5px 'Space Grotesk', sans-serif";
+    ctx.fillText(obs.name || "Columna", obs.x + 2, obs.y - 5);
+  });
 
-  // Escalerilla a 90°
+  // Escalerilla única (tramos compartidos fusionados en azul + enlaces en verde)
   if (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) {
-    ctx.strokeStyle = "#0057FE";
-    ctx.lineWidth = 6;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "miter";
-
-    for (let rn of scsDesignState.rawDesignResult.routed_nodes) {
-      const path = rn.path;
-      if (path && path.length > 1) {
+    const uSegs = scsDesignState.rawDesignResult.unique_tray_segments || [];
+    if (uSegs.length > 0) {
+      ctx.strokeStyle = "#0057FE";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      for (let seg of uSegs) {
         ctx.beginPath();
-        ctx.moveTo(path[0][0], path[0][1]);
-        for (let i = 1; i < path.length; i++) {
-          ctx.lineTo(path[i][0], path[i][1]);
-        }
+        ctx.moveTo(seg.p1[0], seg.p1[1]);
+        ctx.lineTo(seg.p2[0], seg.p2[1]);
         ctx.stroke();
       }
     }
 
-    ctx.strokeStyle = "rgba(16, 185, 129, 0.75)";
-    ctx.lineWidth = 2;
     for (let rn of scsDesignState.rawDesignResult.routed_nodes) {
-      const path = rn.path;
+      const path = scsDesignState.nodes.find((n) => n.id === rn.id)?.custom_path || rn.path;
       if (path && path.length > 1) {
+        ctx.strokeStyle = rn.obstacle_warning ? "#F97316" : (rn.exceeds_90m ? "#EC4899" : "#10B981");
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(path[0][0], path[0][1]);
         for (let i = 1; i < path.length; i++) {
           ctx.lineTo(path[i][0], path[i][1]);
         }
         ctx.stroke();
+
+        // Vértices / codos editables
+        for (let vi = 1; vi < path.length - 1; vi++) {
+          const vx = path[vi][0];
+          const vy = path[vi][1];
+          ctx.fillStyle = "#FBBF24";
+          ctx.strokeStyle = "#0F172A";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(vx, vy - 5.5);
+          ctx.lineTo(vx + 5.5, vy);
+          ctx.lineTo(vx, vy + 5.5);
+          ctx.lineTo(vx - 5.5, vy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
       }
     }
   }
 
-  // IDF
-  if (scsDesignState.idf) {
-    const ix = scsDesignState.idf.x;
-    const iy = scsDesignState.idf.y;
-    ctx.fillStyle = "rgba(14, 165, 233, 0.3)";
-    ctx.strokeStyle = "#38BDF8";
-    ctx.lineWidth = 3;
+  // Gabinetes (MDF / IDF / TE)
+  scsDesignState.cabinets.forEach((cab, ci) => {
+    const isSel = selectedElement && selectedElement.kind === "cabinet" && selectedElement.index === ci;
+    const cx = cab.x;
+    const cy = cab.y;
+    ctx.fillStyle = cab.role === "TE" ? "rgba(168, 85, 247, 0.25)" : "rgba(14, 165, 233, 0.28)";
+    ctx.strokeStyle = isSel ? "#FACC15" : (cab.role === "TE" ? "#C084FC" : "#38BDF8");
+    ctx.lineWidth = isSel ? 3.5 : 2.5;
     ctx.beginPath();
-    ctx.arc(ix, iy, 16, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 16, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#38BDF8";
-    ctx.fillRect(ix - 8, iy - 8, 16, 16);
+    ctx.fillStyle = cab.role === "TE" ? "#A855F7" : "#0284C7";
+    ctx.fillRect(cx - 8, cy - 8, 16, 16);
     ctx.fillStyle = "#0F172A";
-    ctx.fillRect(ix - 6, iy - 6, 12, 12);
+    ctx.fillRect(cx - 5, cy - 5, 10, 10);
+
+    ctx.fillStyle = backgroundImageObj ? "#0F172A" : "#FFFFFF";
+    ctx.font = "bold 11px 'Space Grotesk', sans-serif";
+    ctx.fillText(`${cab.name || cab.id}${cab.existing ? " (Exist.)" : ""}`, cx + 19, cy + 4);
+  });
+
+  // Concentraciones / Nodos (con bolitas de cantidad de puertos)
+  scsDesignState.nodes.forEach((n, ni) => {
+    const isSel = selectedElement && selectedElement.kind === "node" && selectedElement.index === ni;
+    const ports = parseInt(n.ports || 1, 10);
+    const radius = Math.min(14, 7 + Math.floor(ports / 2));
+    ctx.fillStyle = n.custom_path ? "#0EA5E9" : "#10B981";
+    ctx.strokeStyle = isSel ? "#FACC15" : "#FFFFFF";
+    ctx.lineWidth = isSel ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "bold 11.5px 'Space Grotesk', sans-serif";
-    ctx.fillText(scsDesignState.idf.name || "IDF", ix + 20, iy + 4);
+    ctx.font = "bold 9.5px 'Space Grotesk', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`${ports}`, n.x, n.y + 3);
+    ctx.textAlign = "left";
+
+    ctx.fillStyle = backgroundImageObj ? "#0F172A" : "#E2E8F0";
+    ctx.font = "bold 10.5px 'Inter Tight', sans-serif";
+    ctx.fillText(`${n.id} (${ports}p → ${n.cabinet_id || "IDF"})`, n.x + radius + 5, n.y + 4);
+  });
+}
+
+function renderCanvasInspector() {
+  const el = document.getElementById("canvas-inspector-body");
+  if (!el) return;
+  if (!selectedElement) {
+    el.innerHTML = `<div style="color:#64748B;">Haz clic sobre cualquier <strong>nodo</strong>, <strong>gabinete (MDF/IDF/TE)</strong>, <strong>columna</strong> o usa <strong>✂️ Editar Escalerilla</strong> para arrastrar codos y recalcular al instante.</div>`;
+    return;
   }
 
-  // Nodos
-  for (let n of scsDesignState.nodes) {
-    ctx.fillStyle = "#10B981";
-    ctx.strokeStyle = "#FFFFFF";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(n.x, n.y, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+  if (selectedElement.kind === "node") {
+    const n = scsDesignState.nodes[selectedElement.index];
+    if (!n) return;
+    const rn = (scsDesignState.rawDesignResult?.routed_nodes || []).find((r) => r.id === n.id);
+    const cabOpts = (scsDesignState.cabinets || []).map((c) =>
+      `<option value="${escapeHtml(c.id)}" ${n.cabinet_id === c.id ? "selected" : ""}>${escapeHtml(c.name)} (${escapeHtml(c.role)})</option>`
+    ).join("");
+    const portTags = rn && rn.port_ids ? rn.port_ids.slice(0, 8).join(", ") + (rn.port_ids.length > 8 ? "..." : "") : `${n.id}-A..`;
 
-    ctx.fillStyle = "#CBD5E1";
-    ctx.font = "11px 'Inter Tight', sans-serif";
-    ctx.fillText(`${n.id} (${n.ports}p)`, n.x + 12, n.y + 4);
+    el.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:7px;">
+        <div><strong>📍 Concentración seleccionada:</strong> <code>${escapeHtml(n.id)}</code></div>
+        <div>
+          <label style="font-size:11px;font-weight:700;">ID / Prefijo de puertos:</label>
+          <input type="text" class="form-control" value="${escapeHtml(n.port_prefix || n.id)}" onchange="updateSelectedNode('port_prefix', this.value)" style="width:100%;padding:4px 7px;font-size:11.5px;box-sizing:border-box;" />
+          <div style="font-size:10px;color:#64748B;margin-top:2px;">Puertos: <code>${escapeHtml(portTags)}</code></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <div>
+            <label style="font-size:11px;font-weight:700;">Puertos (1..96):</label>
+            <input type="number" min="1" max="96" class="form-control" value="${n.ports || 2}" onchange="updateSelectedNode('ports', parseInt(this.value||1, 10))" style="width:100%;padding:4px 7px;font-size:11.5px;box-sizing:border-box;" />
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:700;">Gabinete destino:</label>
+            <select class="form-control" onchange="updateSelectedNode('cabinet_id', this.value)" style="width:100%;padding:4px 6px;font-size:11px;">${cabOpts}</select>
+          </div>
+        </div>
+        <div>
+          <label style="font-size:11px;font-weight:700;">Área / Tipo de salida:</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <input type="text" class="form-control" value="${escapeHtml(n.area || '')}" onchange="updateSelectedNode('area', this.value)" style="width:100%;padding:4px 7px;font-size:11px;box-sizing:border-box;" />
+            <input type="text" class="form-control" value="${escapeHtml(n.type || '')}" onchange="updateSelectedNode('type', this.value)" style="width:100%;padding:4px 7px;font-size:11px;box-sizing:border-box;" />
+          </div>
+        </div>
+        ${rn ? `<div style="background:#EFF6FF;padding:5px 7px;border-radius:5px;font-size:10.8px;color:#1E3A8A;">Ruta horiz.: <strong>${rn.horizontal_distance_m} m</strong> · Enlace total: <strong>${rn.cable_run_per_port_m} m</strong>${rn.exceeds_90m ? ' <span style="color:#DC2626;font-weight:700;">⚠️ &gt;90m</span>' : ''}</div>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+          ${n.custom_path ? `<button type="button" class="btn btn-secondary btn-xs" onclick="resetSelectedNodePath()">🔄 Ruta Automática</button>` : ''}
+          <button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedCanvasItem()">🗑️ Eliminar Nodo</button>
+        </div>
+      </div>
+    `;
+  } else if (selectedElement.kind === "cabinet") {
+    const c = scsDesignState.cabinets[selectedElement.index];
+    if (!c) return;
+    el.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:7px;">
+        <div><strong>🗄️ Gabinete:</strong> <code>${escapeHtml(c.id)}</code></div>
+        <div>
+          <label style="font-size:11px;font-weight:700;">Nombre en plano:</label>
+          <input type="text" class="form-control" value="${escapeHtml(c.name)}" onchange="updateSelectedCabinet('name', this.value)" style="width:100%;padding:4px 7px;font-size:11.5px;box-sizing:border-box;" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <div>
+            <label style="font-size:11px;font-weight:700;">Función:</label>
+            <select class="form-control" onchange="updateSelectedCabinet('role', this.value)" style="width:100%;padding:4px 6px;font-size:11.5px;">
+              <option value="MDF" ${c.role === "MDF" ? "selected" : ""}>MDF</option>
+              <option value="IDF" ${c.role === "IDF" ? "selected" : ""}>IDF</option>
+              <option value="TE" ${c.role === "TE" ? "selected" : ""}>TE (Enclosure)</option>
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:11px;padding-top:16px;cursor:pointer;">
+            <input type="checkbox" ${c.existing ? "checked" : ""} onchange="updateSelectedCabinet('existing', this.checked)" /> Existente en sitio
+          </label>
+        </div>
+        ${scsDesignState.cabinets.length > 1 ? `<button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedCanvasItem()">🗑️ Eliminar Gabinete</button>` : ''}
+      </div>
+    `;
+  } else if (selectedElement.kind === "obstacle") {
+    const o = scsDesignState.obstacles[selectedElement.index];
+    if (!o) return;
+    el.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:7px;">
+        <div><strong>🧱 Columna / Obstáculo:</strong></div>
+        <input type="text" class="form-control" value="${escapeHtml(o.name || '')}" onchange="scsDesignState.obstacles[${selectedElement.index}].name = this.value; drawPlan();" style="width:100%;padding:4px 7px;font-size:11.5px;box-sizing:border-box;" />
+        <button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedCanvasItem()">🗑️ Quitar Obstáculo</button>
+      </div>
+    `;
   }
+}
+
+function updateSelectedNode(field, val) {
+  if (!selectedElement || selectedElement.kind !== "node") return;
+  const n = scsDesignState.nodes[selectedElement.index];
+  if (!n) return;
+  n[field] = val;
+  if (field === "port_prefix") {
+    n.id = String(val || n.id).trim() || n.id;
+  }
+  drawPlan();
+  refreshLiveCanvasPreview();
+}
+
+function updateSelectedCabinet(field, val) {
+  if (!selectedElement || selectedElement.kind !== "cabinet") return;
+  const c = scsDesignState.cabinets[selectedElement.index];
+  if (!c) return;
+  c[field] = val;
+  scsDesignState.idf = scsDesignState.cabinets[0];
+  drawPlan();
+  refreshLiveCanvasPreview();
+}
+
+function resetSelectedNodePath() {
+  if (!selectedElement || selectedElement.kind !== "node") return;
+  const n = scsDesignState.nodes[selectedElement.index];
+  if (n) {
+    delete n.custom_path;
+    drawPlan();
+    refreshLiveCanvasPreview();
+  }
+}
+
+function deleteSelectedCanvasItem() {
+  if (!selectedElement) return;
+  if (selectedElement.kind === "node") {
+    scsDesignState.nodes.splice(selectedElement.index, 1);
+  } else if (selectedElement.kind === "cabinet" && scsDesignState.cabinets.length > 1) {
+    scsDesignState.cabinets.splice(selectedElement.index, 1);
+    scsDesignState.idf = scsDesignState.cabinets[0];
+  } else if (selectedElement.kind === "obstacle") {
+    scsDesignState.obstacles.splice(selectedElement.index, 1);
+  }
+  selectedElement = null;
+  drawPlan();
+  renderCanvasInspector();
+  refreshLiveCanvasPreview();
+}
+
+function renderCabinetRecommendations() {
+  const el = document.getElementById("cabinet-recommendations-body");
+  if (!el) return;
+  const recs = scsDesignState.rawDesignResult?.cabinet_recommendations || [];
+  if (!recs.length) {
+    el.innerHTML = `<div style="color:#64748B;">Siembra nodos para calcular la recomendación preliminar en Unidades de Rack (U).</div>`;
+    return;
+  }
+  el.innerHTML = recs.map((r) => `
+    <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:7px 9px;margin-bottom:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="color:var(--mt-deep-blue);">${escapeHtml(r.cabinet_name)} (${escapeHtml(r.role)})</strong>
+        <span style="background:#DBEAFE;color:#1E40AF;font-weight:700;padding:1px 6px;border-radius:4px;font-size:10.5px;">Sugerido: ${r.recommended_u}U</span>
+      </div>
+      <div style="font-size:10.8px;color:#475569;margin-top:3px;">
+        ${r.assigned_nodes} concentraciones · <strong>${r.assigned_ports} puertos</strong> · Ocupación est.: ${r.estimated_used_u}U (${escapeHtml(r.enclosure_type)})
+      </div>
+      <div style="font-size:10px;color:#B45309;margin-top:2px;">ℹ️ ${escapeHtml(r.status)} (no agregado al BOM)</div>
+    </div>
+  `).join("");
 }
 
 function clearPlanItems() {
-  if (confirm("¿Deseas reiniciar los nodos sembrados al valor inicial demo?")) {
+  if (confirm("¿Deseas limpiar los nodos sembrados y trayectorias personalizadas del plano?")) {
     scsDesignState.nodes = [];
     scsDesignState.rawDesignResult = null;
+    selectedElement = null;
     drawPlan();
+    renderCanvasInspector();
+    renderCabinetRecommendations();
+    const metricsEl = document.getElementById("live-canvas-metrics");
+    if (metricsEl) metricsEl.textContent = "0 nodos · 0 puertos · Charola: 0.0 m";
   }
 }
 
-// ---------------------------------------------------------------------------
-// Cálculo Multi-Agente (Cobre TIA-568, Escalerilla TIA-569 y Fibra MPO TIA-942)
-// Inyecta el resultado directamente en appState.items del cotizador
-// ---------------------------------------------------------------------------
-async function calculateRoutingAndBOM() {
-  // Sincronizar datos del Paso 1
-  const comp = document.getElementById("scs-company") ? document.getElementById("scs-company").value.trim() : "Cliente";
-  const proj = document.getElementById("scs-project") ? document.getElementById("scs-project").value.trim() : "Cableado";
-  const deliv = document.getElementById("scs-delivery-weeks") ? document.getElementById("scs-delivery-weeks").value.trim() : "4-6 semanas";
-  const curr = document.getElementById("scs-currency") ? document.getElementById("scs-currency").value : "USD";
-
-  appState.metadata.company = comp;
-  appState.metadata.project = proj;
-  appState.metadata.delivery_weeks = deliv;
-  appState.metadata.currency = curr;
-
+function _syncScsParamsFromUI() {
   scsDesignState.params.ceiling_height_m = parseFloat(document.getElementById("scs-ceiling-height")?.value || 3.8);
   scsDesignState.params.tray_height_m = parseFloat(document.getElementById("scs-tray-height")?.value || 3.2);
   scsDesignState.params.outlet_height_m = parseFloat(document.getElementById("scs-outlet-height")?.value || 0.45);
@@ -499,11 +1058,79 @@ async function calculateRoutingAndBOM() {
   scsDesignState.params.preferred_brand = document.getElementById("scs-brand")?.value || "Panduit";
   scsDesignState.params.tray_brand = document.getElementById("scs-tray-brand")?.value || "Charofil";
   scsDesignState.params.include_fiber = document.getElementById("scs-fiber-toggle") ? (document.getElementById("scs-fiber-toggle").value === "true") : false;
+}
+
+async function refreshLiveCanvasPreview() {
+  if (!scsDesignState.nodes.length) {
+    scsDesignState.rawDesignResult = null;
+    drawPlan();
+    renderCabinetRecommendations();
+    const metricsEl = document.getElementById("live-canvas-metrics");
+    if (metricsEl) metricsEl.textContent = "0 nodos · 0 puertos · Charola: 0.0 m";
+    return;
+  }
+  _syncScsParamsFromUI();
+  try {
+    const resp = await fetch(`${API_BASE}/api/scs/compute-design`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        params: { ...scsDesignState.params, require_verified_design: false },
+        idf: scsDesignState.cabinets[0] || scsDesignState.idf,
+        cabinets: scsDesignState.cabinets,
+        nodes: scsDesignState.nodes,
+        obstacles: scsDesignState.obstacles,
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      scsDesignState.rawDesignResult = data;
+      drawPlan();
+      renderCanvasInspector();
+      renderCabinetRecommendations();
+      const s = data.summary || {};
+      const metricsEl = document.getElementById("live-canvas-metrics");
+      if (metricsEl) {
+        const warn90 = (s.exceeds_90m_nodes || []).length ? ` · ⚠️ ${s.exceeds_90m_nodes.length} >90m` : "";
+        metricsEl.textContent = `${s.total_nodes || 0} nodos · ${s.total_ports || 0} puertos · Charola única: ${s.tray_meters || 0} m${warn90}`;
+      }
+    }
+  } catch (err) {
+    console.warn("Preview route error:", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cálculo Multi-Agente (Cobre TIA-568, Escalerilla TIA-569 y Fibra MPO TIA-942)
+// Compuerta estricta: no cierra BOM si no hay escala verificada ni nodos
+// ---------------------------------------------------------------------------
+async function calculateRoutingAndBOM(silentIfEmpty = false) {
+  const comp = document.getElementById("scs-company") ? document.getElementById("scs-company").value.trim() : "Cliente";
+  const proj = document.getElementById("scs-project") ? document.getElementById("scs-project").value.trim() : "Cableado";
+  const deliv = document.getElementById("scs-delivery-weeks") ? document.getElementById("scs-delivery-weeks").value.trim() : "Por definir";
+  const curr = document.getElementById("scs-currency") ? document.getElementById("scs-currency").value : "USD";
+
+  appState.metadata.company = comp;
+  appState.metadata.project = proj;
+  appState.metadata.delivery_weeks = deliv;
+  appState.metadata.currency = curr;
+
+  _syncScsParamsFromUI();
+
+  // Guardar foto previa de enlaces para mostrar diferencias (Δ) en trazabilidad
+  if (scsDesignState.rawDesignResult && Array.isArray(scsDesignState.rawDesignResult.routed_nodes)) {
+    const snap = {};
+    scsDesignState.rawDesignResult.routed_nodes.forEach((rn) => {
+      snap[rn.id] = { horizontal_distance_m: rn.horizontal_distance_m, total_cable_m: rn.total_cable_m };
+    });
+    scsDesignState.previousTraceNodes = snap;
+  }
 
   try {
     const payload = {
-      params: scsDesignState.params,
-      idf: scsDesignState.idf,
+      params: { ...scsDesignState.params, require_verified_design: true },
+      idf: scsDesignState.cabinets[0] || scsDesignState.idf,
+      cabinets: scsDesignState.cabinets,
       nodes: scsDesignState.nodes,
       obstacles: scsDesignState.obstacles,
     };
@@ -514,12 +1141,21 @@ async function calculateRoutingAndBOM() {
       body: JSON.stringify(payload),
     });
 
+    const data = await resp.json().catch(() => ({}));
+
+    if (resp.status === 400 && data.status === "blocked_uncalibrated") {
+      if (!silentIfEmpty) {
+        showToast(`⛔ ${data.detail}`);
+        goToStep(2);
+      }
+      return;
+    }
+
     if (resp.ok) {
-      const data = await resp.json();
       scsDesignState.rawDesignResult = data;
       drawPlan();
+      renderCabinetRecommendations();
 
-      // Transformar bom_items a items del cotizador financiero
       const bomItems = data.bom_items || [];
       appState.items = bomItems.map((b, idx) => ({
         section: 1,
@@ -533,19 +1169,20 @@ async function calculateRoutingAndBOM() {
         base_cost_usd: parseFloat(b.base_cost_usd || 0),
         base_cost_mxn: 0.0,
         cost_source: b.cost_source || "catalog_estimate",
+        calc_basis: b.calc_basis || "",
         sub_costs_mxn: [],
         gp_var: 0.0,
         cost_var: 0.0,
       }));
 
-      // Población de campos en UI
       populateUIFromState();
       recalculate();
+      renderTraceabilityAuditPanel();
       updateBrandButtonsUI();
       goToStep(3);
-      showToast(`¡Agentes de ingeniería ejecutados con éxito! ${data.summary.total_ports} enlaces calculados.`);
+      showToast(`¡Agentes de ingeniería ejecutados! ${data.summary.total_ports} enlaces · ${data.summary.tray_meters} m de charola única.`);
     } else {
-      showToast("Error al ejecutar cálculo de cableado estructurado.");
+      showToast(data.detail || "Error al ejecutar cálculo de cableado estructurado.");
     }
   } catch (err) {
     showToast("Error de conexión con el motor de cableado.");
@@ -1003,11 +1640,17 @@ function renderItemsTable(calculatedItems) {
         : `+ Sub-costo / Adic.`;
 
     const gpPctVal = ((it.real_gp !== undefined ? it.real_gp : 0.20) * 100).toFixed(1);
+    const traceHtml = it.calc_basis
+      ? `<div class="trace-pill" title="Origen de ingeniería calculado">📐 ${escapeHtml(it.calc_basis)}</div>`
+      : "";
 
     tr.innerHTML = `
       <td style="font-weight:700;text-align:center;color:var(--mt-navy);">${it.code || `1.${idx + 1}`}</td>
       <td><input type="text" value="${escapeHtml(it.vendor || '')}" onchange="updateItemField(${idx}, 'vendor', this.value)" /></td>
-      <td><textarea rows="1" onchange="updateItemField(${idx}, 'description', this.value)">${escapeHtml(it.description || '')}</textarea></td>
+      <td>
+        <textarea rows="1" onchange="updateItemField(${idx}, 'description', this.value)">${escapeHtml(it.description || '')}</textarea>
+        ${traceHtml}
+      </td>
       <td><input type="text" value="${escapeHtml(it.part_number || '')}" style="font-family:monospace;font-weight:700;color:#0369A1;" onchange="updateItemField(${idx}, 'part_number', this.value)" /></td>
       <td><input type="number" step="1" style="text-align:center;font-weight:700;" value="${it.qty}" oninput="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" /></td>
       <td><input type="text" style="text-align:center;" value="${escapeHtml(it.unit || 'pza')}" onchange="updateItemField(${idx}, 'unit', this.value)" /></td>
@@ -1562,7 +2205,116 @@ async function fetchLiveDof() {
 }
 
 // ---------------------------------------------------------------------------
-// Subida y Cruce de Múltiples Cotizaciones de Distribuidores (Syscom, Anixter, Luger...)
+// Auditoría de Trazabilidad BOM y Desglose por Enlace / Tramo
+// ---------------------------------------------------------------------------
+function renderTraceabilityAuditPanel() {
+  const pill = document.getElementById("traceability-summary-pill");
+  const body = document.getElementById("bom-traceability-body");
+  if (!body) return;
+
+  const res = scsDesignState.rawDesignResult;
+  if (!res || !Array.isArray(res.routed_nodes) || res.routed_nodes.length === 0) {
+    if (pill) pill.textContent = "Sin diseño calculado";
+    body.innerHTML = "Ejecuta el diseño en el Paso 2 para inspeccionar el desglose por enlace y tramo.";
+    return;
+  }
+
+  const s = res.summary || {};
+  const rNodes = res.routed_nodes || [];
+  const uSegs = res.unique_tray_segments || [];
+  const prev = scsDesignState.previousTraceNodes || {};
+
+  if (pill) {
+    pill.textContent = `${s.total_nodes || 0} concentraciones · ${s.total_ports || 0} enlaces · ${s.tray_meters || 0} m charola única (${uSegs.length} tramos)`;
+  }
+
+  const nodeRowsHtml = rNodes.map((rn) => {
+    const oldInfo = prev[rn.id];
+    let deltaHtml = `<span style="color:#94A3B8;">—</span>`;
+    if (oldInfo) {
+      const diffM = Math.round((rn.total_cable_m - oldInfo.total_cable_m) * 10) / 10;
+      if (Math.abs(diffM) >= 0.1) {
+        deltaHtml = `<span style="font-weight:700;color:${diffM > 0 ? "#B45309" : "#059669"};">${diffM > 0 ? "+" : ""}${diffM} m</span>`;
+      }
+    }
+    const statusFlags = [];
+    if (rn.exceeds_90m) statusFlags.push(`<span style="color:#DC2626;font-weight:700;">⚠️ &gt;90m</span>`);
+    if (rn.obstacle_warning) statusFlags.push(`<span style="color:#D97706;font-weight:700;">⚠️ Toca obstáculo</span>`);
+    if (rn.is_custom_path) statusFlags.push(`<span style="color:#0284C7;font-weight:700;">✂️ Editada</span>`);
+    const flagStr = statusFlags.length ? statusFlags.join(" · ") : `<span style="color:#059669;font-weight:700;">✓ OK TIA-568</span>`;
+
+    return `
+      <tr>
+        <td><strong>${escapeHtml(rn.id)}</strong> <small style="color:#64748B;">(${escapeHtml(rn.area || "")})</small></td>
+        <td><strong>${rn.ports}</strong> <small style="color:#475569;font-family:monospace;">${escapeHtml((rn.port_ids || []).slice(0, 4).join(", "))}${(rn.port_ids || []).length > 4 ? "…" : ""}</small></td>
+        <td>${escapeHtml(rn.cabinet_name || rn.cabinet_id || "IDF")}</td>
+        <td style="text-align:right;">${rn.horizontal_distance_m} m</td>
+        <td style="text-align:right;">${rn.vertical_per_link_m} + ${rn.slack_per_link_m} m</td>
+        <td style="text-align:right;"><strong>${rn.cable_run_per_port_m} m</strong></td>
+        <td style="text-align:right;"><strong>${rn.total_cable_m} m</strong></td>
+        <td style="text-align:center;">${deltaHtml}</td>
+        <td>${flagStr}</td>
+      </tr>
+    `;
+  }).join("");
+
+  const segRowsHtml = uSegs.map((seg, i) => `
+    <tr>
+      <td style="text-align:center;"><strong>T-${i + 1}</strong></td>
+      <td style="text-align:center;">${seg.axis === "H" ? "Horizontal" : (seg.axis === "V" ? "Vertical" : "Ajuste")}</td>
+      <td style="font-family:monospace;">(${seg.p1[0]}, ${seg.p1[1]}) → (${seg.p2[0]}, ${seg.p2[1]})</td>
+      <td style="text-align:right;"><strong>${seg.length_m} m</strong></td>
+    </tr>
+  `).join("");
+
+  body.innerHTML = `
+    <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start;">
+      <div class="table-responsive">
+        <div style="font-weight:700;color:var(--mt-navy);margin-bottom:5px;">1. Desglose de Cable por Enlace Individual (sumado por puerto)</div>
+        <table class="mt-table" style="font-size:11px;">
+          <thead>
+            <tr>
+              <th>Nodo</th>
+              <th>Puertos / IDs</th>
+              <th>Gabinete</th>
+              <th style="text-align:right;">Horiz.</th>
+              <th style="text-align:right;">Vert+Res</th>
+              <th style="text-align:right;">Por Enlace</th>
+              <th style="text-align:right;">Total Cable</th>
+              <th style="text-align:center;">Cambio Δ</th>
+              <th>Validación</th>
+            </tr>
+          </thead>
+          <tbody>${nodeRowsHtml}</tbody>
+        </table>
+      </div>
+      <div class="table-responsive">
+        <div style="font-weight:700;color:var(--mt-navy);margin-bottom:5px;">2. Tramos Únicos de Escalerilla (contados UNA sola vez)</div>
+        <table class="mt-table" style="font-size:11px;">
+          <thead>
+            <tr>
+              <th style="text-align:center;">Tramo</th>
+              <th style="text-align:center;">Eje</th>
+              <th>Coordenadas</th>
+              <th style="text-align:right;">Long. Única</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${segRowsHtml}
+            <tr style="background:#EFF6FF;font-weight:700;">
+              <td colspan="3" style="text-align:right;">Total Charola Única (${s.tray_tramos_3m || 0} tramos de 3m):</td>
+              <td style="text-align:right;color:var(--mt-blue);">${s.tray_meters || 0} m</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// ---------------------------------------------------------------------------
+// Subida o Pegado de Cotizaciones de Distribuidores con Vista de Revisión Previa
+// (Nunca modifica costos históricos automáticamente ni sobrescribe sin confirmar)
 // ---------------------------------------------------------------------------
 function toggleImporterPanel() {
   const p = document.getElementById("importer-panel");
@@ -1570,16 +2322,25 @@ function toggleImporterPanel() {
   p.style.display = p.style.display === "none" ? "block" : "none";
 }
 
+function _detectSupplierNameFromFilename(filename) {
+  const fnLower = String(filename || "").toLowerCase();
+  if (fnLower.includes("syscom")) return "Syscom";
+  if (fnLower.includes("anixter")) return "Anixter";
+  if (fnLower.includes("luger")) return "Luger";
+  if (fnLower.includes("ingram")) return "Ingram";
+  if (fnLower.includes("compusol")) return "CompuSoluciones";
+  return (filename || "Distribuidor").split(".")[0];
+}
+
 async function importSupplierFile(replace = false) {
   const input = document.getElementById("supplier-file-input");
   const files = input?.files;
   if (!files || files.length === 0) {
-    showToast("Selecciona al menos un archivo de cotización.");
+    showToast("Selecciona al menos un archivo (.pdf, .xlsx, .csv, .docx).");
     return;
   }
 
-  showToast(`Analizando ${files.length} cotización(es) de proveedor...`);
-
+  showToast(`Analizando ${files.length} cotización(es) para revisión...`);
   const quotesParsed = [];
 
   for (let i = 0; i < files.length; i++) {
@@ -1596,18 +2357,10 @@ async function importSupplierFile(replace = false) {
 
       if (resp.ok) {
         const data = await resp.json();
-        let supplierName = "Distribuidor";
-        const fnLower = file.name.toLowerCase();
-        if (fnLower.includes("syscom")) supplierName = "Syscom";
-        else if (fnLower.includes("anixter")) supplierName = "Anixter";
-        else if (fnLower.includes("luger")) supplierName = "Luger";
-        else if (fnLower.includes("ingram")) supplierName = "Ingram";
-        else if (fnLower.includes("compusol")) supplierName = "CompuSoluciones";
-        else supplierName = file.name.split(".")[0];
-
         quotesParsed.push({
-          supplier_name: supplierName,
+          supplier_name: _detectSupplierNameFromFilename(file.name),
           filename: file.name,
+          validity: (data.metadata && data.metadata.validity_days) ? `${data.metadata.validity_days} días` : "No especificada",
           items: data.items || [],
         });
       }
@@ -1620,11 +2373,52 @@ async function importSupplierFile(replace = false) {
     showToast("No se encontraron partidas válidas en los archivos.");
     return;
   }
+  await _previewSupplierQuotesDiff(quotesParsed);
+}
 
-  // Guardar en el estado
+async function importSupplierPastedText() {
+  const txtEl = document.getElementById("supplier-raw-text");
+  const currEl = document.getElementById("supplier-raw-currency");
+  const rawText = (txtEl?.value || "").trim();
+  if (!rawText) {
+    showToast("Pega primero el texto o tabla de la cotización del distribuidor.");
+    return;
+  }
+
+  showToast("Analizando texto pegado de cotización...");
+  const formData = new FormData();
+  formData.append("raw_text", rawText);
+  formData.append("default_currency", currEl?.value || "USD");
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/parse-quote`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!resp.ok) {
+      showToast("No se pudo interpretar el texto pegado.");
+      return;
+    }
+    const data = await resp.json();
+    const items = data.items || [];
+    if (!items.length) {
+      showToast("No se detectaron SKUs ni precios válidos en el texto pegado.");
+      return;
+    }
+    await _previewSupplierQuotesDiff([{
+      supplier_name: "Texto Pegado",
+      filename: "texto_pegado.txt",
+      validity: (data.metadata && data.metadata.validity_days) ? `${data.metadata.validity_days} días` : "No especificada",
+      items,
+    }]);
+  } catch (err) {
+    showToast("Error de conexión al analizar el texto pegado.");
+  }
+}
+
+async function _previewSupplierQuotesDiff(quotesParsed) {
   appState.supplier_quotes.push(...quotesParsed);
 
-  // Enviar a cruzar con el BOM actual
   try {
     const matchResp = await fetch(`${API_BASE}/api/scs/match-quotes`, {
       method: "POST",
@@ -1632,19 +2426,107 @@ async function importSupplierFile(replace = false) {
       body: JSON.stringify({
         bom_items: appState.items,
         supplier_quotes: appState.supplier_quotes,
+        preview_only: true,
       }),
     });
 
     if (matchResp.ok) {
       const matchData = await matchResp.json();
-      appState.items = matchData.bom_items || appState.items;
-      recalculate();
-      renderQuotesBadges(matchData.quotes_summary || []);
-      showToast("¡Precios de cotizaciones aplicados exitosamente al BOM!");
+      pendingReviewRows = matchData.review_rows || [];
+      pendingQuotesSummary = matchData.quotes_summary || [];
+      renderQuotesBadges(pendingQuotesSummary);
+      openQuoteReviewModal(pendingReviewRows);
+    } else {
+      showToast("Error al comparar cotizaciones contra el BOM.");
     }
   } catch (err) {
     showToast("Error al cruzar cotizaciones con el BOM.");
   }
+}
+
+function openQuoteReviewModal(rows) {
+  const modal = document.getElementById("modal-quote-review");
+  const tbody = document.getElementById("quote-review-tbody");
+  const sumEl = document.getElementById("quote-review-summary");
+  if (!modal || !tbody) return;
+
+  if (!rows || !rows.length) {
+    if (sumEl) {
+      sumEl.innerHTML = `<div style="background:#FFFBEB;border:1px solid #FDE68A;padding:10px;border-radius:6px;color:#92400E;">⚠️ Los archivos/textos analizados no coincidieron con ningún SKU o descripción del BOM actual. Revisa que los números de parte coincidan o edita manualmente.</div>`;
+    }
+    tbody.innerHTML = "";
+    modal.style.display = "flex";
+    return;
+  }
+
+  if (sumEl) {
+    sumEl.innerHTML = `Se detectaron <strong>${rows.length}</strong> coincidencia(s) comparadas contra tu BOM. Marca las que deseas aplicar:`;
+  }
+
+  tbody.innerHTML = rows.map((r, i) => {
+    const curNew = r.quoted_currency === "MXN" && r.new_cost_usd === 0
+      ? `$${Number(r.new_cost_mxn || 0).toFixed(2)} MXN`
+      : `$${Number(r.new_cost_usd || 0).toFixed(2)} USD`;
+    const diffUsd = (r.new_cost_usd || 0) - (r.old_cost_usd || 0);
+    const diffStr = r.new_cost_usd > 0
+      ? `<span style="font-weight:700;color:${diffUsd <= 0 ? "#059669" : "#DC2626"};">${diffUsd > 0 ? "+" : ""}$${diffUsd.toFixed(2)}</span>`
+      : `<span style="color:#475569;">MXN directo</span>`;
+
+    return `
+      <tr>
+        <td style="text-align:center;">
+          <input type="checkbox" id="chk-qrev-${i}" ${r.apply ? "checked" : ""} onchange="pendingReviewRows[${i}].apply = this.checked" />
+        </td>
+        <td>
+          <strong>${escapeHtml(r.bom_code)}</strong> · <code>${escapeHtml(r.bom_sku)}</code><br/>
+          <small style="color:#64748B;">${escapeHtml((r.bom_description || "").slice(0, 65))}</small>
+        </td>
+        <td>
+          <code>${escapeHtml(r.quoted_sku)}</code><br/>
+          <small style="color:#0284C7;">${escapeHtml(r.supplier)} (${escapeHtml(r.match_reason)})</small>
+        </td>
+        <td>${escapeHtml(r.quoted_unit || "pza")}</td>
+        <td><strong>${escapeHtml(r.quoted_currency || "USD")}</strong></td>
+        <td>${escapeHtml(r.validity || "No especificada")}</td>
+        <td style="text-align:right;">$${Number(r.old_cost_usd || 0).toFixed(2)} USD</td>
+        <td style="text-align:right;font-weight:700;">${curNew}</td>
+        <td style="text-align:right;">${diffStr}</td>
+      </tr>
+    `;
+  }).join("");
+
+  modal.style.display = "flex";
+}
+
+function closeQuoteReviewModal() {
+  const modal = document.getElementById("modal-quote-review");
+  if (modal) modal.style.display = "none";
+}
+
+function applySelectedQuoteReview() {
+  let appliedCount = 0;
+  (pendingReviewRows || []).forEach((r) => {
+    if (!r.apply) return;
+    const item = appState.items.find((it) => it.code === r.bom_code && it.part_number === r.bom_sku)
+      || appState.items.find((it) => it.part_number === r.bom_sku);
+    if (!item) return;
+
+    if (r.quoted_currency === "MXN" && r.new_cost_mxn > 0 && r.new_cost_usd === 0) {
+      item.base_cost_mxn = r.new_cost_mxn;
+      item.base_cost_usd = 0.0;
+    } else if (r.new_cost_usd > 0) {
+      item.base_cost_usd = r.new_cost_usd;
+      item.base_cost_mxn = 0.0;
+    }
+    item.status = "COTIZADO";
+    item.cost_source = "supplier_quote";
+    item.quote_source = `${r.supplier} (${r.quoted_currency} · Vigencia: ${r.validity})`;
+    appliedCount += 1;
+  });
+
+  closeQuoteReviewModal();
+  recalculate();
+  showToast(`✅ Se aplicaron ${appliedCount} costo(s) aprobados al BOM actual (sin sobrescribir BD histórica).`);
 }
 
 function renderQuotesBadges(summaryList) {
@@ -2232,6 +3114,10 @@ async function exportSCSProposal(fmt, exportMode = "draft") {
   syncNarrativeToState();
   if (appState.items.length === 0) {
     await calculateRoutingAndBOM();
+    if (appState.items.length === 0) return;
+  }
+  if ((!appState.annexes || !appState.annexes.architecture_image) && canvas && scsDesignState.nodes.length > 0 && !scsDesignState.customArchUpload) {
+    captureRoutedPlanToState(false);
   }
   const val = await runCablingValidation(true);
   if (exportMode === "client" && (!val || !val.ready_for_client)) {
@@ -2343,16 +3229,165 @@ function handleDeliveryWeeksChange(val) {
   syncStateFromUI();
 }
 
-function handlePlanUpload(event) {
+async function handlePlanUpload(event) {
   const f = event.target.files[0];
-  if (f) {
-    const statusEl = document.getElementById("scs-file-status");
-    if (statusEl) {
-      statusEl.textContent = `✓ Archivo cargado: ${f.name} (${Math.round(f.size / 1024)} KB)`;
-      statusEl.style.color = "#0057FE";
-    }
-    showToast(`Plano ${f.name} cargado. Pasa al Paso 2 para ver y ajustar el sembrado.`);
+  if (!f) return;
+  window._lastPlanFile = f;
+  await _renderUploadedPlanFile(f, 0);
+}
+
+async function changePlanPdfPage(pageIndex) {
+  if (!window._lastPlanFile) return;
+  await _renderUploadedPlanFile(window._lastPlanFile, parseInt(pageIndex || 0, 10));
+}
+
+async function _renderUploadedPlanFile(file, pageIndex = 0) {
+  const statusEl = document.getElementById("scs-file-status");
+  if (statusEl) {
+    statusEl.textContent = `⏳ Procesando plano ${file.name}...`;
+    statusEl.style.color = "#0284C7";
   }
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("page_index", String(pageIndex));
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/scs/render-plan`, {
+      method: "POST",
+      body: formData,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      if (statusEl) {
+        statusEl.textContent = `⛔ ${data.detail || "Error al leer plano."}`;
+        statusEl.style.color = "#DC2626";
+      }
+      showToast(data.detail || "No se pudo abrir el archivo de plano.");
+      return;
+    }
+
+    scsDesignState.backgroundImageUrl = data.image_data_url;
+    scsDesignState.backgroundMeta = {
+      filename: data.filename,
+      format: data.format,
+      page_count: data.page_count || 1,
+      page_index: data.page_index || 0,
+      width: data.width,
+      height: data.height,
+    };
+    scsDesignState.params.design_mode = "plan";
+    scsDesignState.params.scale_verified = false;
+    scsDesignState.calibrationBar = null;
+    scsDesignState.manualBox = null;
+
+    backgroundImageObj = new Image();
+    backgroundImageObj.onload = () => {
+      drawPlan();
+    };
+    backgroundImageObj.src = data.image_data_url;
+
+    const pageControls = document.getElementById("pdf-page-controls");
+    const pageSelect = document.getElementById("scs-plan-page-select");
+    if (pageControls && pageSelect) {
+      if ((data.page_count || 1) > 1) {
+        pageSelect.innerHTML = Array.from({ length: data.page_count }, (_, idx) =>
+          `<option value="${idx}" ${idx === (data.page_index || 0) ? "selected" : ""}>Pág. ${idx + 1} de ${data.page_count}</option>`
+        ).join("");
+        pageControls.style.display = "inline-flex";
+      } else {
+        pageControls.style.display = "none";
+      }
+    }
+
+    if (statusEl) {
+      statusEl.textContent = `✓ Plano cargado: ${file.name} (${String(data.format || "").toUpperCase()}, ${data.width}×${data.height}px) — Calibra 2 puntos en Paso 2`;
+      statusEl.style.color = "#059669";
+    }
+    updateScaleUI();
+    showToast(`Plano ${file.name} cargado en el lienzo. Pasa al Paso 2 para calibrar escala.`);
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = "⛔ Error de conexión al cargar plano.";
+      statusEl.style.color = "#DC2626";
+    }
+    showToast("Error de conexión al procesar el plano.");
+  }
+}
+
+function captureRoutedPlanToState(notify = true) {
+  if (!canvas) return;
+  try {
+    drawPlan();
+    const dataUrl = canvas.toDataURL("image/png");
+    if (!appState.annexes) appState.annexes = {};
+    appState.annexes.architecture_image = dataUrl;
+    scsDesignState.customArchUpload = false;
+    refreshDeliverablesArchPreview();
+    if (notify) showToast("📸 Captura del plano 2D ruteado actualizada para Word y PPTX.");
+  } catch (err) {
+    console.warn("Canvas snapshot error:", err);
+  }
+}
+
+function uploadCustomPlanImageForDeliverables(event) {
+  const f = event.target.files?.[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (!appState.annexes) appState.annexes = {};
+    appState.annexes.architecture_image = reader.result;
+    scsDesignState.customArchUpload = true;
+    refreshDeliverablesArchPreview();
+    showToast(`🖼️ Imagen ${f.name} cargada para Word y PPTX.`);
+  };
+  reader.readAsDataURL(f);
+}
+
+function refreshDeliverablesArchPreview() {
+  const imgEl = document.getElementById("scs-arch-preview-img");
+  const emptyEl = document.getElementById("scs-arch-preview-empty");
+  const src = appState.annexes && appState.annexes.architecture_image;
+  if (imgEl && src) {
+    imgEl.src = src;
+    imgEl.style.display = "inline-block";
+    if (emptyEl) emptyEl.style.display = "none";
+  } else {
+    if (imgEl) imgEl.style.display = "none";
+    if (emptyEl) emptyEl.style.display = "block";
+  }
+}
+
+function renderDeliverablesLiveSummary() {
+  const el = document.getElementById("scs-deliverables-live-summary");
+  if (!el) return;
+  const m = appState.metadata || {};
+  const calc = lastCalculated || {};
+  const curr = m.currency || "USD";
+  const scsSum = scsDesignState.rawDesignResult?.summary || {};
+  const itemsCount = (appState.items || []).filter((it) => parseFloat(it.qty || 0) > 0).length;
+  el.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:10px;">
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px;">
+        <div style="font-size:11px;color:#64748B;">Portada &amp; Folio Oficial</div>
+        <strong>${escapeHtml(m.company || "Sin cliente")}</strong><br/>
+        <span>${escapeHtml(m.project || "Sin proyecto")}</span><br/>
+        <code>${escapeHtml(m.quote_id || "S/N")}</code>
+      </div>
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px;">
+        <div style="font-size:11px;color:#64748B;">Ingeniería TIA-568 / TIA-569</div>
+        <strong>${scsSum.total_nodes || 0} concentraciones · ${scsSum.total_ports || 0} puertos</strong><br/>
+        <span>Charola única: ${scsSum.tray_meters || 0} m (${scsSum.tray_tramos_3m || 0} tramos)</span><br/>
+        <span>Cable total c/merma: ${scsSum.cable_with_waste_meters || 0} m (${scsSum.cable_boxes_305m || 0} cajas)</span>
+      </div>
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px;">
+        <div style="font-size:11px;color:#64748B;">Totales Económicos (${itemsCount} partidas activas)</div>
+        <div>Subtotal Venta: <strong>${formatCurrency(calc.subtotalSale || 0, curr)}</strong></div>
+        <div>Total c/IVA: <strong>${formatCurrency(calc.totalWithIva || 0, curr)}</strong></div>
+        <div>GP Global: <strong>${((calc.globalGp || 0) * 100).toFixed(1)}%</strong></div>
+      </div>
+    </div>
+  `;
 }
 
 function showToast(msg) {
@@ -2398,12 +3433,32 @@ function createNewProjectClean() {
   appState.project_version = 1;
   openSubCostRows = {};
   delete appState._id;
+  scsDesignState.nodes = [];
+  scsDesignState.obstacles = [];
+  scsDesignState.rawDesignResult = null;
+  scsDesignState.previousTraceNodes = {};
+  scsDesignState.params.scale_verified = false;
+  scsDesignState.params.design_mode = "plan";
+  scsDesignState.params.manual_width_m = 0;
+  scsDesignState.params.manual_length_m = 0;
+  scsDesignState.backgroundImageUrl = "";
+  scsDesignState.backgroundMeta = null;
+  scsDesignState.calibrationBar = null;
+  scsDesignState.manualBox = null;
+  scsDesignState.customArchUpload = false;
+  backgroundImageObj = null;
+  selectedElement = null;
   clearTransientInputs();
   isSuppressingTouch = true;
   try {
     populateUIFromState();
     recalculate(false);
     renderVersionStatusBadge();
+    updateScaleUI();
+    drawPlan();
+    renderCanvasInspector();
+    renderCabinetRecommendations();
+    renderTraceabilityAuditPanel();
   } finally {
     isSuppressingTouch = false;
   }

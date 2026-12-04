@@ -16,9 +16,14 @@ Incluye:
 """
 
 from __future__ import annotations
+import base64
+import heapq
+import io
 import math
+import os
 import re
 import json
+import tempfile
 import uuid
 import datetime
 from typing import Dict, Any, List, Tuple, Optional
@@ -639,63 +644,511 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
 
 
 # ---------------------------------------------------------------------------
-# Algoritmo de Ruteo Ortogonal (Manhattan con Evasión de Obstáculos)
+# Lector y Rasterizador de Planos (PDF / DXF / Imagen) para Canvas 2D
 # ---------------------------------------------------------------------------
-def _is_point_in_obstacle(pt: Tuple[float, float], obstacles: List[Dict[str, Any]], margin: float = 0.4) -> bool:
+def render_blueprint_to_canvas_png(
+    filename: str,
+    content: bytes,
+    page_index: int = 0,
+    max_dim_px: int = 1800,
+) -> Dict[str, Any]:
+    """
+    Convierte un plano PDF (via pypdfium2), CAD DXF (via ezdxf + Pillow) o imagen raster
+    en una imagen PNG en base64 lista para renderizarse en el canvas de Cableado Estructurado.
+    """
+    from PIL import Image, ImageDraw
+
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext == ".dwg":
+        raise ValueError(
+            "El formato propietario .DWG de AutoCAD requiere exportarse a .DXF o .PDF antes de cargarlo. "
+            "En AutoCAD/LibreCAD usa 'Guardar como -> AutoCAD DXF' o 'Imprimir a PDF'."
+        )
+
+    if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+        img = Image.open(io.BytesIO(content))
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGB")
+        elif img.mode == "RGBA":
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            bg.paste(img, mask=img.split()[3])
+            img = bg
+        w, h = img.size
+        if max(w, h) > max_dim_px:
+            ratio = max_dim_px / float(max(w, h))
+            img = img.resize((max(1, int(w * ratio)), max(1, int(h * ratio))), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return {
+            "status": "ok",
+            "format": ext.lstrip("."),
+            "filename": filename,
+            "page_count": 1,
+            "page_index": 0,
+            "width": img.size[0],
+            "height": img.size[1],
+            "image_data_url": f"data:image/png;base64,{b64}",
+        }
+
+    if ext == ".pdf":
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(content)
+        try:
+            page_count = len(pdf)
+            if page_count <= 0:
+                raise ValueError("El PDF no contiene páginas.")
+            safe_idx = max(0, min(int(page_index or 0), page_count - 1))
+            page = pdf[safe_idx]
+            pw, ph = page.get_size()
+            longest = max(float(pw or 1), float(ph or 1))
+            scale = min(3.5, max(1.0, float(max_dim_px) / longest))
+            bitmap = page.render(scale=scale)
+            img = bitmap.to_pil()
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            return {
+                "status": "ok",
+                "format": "pdf",
+                "filename": filename,
+                "page_count": page_count,
+                "page_index": safe_idx,
+                "width": img.size[0],
+                "height": img.size[1],
+                "image_data_url": f"data:image/png;base64,{b64}",
+            }
+        finally:
+            try:
+                pdf.close()
+            except Exception:
+                pass
+
+    if ext == ".dxf":
+        import ezdxf
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".dxf", delete=False) as tf:
+                tf.write(content)
+                tmp_path = tf.name
+            doc = ezdxf.readfile(tmp_path)
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
+
+        msp = doc.modelspace()
+        segments: List[Tuple[float, float, float, float]] = []
+        circles: List[Tuple[float, float, float]] = []
+        arcs: List[Tuple[float, float, float, float, float]] = []
+        xs: List[float] = []
+        ys: List[float] = []
+
+        def _collect_entity(ent: Any, depth: int = 0) -> None:
+            etype = ent.dxftype()
+            if etype == "LINE":
+                s, e = ent.dxf.start, ent.dxf.end
+                segments.append((float(s.x), float(s.y), float(e.x), float(e.y)))
+                xs.extend([float(s.x), float(e.x)])
+                ys.extend([float(s.y), float(e.y)])
+            elif etype in ("LWPOLYLINE", "POLYLINE"):
+                pts: List[Tuple[float, float]] = []
+                if etype == "LWPOLYLINE":
+                    for p in ent.get_points("xy"):
+                        pts.append((float(p[0]), float(p[1])))
+                    closed = bool(ent.closed)
+                else:
+                    pts = [(float(v.dxf.location.x), float(v.dxf.location.y)) for v in ent.vertices]
+                    closed = bool(ent.is_closed)
+                for i in range(len(pts) - 1):
+                    segments.append((pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]))
+                if closed and len(pts) > 2:
+                    segments.append((pts[-1][0], pts[-1][1], pts[0][0], pts[0][1]))
+                for px, py in pts:
+                    xs.append(px)
+                    ys.append(py)
+            elif etype == "CIRCLE":
+                c = ent.dxf.center
+                r = abs(float(ent.dxf.radius))
+                circles.append((float(c.x), float(c.y), r))
+                xs.extend([float(c.x) - r, float(c.x) + r])
+                ys.extend([float(c.y) - r, float(c.y) + r])
+            elif etype == "ARC":
+                c = ent.dxf.center
+                r = abs(float(ent.dxf.radius))
+                arcs.append((float(c.x), float(c.y), r, float(ent.dxf.start_angle), float(ent.dxf.end_angle)))
+                xs.extend([float(c.x) - r, float(c.x) + r])
+                ys.extend([float(c.y) - r, float(c.y) + r])
+            elif etype == "INSERT" and depth < 3:
+                try:
+                    for sub in ent.virtual_entities():
+                        _collect_entity(sub, depth + 1)
+                except Exception:
+                    pass
+
+        for entity in msp:
+            _collect_entity(entity)
+
+        if not xs or not ys:
+            raise ValueError("El archivo DXF no contiene líneas, polilíneas o arcos visibles en Modelspace.")
+
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        dx = max(1e-6, max_x - min_x)
+        dy = max(1e-6, max_y - min_y)
+
+        pad = 40
+        target_w = 1600
+        inner_w = target_w - 2 * pad
+        scale = inner_w / dx
+        inner_h = int(dy * scale)
+        if inner_h > 1100:
+            inner_h = 1100
+            scale = inner_h / dy
+            inner_w = int(dx * scale)
+        img_w = max(400, inner_w + 2 * pad)
+        img_h = max(300, inner_h + 2 * pad)
+
+        def _tx(x: float) -> float:
+            return pad + (x - min_x) * scale
+
+        def _ty(y: float) -> float:
+            return img_h - pad - (y - min_y) * scale
+
+        img = Image.new("RGB", (img_w, img_h), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+
+        for x1, y1, x2, y2 in segments:
+            draw.line([(_tx(x1), _ty(y1)), (_tx(x2), _ty(y2))], fill=(30, 41, 59), width=2)
+        for cx, cy, r in circles:
+            px, py = _tx(cx), _ty(cy)
+            pr = r * scale
+            draw.ellipse([(px - pr, py - pr), (px + pr, py + pr)], outline=(30, 41, 59), width=2)
+        for cx, cy, r, a1, a2 in arcs:
+            px, py = _tx(cx), _ty(cy)
+            pr = r * scale
+            # Invertimos ángulos para coordenadas de imagen Y-abajo
+            draw.arc([(px - pr, py - pr), (px + pr, py + pr)], start=-a2, end=-a1, fill=(51, 65, 85), width=2)
+
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return {
+            "status": "ok",
+            "format": "dxf",
+            "filename": filename,
+            "page_count": 1,
+            "page_index": 0,
+            "width": img_w,
+            "height": img_h,
+            "dxf_bounds": {"min_x": min_x, "max_x": max_x, "min_y": min_y, "max_y": max_y},
+            "image_data_url": f"data:image/png;base64,{b64}",
+        }
+
+    raise ValueError(f"Formato de plano no soportado ({ext or 'sin extensión'}). Usa PDF, DXF, PNG o JPG.")
+
+
+# ---------------------------------------------------------------------------
+# Algoritmo de Ruteo Ortogonal (Manhattan con Evasión Real de Obstáculos)
+# ---------------------------------------------------------------------------
+def _is_point_in_obstacle(pt: Tuple[float, float], obstacles: List[Dict[str, Any]], margin: float = 6.0) -> bool:
     """Verifica si un punto colisiona con una columna o muro de carga."""
     px, py = pt
     for obs in obstacles:
         ox = float(obs.get("x", 0))
         oy = float(obs.get("y", 0))
-        ow = float(obs.get("w", 0.8))
-        oh = float(obs.get("h", 0.8))
+        ow = float(obs.get("w", 20.0))
+        oh = float(obs.get("h", 20.0))
         if (ox - margin) <= px <= (ox + ow + margin) and (oy - margin) <= py <= (oy + oh + margin):
             return True
     return False
+
+
+def _segment_intersects_rect(
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+    obs: Dict[str, Any],
+    margin: float = 6.0,
+) -> bool:
+    """Valida si TODO el segmento entre p1 y p2 cruza o toca la envolvente de un obstáculo."""
+    x1, y1 = p1
+    x2, y2 = p2
+    ox = float(obs.get("x", 0)) - margin
+    oy = float(obs.get("y", 0)) - margin
+    ow = float(obs.get("w", 20.0)) + 2.0 * margin
+    oh = float(obs.get("h", 20.0)) + 2.0 * margin
+    rx1, ry1, rx2, ry2 = ox, oy, ox + ow, oy + oh
+
+    seg_min_x, seg_max_x = min(x1, x2), max(x1, x2)
+    seg_min_y, seg_max_y = min(y1, y2), max(y1, y2)
+
+    if seg_max_x < rx1 or seg_min_x > rx2 or seg_max_y < ry1 or seg_min_y > ry2:
+        return False
+
+    # Segmento puramente horizontal o vertical: AABB overlap es exacto
+    if abs(x1 - x2) < 1e-6 or abs(y1 - y2) < 1e-6:
+        return True
+
+    # Segmento diagonal (p.ej. ajuste manual): muestreo fino
+    steps = max(8, int(max(abs(x2 - x1), abs(y2 - y1)) / 4.0))
+    for k in range(steps + 1):
+        t = k / float(steps)
+        px = x1 + (x2 - x1) * t
+        py = y1 + (y2 - y1) * t
+        if rx1 <= px <= rx2 and ry1 <= py <= ry2:
+            return True
+    return False
+
+
+def _path_hits_obstacle(
+    path: List[Tuple[float, float]],
+    obstacles: List[Dict[str, Any]],
+    margin: float = 6.0,
+) -> bool:
+    if len(path) < 2 or not obstacles:
+        return False
+    for i in range(len(path) - 1):
+        for obs in obstacles:
+            if _segment_intersects_rect(path[i], path[i + 1], obs, margin=margin):
+                return True
+    return False
+
+
+def _simplify_orthogonal_path(path: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+    """Elimina vértices repetidos o colineales consecutivos sin alterar la geometría."""
+    if len(path) <= 2:
+        return list(path)
+    dedup: List[Tuple[float, float]] = [path[0]]
+    for pt in path[1:]:
+        if abs(pt[0] - dedup[-1][0]) > 1e-4 or abs(pt[1] - dedup[-1][1]) > 1e-4:
+            dedup.append(pt)
+    if len(dedup) <= 2:
+        return dedup
+    out: List[Tuple[float, float]] = [dedup[0]]
+    for i in range(1, len(dedup) - 1):
+        ax, ay = out[-1]
+        bx, by = dedup[i]
+        cx, cy = dedup[i + 1]
+        collinear_x = abs(ax - bx) < 1e-4 and abs(bx - cx) < 1e-4
+        collinear_y = abs(ay - by) < 1e-4 and abs(by - cy) < 1e-4
+        if not (collinear_x or collinear_y):
+            out.append((bx, by))
+    out.append(dedup[-1])
+    return out
 
 
 def route_orthogonal_path(
     start: Tuple[float, float],
     end: Tuple[float, float],
     obstacles: List[Dict[str, Any]],
-    prefer_trunk_axis: str = "x"
+    prefer_trunk_axis: str = "x",
+    scale_px_per_meter: float = 25.0,
 ) -> List[Tuple[float, float]]:
     """
-    Traza una ruta ortogonal a 90° desde el IDF (start) hasta el nodo (end)
-    evitando columnas y zonas prohibidas.
+    Traza la ruta ortogonal más corta a 90° desde el gabinete (start) hasta el nodo (end),
+    validando CADA segmento contra columnas y muros mediante malla ortogonal Hanan + Dijkstra.
     """
-    sx, sy = start
-    ex, ey = end
+    sx, sy = float(start[0]), float(start[1])
+    ex, ey = float(end[0]), float(end[1])
+    scale = scale_px_per_meter if scale_px_per_meter > 0 else 25.0
+    margin_px = max(6.0, 0.30 * scale)
 
-    # Opción 1: primero en X, luego en Y
-    mid1 = (ex, sy)
-    # Opción 2: primero en Y, luego en X
-    mid2 = (sx, ey)
+    cand_x = _simplify_orthogonal_path([(sx, sy), (ex, sy), (ex, ey)])
+    cand_y = _simplify_orthogonal_path([(sx, sy), (sx, ey), (ex, ey)])
 
-    path1_blocked = _is_point_in_obstacle(mid1, obstacles)
-    path2_blocked = _is_point_in_obstacle(mid2, obstacles)
+    x_ok = not _path_hits_obstacle(cand_x, obstacles, margin=margin_px)
+    y_ok = not _path_hits_obstacle(cand_y, obstacles, margin=margin_px)
 
-    if prefer_trunk_axis == "x" and not path1_blocked:
-        return [(sx, sy), (ex, sy), (ex, ey)]
-    elif not path2_blocked:
-        return [(sx, sy), (sx, ey), (ex, ey)]
-    elif not path1_blocked:
-        return [(sx, sy), (ex, sy), (ex, ey)]
-    else:
-        # Si ambas rutas ortogonales chocan con una columna, rodea con un desvío de 1.2 m
-        detour_y = sy + 1.2 if sy < ey else sy - 1.2
-        return [(sx, sy), (sx, detour_y), (ex, detour_y), (ex, ey)]
+    if prefer_trunk_axis == "x" and x_ok:
+        return cand_x
+    if prefer_trunk_axis != "x" and y_ok:
+        return cand_y
+    if x_ok:
+        return cand_x
+    if y_ok:
+        return cand_y
+
+    # Algoritmo ortogonal sobre malla Hanan alrededor de todos los obstáculos
+    clear = margin_px + 3.0
+    xs_set = {round(sx, 2), round(ex, 2)}
+    ys_set = {round(sy, 2), round(ey, 2)}
+    for obs in obstacles:
+        ox = float(obs.get("x", 0))
+        oy = float(obs.get("y", 0))
+        ow = float(obs.get("w", 20.0))
+        oh = float(obs.get("h", 20.0))
+        xs_set.add(round(ox - clear, 2))
+        xs_set.add(round(ox + ow + clear, 2))
+        ys_set.add(round(oy - clear, 2))
+        ys_set.add(round(oy + oh + clear, 2))
+
+    xs = sorted(xs_set)
+    ys = sorted(ys_set)
+    try:
+        s_ix = xs.index(round(sx, 2))
+        s_iy = ys.index(round(sy, 2))
+        e_ix = xs.index(round(ex, 2))
+        e_iy = ys.index(round(ey, 2))
+    except ValueError:
+        detour_y = sy + max(30.0, 1.5 * scale) if sy < ey else sy - max(30.0, 1.5 * scale)
+        return _simplify_orthogonal_path([(sx, sy), (sx, detour_y), (ex, detour_y), (ex, ey)])
+
+    # Dijkstra sobre vértices de la malla validando aristas completas
+    start_state = (s_ix, s_iy, -1)  # (ix, iy, last_dir: 0=H, 1=V, -1=none)
+    pq: List[Tuple[float, int, int, int]] = [(0.0, s_ix, s_iy, -1)]
+    dist: Dict[Tuple[int, int, int], float] = {start_state: 0.0}
+    parent: Dict[Tuple[int, int, int], Optional[Tuple[int, int, int]]] = {start_state: None}
+    bend_penalty = 2.0
+    goal_state: Optional[Tuple[int, int, int]] = None
+
+    while pq:
+        cost, ix, iy, ldir = heapq.heappop(pq)
+        if (ix, iy) == (e_ix, e_iy):
+            goal_state = (ix, iy, ldir)
+            break
+        if cost > dist.get((ix, iy, ldir), float("inf")):
+            continue
+
+        p_curr = (xs[ix], ys[iy])
+        neighbors: List[Tuple[int, int, int]] = []
+        if ix > 0:
+            neighbors.append((ix - 1, iy, 0))
+        if ix + 1 < len(xs):
+            neighbors.append((ix + 1, iy, 0))
+        if iy > 0:
+            neighbors.append((ix, iy - 1, 1))
+        if iy + 1 < len(ys):
+            neighbors.append((ix, iy + 1, 1))
+
+        for nix, niy, ndir in neighbors:
+            p_next = (xs[nix], ys[niy])
+            # Permitir salir/entrar si el usuario ubicó el gabinete/nodo dentro del margen, pero bloquear tramos intermedios
+            is_endpoint_edge = ((ix, iy) == (s_ix, s_iy)) or ((nix, niy) == (e_ix, e_iy))
+            edge_margin = 1.0 if is_endpoint_edge and (
+                _is_point_in_obstacle((sx, sy), obstacles, margin_px) or _is_point_in_obstacle((ex, ey), obstacles, margin_px)
+            ) else margin_px
+            if any(_segment_intersects_rect(p_curr, p_next, obs, margin=edge_margin) for obs in obstacles):
+                continue
+            seg_len = abs(p_next[0] - p_curr[0]) + abs(p_next[1] - p_curr[1])
+            turn_cost = bend_penalty if (ldir != -1 and ldir != ndir) else 0.0
+            new_cost = cost + seg_len + turn_cost
+            nxt_state = (nix, niy, ndir)
+            if new_cost < dist.get(nxt_state, float("inf")):
+                dist[nxt_state] = new_cost
+                parent[nxt_state] = (ix, iy, ldir)
+                heapq.heappush(pq, (new_cost, nix, niy, ndir))
+
+    if goal_state is not None:
+        rev_pts: List[Tuple[float, float]] = []
+        cur: Optional[Tuple[int, int, int]] = goal_state
+        while cur is not None:
+            rev_pts.append((xs[cur[0]], ys[cur[1]]))
+            cur = parent[cur]
+        rev_pts.reverse()
+        return _simplify_orthogonal_path(rev_pts)
+
+    # Último recurso: desvío ortogonal amplio por borde exterior
+    detour_y = min((float(o.get("y", 0)) for o in obstacles), default=sy) - (margin_px + 20.0)
+    return _simplify_orthogonal_path([(sx, sy), (sx, detour_y), (ex, detour_y), (ex, ey)])
+
+
+def _merge_collinear_tray_segments(
+    tray_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]],
+    scale_px_per_meter: float = 25.0,
+) -> Tuple[float, List[Dict[str, Any]]]:
+    """
+    Fusiona intervalos colineales superpuestos (charola compartida) para que una escalerilla troncal
+    compartida por múltiples enlaces se cuantifique UNA SOLA VEZ.
+    """
+    scale = scale_px_per_meter if scale_px_per_meter > 0 else 25.0
+    h_buckets: Dict[float, List[Tuple[float, float]]] = {}
+    v_buckets: Dict[float, List[Tuple[float, float]]] = {}
+    diag_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+
+    for p1, p2 in tray_segments:
+        x1, y1 = float(p1[0]), float(p1[1])
+        x2, y2 = float(p2[0]), float(p2[1])
+        if abs(x1 - x2) < 1e-4 and abs(y1 - y2) < 1e-4:
+            continue
+        if abs(y1 - y2) <= 2.0:
+            yk = round((y1 + y2) / 2.0, 1)
+            a, b = min(x1, x2), max(x1, x2)
+            h_buckets.setdefault(yk, []).append((a, b))
+        elif abs(x1 - x2) <= 2.0:
+            xk = round((x1 + x2) / 2.0, 1)
+            a, b = min(y1, y2), max(y1, y2)
+            v_buckets.setdefault(xk, []).append((a, b))
+        else:
+            diag_segments.append(((x1, y1), (x2, y2)))
+
+    def _merge_intervals(intervals: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+        ordered = sorted(intervals, key=lambda iv: (iv[0], iv[1]))
+        merged: List[Tuple[float, float]] = []
+        for s, e in ordered:
+            if not merged or s > merged[-1][1] + 1.5:
+                merged.append((s, e))
+            else:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+        return merged
+
+    unique_segments: List[Dict[str, Any]] = []
+    total_px = 0.0
+
+    for yk in sorted(h_buckets.keys()):
+        for a, b in _merge_intervals(h_buckets[yk]):
+            seg_px = b - a
+            total_px += seg_px
+            unique_segments.append({
+                "axis": "H",
+                "p1": [round(a, 1), round(yk, 1)],
+                "p2": [round(b, 1), round(yk, 1)],
+                "length_m": round(seg_px / scale, 2),
+            })
+
+    for xk in sorted(v_buckets.keys()):
+        for a, b in _merge_intervals(v_buckets[xk]):
+            seg_px = b - a
+            total_px += seg_px
+            unique_segments.append({
+                "axis": "V",
+                "p1": [round(xk, 1), round(a, 1)],
+                "p2": [round(xk, 1), round(b, 1)],
+                "length_m": round(seg_px / scale, 2),
+            })
+
+    seen_diag = set()
+    for p1, p2 in diag_segments:
+        key = tuple(sorted([(round(p1[0], 1), round(p1[1], 1)), (round(p2[0], 1), round(p2[1], 1))]))
+        if key not in seen_diag:
+            seen_diag.add(key)
+            seg_px = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+            total_px += seg_px
+            unique_segments.append({
+                "axis": "D",
+                "p1": [round(p1[0], 1), round(p1[1], 1)],
+                "p2": [round(p2[0], 1), round(p2[1], 1)],
+                "length_m": round(seg_px / scale, 2),
+            })
+
+    return round(total_px / scale, 2), unique_segments
 
 
 def calculate_path_length_meters(path: List[Tuple[float, float]], scale_px_per_meter: float = 20.0) -> float:
-    """Calcula la distancia métrica real sumando los segmentos ortogonales."""
+    """Calcula la distancia métrica real sumando los segmentos (ortogonales o diagonales)."""
     if len(path) < 2:
         return 0.0
     total_px = 0.0
     for i in range(len(path) - 1):
         x1, y1 = path[i]
         x2, y2 = path[i + 1]
-        total_px += abs(x2 - x1) + abs(y2 - y1)
+        if abs(x2 - x1) < 1e-4 or abs(y2 - y1) < 1e-4:
+            total_px += abs(x2 - x1) + abs(y2 - y1)
+        else:
+            total_px += math.hypot(x2 - x1, y2 - y1)
     scale = scale_px_per_meter if scale_px_per_meter > 0 else 20.0
     return round(total_px / scale, 2)
 
@@ -707,6 +1160,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Ejecuta el diseño de infraestructura de cableado estructurado multi-marca:
     Panduit, Siemon, CommScope para conectividad y Charofil / Cablofil para escalerilla.
+    Soporta compuerta estricta de escala/medidas reales, múltiples gabinetes (MDF/IDF/TE),
+    identificadores por puerto, trayectos editables, fusión de charola compartida y trazabilidad BOM.
     """
     params = project_data.get("params", {})
     ceiling_height = float(params.get("ceiling_height_m", 3.80))   # Altura de losa
@@ -716,8 +1171,14 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     slack_rack_m = float(params.get("slack_rack_m", 3.0))          # Reserva en rack
     slack_outlet_m = float(params.get("slack_outlet_m", 1.0))      # Reserva en caja de nodo
     scale_px_per_m = float(params.get("scale_px_per_meter", 25.0))
+    if scale_px_per_m <= 0:
+        scale_px_per_m = 25.0
     cable_category = str(params.get("cable_category", "Cat 6 UTP")).strip()
-    
+
+    require_verified = bool(params.get("require_verified_design", False))
+    scale_verified = bool(params.get("scale_verified", False))
+    design_mode = str(params.get("design_mode", "plan")).strip()  # "plan" | "manual"
+
     # Marcas preferidas
     preferred_brand = str(params.get("preferred_brand", "Panduit")).strip()
     if preferred_brand not in ("Panduit", "Siemon", "CommScope"):
@@ -726,11 +1187,63 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     if tray_brand not in ("Charofil", "Cablofil"):
         tray_brand = "Charofil"
 
-    idf = project_data.get("idf", {"x": 120, "y": 140, "name": "IDF Principal"})
+    idf = project_data.get("idf", {"id": "IDF-01", "x": 120, "y": 140, "name": "IDF Principal", "role": "IDF", "existing": True})
+    raw_cabinets = project_data.get("cabinets") or []
+    cabinets: List[Dict[str, Any]] = []
+    if raw_cabinets:
+        for idx, c in enumerate(raw_cabinets):
+            cabinets.append({
+                "id": str(c.get("id") or f"CAB-{idx+1:02d}"),
+                "name": str(c.get("name") or f"Gabinete {idx+1}"),
+                "role": str(c.get("role") or ("MDF" if idx == 0 else "IDF")),
+                "x": float(c.get("x", 120)),
+                "y": float(c.get("y", 140)),
+                "existing": bool(c.get("existing", False)),
+            })
+    else:
+        cabinets.append({
+            "id": str(idf.get("id") or "IDF-01"),
+            "name": str(idf.get("name") or "IDF Principal"),
+            "role": str(idf.get("role") or "IDF"),
+            "x": float(idf.get("x", 120)),
+            "y": float(idf.get("y", 140)),
+            "existing": bool(idf.get("existing", True)),
+        })
+
+    cab_by_id = {c["id"]: c for c in cabinets}
+    cab_by_name = {c["name"].lower(): c for c in cabinets}
+
     nodes = project_data.get("nodes", [])
     obstacles = project_data.get("obstacles", [])
 
+    # Compuerta estricta: sin escala verificada o sin nodos sembrados, NO cerrar cantidades
+    if require_verified and (not scale_verified or not nodes):
+        detail = (
+            "Falta calibrar la escala del plano (2 puntos con distancia real) o capturar dimensiones reales en Levantamiento Manual antes de cerrar cantidades."
+            if not scale_verified
+            else "Siembra al menos 1 nodo o concentración en el plano para calcular materiales y canalización."
+        )
+        return {
+            "status": "blocked_uncalibrated",
+            "detail": detail,
+            "requires_scale": not scale_verified,
+            "requires_nodes": not nodes,
+            "summary": {
+                "total_nodes": len(nodes),
+                "total_ports": sum(max(1, int(n.get("ports", 1) or 1)) for n in nodes),
+                "scale_verified": scale_verified,
+                "design_mode": design_mode,
+            },
+            "routed_nodes": [],
+            "unique_tray_segments": [],
+            "cabinet_recommendations": [],
+            "bom_items": [],
+            "pending_items": [],
+        }
+
+    legacy_demo_used = False
     if not nodes:
+        legacy_demo_used = True
         nodes = [
             {"id": "N-01", "x": 260, "y": 140, "ports": 2, "type": "Datos + Voz", "area": "Operaciones"},
             {"id": "N-02", "x": 440, "y": 140, "ports": 2, "type": "Datos + Voz", "area": "Operaciones"},
@@ -740,24 +1253,65 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             {"id": "N-06", "x": 800, "y": 440, "ports": 1, "type": "CCTV IP", "area": "Acceso Lateral"},
         ]
 
-    # 1. Ruteo de Nodos a IDF
-    idf_pt = (float(idf.get("x", 120)), float(idf.get("y", 140)))
-    total_ports = sum(int(n.get("ports", 2)) for n in nodes)
-    routed_nodes = []
+    # 1. Ruteo de Nodos a su Gabinete asignado (IDF / MDF / TE)
+    def _resolve_cabinet_for_node(node: Dict[str, Any]) -> Dict[str, Any]:
+        req_id = str(node.get("cabinet_id") or "").strip()
+        if req_id and req_id in cab_by_id:
+            return cab_by_id[req_id]
+        if req_id and req_id.lower() in cab_by_name:
+            return cab_by_name[req_id.lower()]
+        if len(cabinets) == 1:
+            return cabinets[0]
+        nx, ny = float(node.get("x", 0)), float(node.get("y", 0))
+        return min(cabinets, key=lambda c: abs(c["x"] - nx) + abs(c["y"] - ny))
+
+    total_ports = sum(max(1, int(n.get("ports", 2) or 1)) for n in nodes)
+    routed_nodes: List[Dict[str, Any]] = []
     total_horizontal_cable_m = 0.0
-
-    tray_segments = []
+    tray_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
     curves_count = 0
+    margin_px = max(6.0, 0.30 * scale_px_per_m)
 
-    vertical_drop_per_run = (tray_height - outlet_height) + (ceiling_height - tray_height)
+    vertical_drop_per_run = max(0.0, (tray_height - outlet_height)) + max(0.0, (ceiling_height - tray_height))
+    ports_per_cab: Dict[str, int] = {c["id"]: 0 for c in cabinets}
+    nodes_per_cab: Dict[str, int] = {c["id"]: 0 for c in cabinets}
+    exceeds_90m_nodes: List[str] = []
+    obstacle_warning_nodes: List[str] = []
 
-    for n in nodes:
+    for idx, n in enumerate(nodes):
+        node_id = str(n.get("id") or f"N-{idx+1:02d}")
         node_pt = (float(n.get("x", 0)), float(n.get("y", 0)))
-        path = route_orthogonal_path(idf_pt, node_pt, obstacles)
-        h_len_m = calculate_path_length_meters(path, scale_px_per_m)
-        ports = int(n.get("ports", 2))
+        cab = _resolve_cabinet_for_node(n)
+        cab_pt = (cab["x"], cab["y"])
+        ports = max(1, int(n.get("ports", 2) or 1))
+        ports_per_cab[cab["id"]] = ports_per_cab.get(cab["id"], 0) + ports
+        nodes_per_cab[cab["id"]] = nodes_per_cab.get(cab["id"], 0) + 1
 
+        raw_custom = n.get("custom_path")
+        is_custom_path = False
+        if isinstance(raw_custom, list) and len(raw_custom) >= 2:
+            try:
+                path = [(float(pt[0]), float(pt[1])) for pt in raw_custom]
+                # Asegurar inicio y fin exactos en gabinete y nodo
+                path[0] = cab_pt
+                path[-1] = node_pt
+                path = _simplify_orthogonal_path(path)
+                is_custom_path = True
+            except Exception:
+                path = route_orthogonal_path(cab_pt, node_pt, obstacles, scale_px_per_meter=scale_px_per_m)
+        else:
+            path = route_orthogonal_path(cab_pt, node_pt, obstacles, scale_px_per_meter=scale_px_per_m)
+
+        obstacle_warning = _path_hits_obstacle(path, obstacles, margin=margin_px)
+        if obstacle_warning:
+            obstacle_warning_nodes.append(node_id)
+
+        h_len_m = calculate_path_length_meters(path, scale_px_per_m)
         single_cable_run = h_len_m + vertical_drop_per_run + slack_rack_m + slack_outlet_m
+        exceeds_90m = single_cable_run > 90.0
+        if exceeds_90m:
+            exceeds_90m_nodes.append(node_id)
+
         node_total_cable = single_cable_run * ports
         total_horizontal_cable_m += node_total_cable
 
@@ -765,32 +1319,80 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             curves_count += (len(path) - 2)
 
         for i in range(len(path) - 1):
-            tray_segments.append((path[i], path[i+1]))
+            tray_segments.append((path[i], path[i + 1]))
+
+        custom_port_ids = n.get("port_ids")
+        if isinstance(custom_port_ids, list) and len(custom_port_ids) == ports:
+            port_ids = [str(pid) for pid in custom_port_ids]
+        else:
+            prefix = str(n.get("port_prefix") or node_id).strip()
+            if ports == 1:
+                port_ids = [prefix]
+            elif ports <= 26:
+                port_ids = [f"{prefix}-{chr(65 + k)}" for k in range(ports)]
+            else:
+                port_ids = [f"{prefix}-{k + 1:02d}" for k in range(ports)]
 
         routed_nodes.append({
-            "id": n.get("id"),
+            "id": node_id,
             "type": n.get("type", "Datos"),
             "area": n.get("area", "Área General"),
             "ports": ports,
+            "port_ids": port_ids,
+            "cabinet_id": cab["id"],
+            "cabinet_name": cab["name"],
+            "cabinet_role": cab["role"],
             "horizontal_distance_m": h_len_m,
+            "vertical_per_link_m": round(vertical_drop_per_run, 2),
+            "slack_per_link_m": round(slack_rack_m + slack_outlet_m, 2),
             "cable_run_per_port_m": round(single_cable_run, 2),
             "total_cable_m": round(node_total_cable, 2),
+            "exceeds_90m": exceeds_90m,
+            "obstacle_warning": obstacle_warning,
+            "is_custom_path": is_custom_path,
             "path": path,
         })
 
-    # 2. Longitud total de canalización troncal
-    unique_tray_meters = 0.0
-    seen_segments = set()
-    for p1, p2 in tray_segments:
-        seg_key = tuple(sorted([p1, p2]))
-        if seg_key not in seen_segments:
-            seen_segments.add(seg_key)
-            unique_tray_meters += calculate_path_length_meters([p1, p2], scale_px_per_m)
+    # 2. Longitud total de canalización troncal ÚNICA (fusión colineal sin doble conteo)
+    unique_tray_meters, unique_tray_segments = _merge_collinear_tray_segments(tray_segments, scale_px_per_m)
 
-    if unique_tray_meters < 15.0:
+    if legacy_demo_used and unique_tray_meters < 15.0:
         unique_tray_meters = max(24.0, len(nodes) * 5.5)
 
-    # 3. Dimensionamiento de Escalerilla (ANSI/TIA-569)
+    # 3. Recomendación preliminar de espacio en U por Gabinete (NUNCA fuerza partidas al BOM)
+    raw_fiber_flag = params.get("include_fiber", False)
+    include_fiber = raw_fiber_flag if isinstance(raw_fiber_flag, bool) else str(raw_fiber_flag).strip().lower() in ("true", "1", "yes", "si", "sí")
+    fiber_links_count = int(params.get("fiber_links_count", 0 if not include_fiber else 2) or 0)
+
+    cabinet_recommendations: List[Dict[str, Any]] = []
+    for cab in cabinets:
+        c_ports = ports_per_cab.get(cab["id"], 0)
+        c_nodes = nodes_per_cab.get(cab["id"], 0)
+        c_panels = math.ceil(c_ports / 24.0) if c_ports > 0 else 0
+        c_orgs = c_panels * 2  # organizador 2U por panel
+        c_switches = math.ceil(c_ports / 24.0) if c_ports > 0 else 0
+        c_fiber_u = 1 if (include_fiber and fiber_links_count > 0) else 0
+        c_ups_pdu_u = 3 if c_ports > 0 else 0
+        used_u = c_panels + c_orgs + c_switches + c_fiber_u + c_ups_pdu_u
+        reserve_u = max(2, math.ceil(used_u * 0.25)) if used_u > 0 else 4
+        target_u = used_u + reserve_u
+        std_sizes = [6, 9, 12, 18, 24, 42, 45]
+        rec_u = next((s for s in std_sizes if s >= target_u), 45)
+        enclosure_type = "Gabinete de pared (TE)" if rec_u <= 12 else "Gabinete de piso / Rack 19\""
+        cabinet_recommendations.append({
+            "cabinet_id": cab["id"],
+            "cabinet_name": cab["name"],
+            "role": cab["role"],
+            "existing": cab["existing"],
+            "assigned_nodes": c_nodes,
+            "assigned_ports": c_ports,
+            "estimated_used_u": used_u,
+            "recommended_u": rec_u,
+            "enclosure_type": enclosure_type,
+            "status": "Recomendación preliminar en U (sujeta a revisión física del gabinete real)",
+        })
+
+    # 4. Dimensionamiento de Escalerilla (ANSI/TIA-569)
     cable_od_mm = 6.0 if "6A" not in cable_category else 7.8
     cable_area_mm2 = (math.pi * (cable_od_mm ** 2)) / 4.0
     total_bundle_area_mm2 = total_ports * cable_area_mm2
@@ -839,24 +1441,26 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             union_sku = "MG-KIT-UNION-EZ"
             wf_sku = "MG-BAJ-WF-EZ"
 
-    tray_tramos_count = math.ceil(unique_tray_meters / 3.0)
-    supports_count = math.ceil(unique_tray_meters / support_spacing) + 2
-    uniones_count = (tray_tramos_count * 2) + (curves_count * 2)
-    waterfalls_count = max(2, len(nodes) // 3 + 1)
-    grounding_kits_count = max(2, math.ceil(unique_tray_meters / 15.0))
+    tray_tramos_count = max(1, math.ceil(unique_tray_meters / 3.0)) if unique_tray_meters > 0 else 0
+    supports_count = (math.ceil(unique_tray_meters / support_spacing) + 2) if unique_tray_meters > 0 else 0
+    uniones_count = (tray_tramos_count * 2) + (curves_count * 2) if tray_tramos_count > 0 else 0
+    waterfalls_count = max(1, len(cabinets) + (len(nodes) // 3))
+    grounding_kits_count = max(2, math.ceil(unique_tray_meters / 15.0)) if unique_tray_meters > 0 else 0
 
-    # 4. Cálculo de Cable y Cajas de 305m (ANSI/TIA-568)
+    # 5. Cálculo de Cable y Cajas de 305m (ANSI/TIA-568)
     cable_with_waste_m = total_horizontal_cable_m * 1.06
-    cable_boxes_count = math.ceil(cable_with_waste_m / 305.0)
+    cable_boxes_count = max(1, math.ceil(cable_with_waste_m / 305.0))
 
     jacks_count = total_ports
     faceplates_count = len(nodes)
-    patch_panels_24_count = math.ceil(total_ports / 24.0)
+    patch_panels_24_count = max(1, math.ceil(total_ports / 24.0))
     organizers_count = patch_panels_24_count
     patch_cords_workstation = total_ports
     patch_cords_rack = total_ports
+    canaleta_tramos = max(1, len(nodes))
+    fill_ratio_percent = round((total_bundle_area_mm2 / (tray_width_in * 25.4 * 50)) * 100, 1)
 
-    # 5. Mapeo Multi-Marca de Conectividad (Panduit / Siemon / CommScope)
+    # 6. Mapeo Multi-Marca de Conectividad (Panduit / Siemon / CommScope)
     is_6a = "6A" in cable_category
 
     if preferred_brand == "Siemon":
@@ -922,7 +1526,19 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
 
     bom_items: List[Dict[str, Any]] = []
 
-    def _add_bom_item(cat: str, brand: str, sku: str, desc: str, qty: float, unit: str, cost: float, ctype: str, pending: bool = False, notes: str = ""):
+    def _add_bom_item(
+        cat: str,
+        brand: str,
+        sku: str,
+        desc: str,
+        qty: float,
+        unit: str,
+        cost: float,
+        ctype: str,
+        pending: bool = False,
+        notes: str = "",
+        calc_basis: str = "",
+    ):
         bom_items.append({
             "section": 1,
             "code": f"SCS.{len(bom_items)+1:02d}",
@@ -938,39 +1554,86 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "status": "PENDIENTE POR DEFINIR / COTIZAR" if pending or not sku or sku.startswith("PEND-") else "REFERENCIA CATÁLOGO (POR COTIZAR)",
             "cost_source": "pending" if pending or not sku or sku.startswith("PEND-") else "catalog_estimate",
             "notes": notes,
+            "calc_basis": calc_basis or notes or "Cálculo directo por ingeniería SCS",
         })
 
     # A. Cable Horizontal
-    _add_bom_item("Cable Horizontal", preferred_brand, cable_sku, cable_desc, cable_boxes_count, "caja 305m", cable_cost, "Material", notes=f"Cálculo TIA-568 con 6% merma para {total_ports} enlaces.")
+    _add_bom_item(
+        "Cable Horizontal", preferred_brand, cable_sku, cable_desc, cable_boxes_count, "caja 305m", cable_cost, "Material",
+        notes=f"Cálculo TIA-568 con 6% merma para {total_ports} enlaces.",
+        calc_basis=f"{round(total_horizontal_cable_m, 1)} m totales ({total_ports} enlaces horizontales+verticales+reservas) × 1.06 merma = {round(cable_with_waste_m, 1)} m ÷ 305 m/caja → {cable_boxes_count} cajas",
+    )
 
     # B. Conectividad en Área de Trabajo y Rack
-    _add_bom_item("Jacks RJ45", preferred_brand, jack_sku, jack_desc, jacks_count, "pza", jack_cost, "Material")
-    _add_bom_item("Faceplates", preferred_brand, fp_sku, fp_desc, faceplates_count, "pza", fp_cost, "Material")
-    _add_bom_item("Patch Panels", preferred_brand, pp_sku, pp_desc, patch_panels_24_count, "pza", pp_cost, "Material")
-    _add_bom_item("Organizadores", preferred_brand, org_sku, org_desc, organizers_count, "pza", org_cost, "Material")
-    _add_bom_item("Patch Cords Rack", preferred_brand, pc_rack_sku, f"Patch cord UTP Cat 6 {preferred_brand}, 3 pies (0.9 m) para switches.", patch_cords_rack, "pza", pc_rack_cost, "Material")
-    _add_bom_item("Patch Cords Usuario", preferred_brand, pc_user_sku, f"Patch cord UTP Cat 6 {preferred_brand}, 7 pies (2.1 m) para puesto de trabajo.", patch_cords_workstation, "pza", pc_user_cost, "Material")
+    _add_bom_item(
+        "Jacks RJ45", preferred_brand, jack_sku, jack_desc, jacks_count, "pza", jack_cost, "Material",
+        calc_basis=f"1 jack por cada puerto activo ({total_ports} puertos distribuidos en {len(nodes)} concentraciones)",
+    )
+    _add_bom_item(
+        "Faceplates", preferred_brand, fp_sku, fp_desc, faceplates_count, "pza", fp_cost, "Material",
+        calc_basis=f"1 placa de salida por cada concentración/punto sembrado ({len(nodes)} ubicaciones)",
+    )
+    _add_bom_item(
+        "Patch Panels", preferred_brand, pp_sku, pp_desc, patch_panels_24_count, "pza", pp_cost, "Material",
+        calc_basis=f"⌈{total_ports} puertos totales ÷ 24 puertos/panel⌉ = {patch_panels_24_count} pza(s)",
+    )
+    _add_bom_item(
+        "Organizadores", preferred_brand, org_sku, org_desc, organizers_count, "pza", org_cost, "Material",
+        calc_basis=f"1 organizador 2U por cada Patch Panel ({patch_panels_24_count} pza(s))",
+    )
+    _add_bom_item(
+        "Patch Cords Rack", preferred_brand, pc_rack_sku, f"Patch cord UTP Cat 6 {preferred_brand}, 3 pies (0.9 m) para switches.", patch_cords_rack, "pza", pc_rack_cost, "Material",
+        calc_basis=f"1 patch cord de parcheo en rack por enlace activo ({total_ports} puertos)",
+    )
+    _add_bom_item(
+        "Patch Cords Usuario", preferred_brand, pc_user_sku, f"Patch cord UTP Cat 6 {preferred_brand}, 7 pies (2.1 m) para puesto de trabajo.", patch_cords_workstation, "pza", pc_user_cost, "Material",
+        calc_basis=f"1 patch cord de estación por enlace activo ({total_ports} puertos)",
+    )
 
-    # Regla de interoperabilidad: canaleta perimetral de Panduit si se requiere canalización de pared
-    _add_bom_item("Canaleta Perimetral", "Panduit", "LD5IW8-A", "Canaleta perimetral Pan-Way LD5 de 2.44 m con adhesivo (Interoperabilidad de canalización).", 6.0, "tramo 2.44m", 14.80, "Inst. Conduit", notes="Accesorio de canaleta plástica Panduit Pan-Way por interoperabilidad.")
+    # Regla de interoperabilidad: canaleta perimetral de Panduit si se requiere bajante en pared
+    _add_bom_item(
+        "Canaleta Perimetral", "Panduit", "LD5IW8-A", "Canaleta perimetral Pan-Way LD5 de 2.44 m con adhesivo (Interoperabilidad de canalización).", canaleta_tramos, "tramo 2.44m", 14.80, "Inst. Conduit",
+        notes="Accesorio de canaleta plástica Panduit Pan-Way por interoperabilidad en bajantes.",
+        calc_basis=f"1 tramo de bajante 2.44 m por cada concentración en muro ({len(nodes)} nodos)",
+    )
 
     # C. Canalización de Escalerilla y Accesorios TIA-569
-    _add_bom_item("Canalización Troncal", tray_brand, tray_sku, f"{tray_desc} (Trayectoria total: {round(unique_tray_meters, 1)} m).", tray_tramos_count, "tramo 3m", tray_cost, "Inst. Conduit", notes=f"Factor de llenado TIA-569: {round(total_bundle_area_mm2 / (tray_width_in * 25.4 * 50) * 100, 1)}% (Máx 40% normativo).")
-    _add_bom_item("Uniones Mecánicas", tray_brand, union_sku, f"Kit de unión mecánica {tray_brand} para empalmes de charola.", uniones_count, "juego", 2.80 if tray_brand == 'Charofil' else 3.20, "Inst. Conduit")
-    _add_bom_item("Bajantes Waterfall", tray_brand, wf_sku, f"Accesorio bajante de cable de radio suave (Waterfall) {tray_brand} para protección de curvatura.", waterfalls_count, "pza", 9.50 if tray_brand == 'Charofil' else 11.20, "Inst. Conduit")
+    _add_bom_item(
+        "Canalización Troncal", tray_brand, tray_sku, f"{tray_desc} (Trayectoria total: {round(unique_tray_meters, 1)} m).", tray_tramos_count, "tramo 3m", tray_cost, "Inst. Conduit",
+        notes=f"Factor de llenado TIA-569: {fill_ratio_percent}% (Máx 40% normativo).",
+        calc_basis=f"{round(unique_tray_meters, 2)} m de trayectoria única fusionada ({len(unique_tray_segments)} tramos sin doble conteo) ÷ 3.0 m/tramo → {tray_tramos_count} tramos (llenado TIA-569: {fill_ratio_percent}%)",
+    )
+    _add_bom_item(
+        "Uniones Mecánicas", tray_brand, union_sku, f"Kit de unión mecánica {tray_brand} para empalmes de charola.", uniones_count, "juego", 2.80 if tray_brand == 'Charofil' else 3.20, "Inst. Conduit",
+        calc_basis=f"({tray_tramos_count} tramos × 2) + ({curves_count} cambios de dirección/curvas × 2) = {uniones_count} juegos",
+    )
+    _add_bom_item(
+        "Bajantes Waterfall", tray_brand, wf_sku, f"Accesorio bajante de cable de radio suave (Waterfall) {tray_brand} para protección de curvatura.", waterfalls_count, "pza", 9.50 if tray_brand == 'Charofil' else 11.20, "Inst. Conduit",
+        calc_basis=f"{len(cabinets)} llegada(s) a gabinete + ⌊{len(nodes)} concentraciones ÷ 3⌋ = {waterfalls_count} bajantes",
+    )
 
     # D. Soportes de Trapecio Normativos cada 1.2 a 1.5 m
-    _add_bom_item("Soportes de Trapecio", "B-Line", "B22-10-GALV", f"Trapecios de fijación a losa con unicanal 41x41 mm y varilla roscada 3/8 pulg (Espaciamiento: {support_spacing} m normativo).", supports_count, "juego", 18.50, "Inst. Conduit", notes=f"Cumple norma TIA-569 de soporte cada {support_spacing} m.")
-    _add_bom_item("Puesta a Tierra", "Panduit", "CTBK-1/0", "Kit de puesta a tierra para continuidad eléctrica de canalización (TIA-607-D).", grounding_kits_count, "kit", 14.20, "Inst. Conduit")
+    _add_bom_item(
+        "Soportes de Trapecio", "B-Line", "B22-10-GALV", f"Trapecios de fijación a losa con unicanal 41x41 mm y varilla roscada 3/8 pulg (Espaciamiento: {support_spacing} m normativo).", supports_count, "juego", 18.50, "Inst. Conduit",
+        notes=f"Cumple norma TIA-569 de soporte cada {support_spacing} m.",
+        calc_basis=f"⌈{round(unique_tray_meters, 2)} m charola única ÷ {support_spacing} m separación⌉ + 2 remates = {supports_count} juegos",
+    )
+    _add_bom_item(
+        "Puesta a Tierra", "Panduit", "CTBK-1/0", "Kit de puesta a tierra para continuidad eléctrica de canalización (TIA-607-D).", grounding_kits_count, "kit", 14.20, "Inst. Conduit",
+        calc_basis=f"1 kit cada 15 m de charola ({round(unique_tray_meters, 1)} m, mín. 2 kits por TIA-607-D) = {grounding_kits_count} kits",
+    )
 
     # E. Mano de Obra Especializada MTnet
-    _add_bom_item("Mano de Obra SCS", "MTnet Services", "MO-SCS-CAT6", f"Tendido, peinado, conectorización, etiquetado normativo y certificación Fluke Networks de {total_ports} enlaces.", total_ports, "nodo", 28.00, "Inst. SCS")
-    _add_bom_item("Mano de Obra Canalización", "MTnet Services", "MO-CAN-ESC", f"Instalación de {round(unique_tray_meters, 1)} metros de charola con soportes a losa, curvas y uniones.", round(unique_tray_meters, 1), "metro", 12.00, "Inst. Specialized")
+    _add_bom_item(
+        "Mano de Obra SCS", "MTnet Services", "MO-SCS-CAT6", f"Tendido, peinado, conectorización, etiquetado normativo y certificación Fluke Networks de {total_ports} enlaces.", total_ports, "nodo", 28.00, "Inst. SCS",
+        calc_basis=f"1 servicio de tendido + conectorización + certificación Fluke por enlace ({total_ports} puertos)",
+    )
+    _add_bom_item(
+        "Mano de Obra Canalización", "MTnet Services", "MO-CAN-ESC", f"Instalación de {round(unique_tray_meters, 1)} metros de charola con soportes a losa, curvas y uniones.", round(unique_tray_meters, 1), "metro", 12.00, "Inst. Specialized",
+        calc_basis=f"Metros lineales reales de escalerilla única instalada ({round(unique_tray_meters, 1)} m lineales)",
+    )
 
     # F. Fibra Óptica & Conectividad Data Center de Alta Densidad (solo si se solicita explícitamente)
-    raw_fiber_flag = params.get("include_fiber", False)
-    include_fiber = raw_fiber_flag if isinstance(raw_fiber_flag, bool) else str(raw_fiber_flag).strip().lower() in ("true", "1", "yes", "si", "sí")
-    fiber_links_count = int(params.get("fiber_links_count", 0 if not include_fiber else 2) or 0)
     if include_fiber and fiber_links_count > 0:
         fiber_brand = preferred_brand if preferred_brand in ("CommScope", "Panduit") else "CommScope"
         if fiber_brand == "CommScope":
@@ -986,7 +1649,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             jumper_sku = "FEZ2P2P42"
             jumper_desc = "Jumper de fibra óptica LC-LC dúplex CommScope LazrSPEED OM4, 2.0 m."
             jumper_cost = 18.50
-        else: # Panduit
+        else:  # Panduit
             mpo_trunk_sku = "FMW-12-OM4"
             mpo_trunk_desc = "Cable Troncal pre-conectorizado PanMPO Panduit, 12 fibras OM4 Plenum, 30 m (Data Center Backbone)."
             mpo_trunk_cost = 370.00
@@ -1000,11 +1663,11 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             jumper_desc = "Jumper dúplex de fibra óptica LC-LC Panduit OM4, 2.0 m."
             jumper_cost = 17.50
 
-        _add_bom_item("Backbone Fibra MPO", fiber_brand, mpo_trunk_sku, mpo_trunk_desc, fiber_links_count, "tramo 30m", mpo_trunk_cost, "Material", notes="Enlace troncal MPO de alta velocidad para interconexión de Racks / Data Center.")
-        _add_bom_item("Cassettes MPO", fiber_brand, mpo_cass_sku, mpo_cass_desc, fiber_links_count * 2, "pza", mpo_cass_cost, "Material", notes="Transición de alta densidad MPO-12 a 6 LC Dúplex.")
-        _add_bom_item("Distribuidores Fibra 1U", fiber_brand, mpo_panel_sku, mpo_panel_desc, max(1, fiber_links_count), "pza", mpo_panel_cost, "Material", notes="Distribuidor óptico deslizable de 1U de rack.")
-        _add_bom_item("Patch Cords Fibra LC", fiber_brand, jumper_sku, jumper_desc, fiber_links_count * 4, "pza", jumper_cost, "Material", notes="Jumpers LC-LC para conexión de transceivers SFP+.")
-        _add_bom_item("Mano de Obra Fibra MPO", "MTnet Services", "MO-FO-MPO", f"Tendido de troncales MPO, peinado, microscopía digital y certificación reflectométrica OTDR Fluke Networks de {fiber_links_count} enlaces.", fiber_links_count, "enlace", 65.00, "Inst. Specialized", notes="Certificación Tier 1 y Tier 2 con Fluke Networks.")
+        _add_bom_item("Backbone Fibra MPO", fiber_brand, mpo_trunk_sku, mpo_trunk_desc, fiber_links_count, "tramo 30m", mpo_trunk_cost, "Material", notes="Enlace troncal MPO de alta velocidad para interconexión de Racks / Data Center.", calc_basis=f"{fiber_links_count} enlace(s) backbone solicitados")
+        _add_bom_item("Cassettes MPO", fiber_brand, mpo_cass_sku, mpo_cass_desc, fiber_links_count * 2, "pza", mpo_cass_cost, "Material", notes="Transición de alta densidad MPO-12 a 6 LC Dúplex.", calc_basis=f"2 cassettes por enlace (extremo origen + destino × {fiber_links_count}) = {fiber_links_count * 2}")
+        _add_bom_item("Distribuidores Fibra 1U", fiber_brand, mpo_panel_sku, mpo_panel_desc, max(1, fiber_links_count), "pza", mpo_panel_cost, "Material", notes="Distribuidor óptico deslizable de 1U de rack.", calc_basis=f"{max(1, fiber_links_count)} distribuidor(es) 1U")
+        _add_bom_item("Patch Cords Fibra LC", fiber_brand, jumper_sku, jumper_desc, fiber_links_count * 4, "pza", jumper_cost, "Material", notes="Jumpers LC-LC para conexión de transceivers SFP+.", calc_basis=f"4 jumpers LC-LC por enlace MPO × {fiber_links_count} = {fiber_links_count * 4}")
+        _add_bom_item("Mano de Obra Fibra MPO", "MTnet Services", "MO-FO-MPO", f"Tendido de troncales MPO, peinado, microscopía digital y certificación reflectométrica OTDR Fluke Networks de {fiber_links_count} enlaces.", fiber_links_count, "enlace", 65.00, "Inst. Specialized", notes="Certificación Tier 1 y Tier 2 con Fluke Networks.", calc_basis=f"1 certificación Tier 1/2 por enlace backbone ({fiber_links_count})")
 
     pending_items = [it for it in bom_items if it.get("status") not in ("DEFINIDO", "COTIZADO")]
 
@@ -1016,7 +1679,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "tray_meters": round(unique_tray_meters, 2),
             "tray_tramos_3m": tray_tramos_count,
             "tray_width_inches": tray_width_in,
-            "fill_ratio_percent": round((total_bundle_area_mm2 / (tray_width_in * 25.4 * 50)) * 100, 1),
+            "fill_ratio_percent": fill_ratio_percent,
             "supports_count": supports_count,
             "support_spacing_m": support_spacing,
             "horizontal_cable_meters": round(total_horizontal_cable_m, 2),
@@ -1027,8 +1690,16 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "preferred_brand": preferred_brand,
             "tray_brand": tray_brand,
             "pending_count": len(pending_items),
+            "scale_verified": scale_verified,
+            "design_mode": design_mode,
+            "cabinets_count": len(cabinets),
+            "unique_segments_count": len(unique_tray_segments),
+            "exceeds_90m_nodes": exceeds_90m_nodes,
+            "obstacle_warning_nodes": obstacle_warning_nodes,
         },
         "routed_nodes": routed_nodes,
+        "unique_tray_segments": unique_tray_segments,
+        "cabinet_recommendations": cabinet_recommendations,
         "bom_items": bom_items,
         "pending_items": pending_items,
     }
@@ -1143,6 +1814,87 @@ def match_multiple_supplier_quotes(
         })
 
     return updated_bom, matched_quotes_summary
+
+
+def build_supplier_quote_review(
+    bom_items: List[Dict[str, Any]],
+    supplier_quotes: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Construye una vista previa de revisión comparativa (sin modificar aún el BOM ni guardar en BD)
+    con SKU cotizado, unidad, moneda, vigencia, proveedor y costo actual vs propuesto.
+    """
+    if not supplier_quotes:
+        return []
+
+    all_quoted: List[Dict[str, Any]] = []
+    for sq in supplier_quotes:
+        s_name = str(sq.get("supplier_name") or sq.get("distributor") or "Distribuidor").strip()
+        fname = str(sq.get("filename") or "Cotización").strip()
+        validity = str(sq.get("validity") or "No especificada").strip()
+        for q_it in (sq.get("items") or []):
+            pn = str(q_it.get("part_number", "")).strip().upper()
+            desc = str(q_it.get("description", "")).strip()
+            usd = float(q_it.get("base_cost_usd", 0) or q_it.get("unit_price", 0) or q_it.get("cost", 0) or 0)
+            mxn = float(q_it.get("base_cost_mxn", 0) or 0)
+            currency = str(q_it.get("currency") or ("MXN" if (mxn > 0 and usd == 0) else "USD")).upper()
+            unit = str(q_it.get("unit") or "pza").strip()
+            item_validity = str(q_it.get("validity") or validity).strip()
+            if not pn or len(pn) < 3 or (usd <= 0 and mxn <= 0) or pn in ("NONE", "NULL", "S/N", "N/A"):
+                continue
+            all_quoted.append({
+                "supplier": s_name,
+                "filename": fname,
+                "part_number": pn,
+                "description": desc,
+                "description_lc": desc.lower(),
+                "unit": unit,
+                "currency": currency,
+                "base_cost_usd": round(usd, 2),
+                "base_cost_mxn": round(mxn, 2),
+                "validity": item_validity,
+            })
+
+    review_rows: List[Dict[str, Any]] = []
+    for it in bom_items:
+        bom_pn = str(it.get("part_number", "")).strip().upper()
+        bom_desc = str(it.get("description", "")).strip().lower()
+        matched_q = None
+        match_reason = ""
+        for q in all_quoted:
+            if bom_pn and q["part_number"] and (bom_pn == q["part_number"] or bom_pn in q["part_number"] or q["part_number"] in bom_pn):
+                matched_q = q
+                match_reason = "SKU"
+                break
+        if not matched_q and len(bom_desc) > 8:
+            tokens = [t for t in re.split(r"\W+", bom_desc) if len(t) >= 4]
+            for q in all_quoted:
+                if sum(1 for t in tokens if t in q["description_lc"]) >= 3:
+                    matched_q = q
+                    match_reason = "Descripción"
+                    break
+
+        if matched_q:
+            review_rows.append({
+                "bom_code": it.get("code", ""),
+                "bom_sku": it.get("part_number", ""),
+                "bom_description": it.get("description", ""),
+                "bom_unit": it.get("unit", "pza"),
+                "old_cost_usd": round(float(it.get("base_cost_usd", 0) or 0), 2),
+                "old_cost_mxn": round(float(it.get("base_cost_mxn", 0) or 0), 2),
+                "quoted_sku": matched_q["part_number"],
+                "quoted_unit": matched_q["unit"],
+                "quoted_currency": matched_q["currency"],
+                "new_cost_usd": matched_q["base_cost_usd"],
+                "new_cost_mxn": matched_q["base_cost_mxn"],
+                "validity": matched_q["validity"],
+                "supplier": matched_q["supplier"],
+                "filename": matched_q["filename"],
+                "match_reason": match_reason,
+                "apply": True,
+            })
+
+    return review_rows
 
 
 # ---------------------------------------------------------------------------
