@@ -15,7 +15,8 @@
     auth_required: false,
     authenticated: false,
     google_client_id: "",
-    oauth_mode: "redirect",
+    oauth_mode: "gsi",
+    has_redirect: false,
     allowed_domain: "mtnet.com.mx",
     user: null,
   };
@@ -289,15 +290,17 @@
     const container = document.getElementById("mtnet-google-btn");
     if (!container) return;
 
-    if (authState.oauth_mode === "redirect") {
-      const nextUrl = encodeURIComponent(window.location.pathname || "/");
-      container.innerHTML = `
-        <a href="${API_BASE}/api/auth/login?next=${nextUrl}" style="display:inline-flex;align-items:center;justify-content:center;gap:12px;width:100%;max-width:320px;padding:11px 18px;border-radius:8px;background:#1A73E8;color:#FFFFFF;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:14.5px;text-decoration:none;box-shadow:0 4px 14px rgba(26,115,232,0.3);transition:background .15s ease;">
-          <span style="background:#FFFFFF;border-radius:4px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#1A73E8;font-size:14px;">G</span>
-          <span>Continuar con Google</span>
-        </a>
-      `;
-      return;
+    const nextUrl = encodeURIComponent(window.location.pathname || "/");
+    if (authState.has_redirect) {
+      const card = container.closest(".mtnet-auth-card");
+      let alt = document.getElementById("mtnet-redirect-alt");
+      if (card && !alt) {
+        alt = document.createElement("div");
+        alt.id = "mtnet-redirect-alt";
+        alt.style.cssText = "margin:-4px 0 14px;font-size:12px;";
+        alt.innerHTML = `<a href="${API_BASE}/api/auth/login?next=${nextUrl}" style="color:#0057FE;text-decoration:underline;font-weight:600;">¿En Safari se queda en Continuar? Usar modo redirección →</a>`;
+        container.insertAdjacentElement("afterend", alt);
+      }
     }
 
     loadGoogleIdentityScript()

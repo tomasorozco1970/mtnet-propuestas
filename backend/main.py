@@ -206,7 +206,8 @@ def api_auth_me(request: Request):
     return {
         "auth_required": enforced,
         "google_client_id": get_google_client_id(),
-        "oauth_mode": "redirect" if get_google_client_secret() else "gsi",
+        "oauth_mode": "gsi",
+        "has_redirect": bool(get_google_client_secret()),
         "allowed_domain": get_allowed_domain(),
         "authenticated": bool(user) if enforced else True,
         "user": user,
