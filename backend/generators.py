@@ -20,7 +20,7 @@ import io
 import os
 import re
 import zipfile
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Tuple
 
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -1424,39 +1424,39 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         if is_en
         else f"{_months_es[_now.month - 1]} {_now.year}"
     )
-    cover_client_label = str(annex_p.get("cover_client") or company or "Cliente").strip()[:38]
-    cover_date_label = str(annex_p.get("cover_date") or _default_month_year).strip()[:30]
+    cover_client_label = str(annex_p.get("cover_client") or company or "CLIENTE").strip().upper()[:38]
+    cover_date_label = str(annex_p.get("cover_date") or _default_month_year).strip().upper()[:30]
     try:
         box_patch = s1.shapes.add_shape(
             MSO_SHAPE.RECTANGLE,
             PptxInches(9.10),
-            PptxInches(6.35),
-            PptxInches(3.60),
-            PptxInches(0.68),
+            PptxInches(6.32),
+            PptxInches(3.65),
+            PptxInches(0.74),
         )
         box_patch.fill.solid()
         box_patch.fill.fore_color.rgb = PptxRGB(0, 87, 250)  # #0057FA exacto de Picture 5
         box_patch.line.fill.background()
         tf = box_patch.text_frame
         tf.word_wrap = True
-        tf.margin_left = PptxInches(0.12)
-        tf.margin_top = PptxInches(0.06)
+        tf.margin_left = PptxInches(0.14)
+        tf.margin_top = PptxInches(0.08)
         tf.margin_right = PptxInches(0.08)
         tf.margin_bottom = PptxInches(0.04)
         p1 = tf.paragraphs[0]
         r1 = p1.add_run()
         r1.text = cover_client_label
         r1.font.name = "Aptos"
-        r1.font.size = PptxPt(15)
-        r1.font.bold = True
+        r1.font.size = PptxPt(14.5)
+        r1.font.bold = False
         r1.font.color.rgb = PptxRGB(255, 255, 255)
         p2 = tf.add_paragraph()
         r2 = p2.add_run()
         r2.text = cover_date_label
         r2.font.name = "Aptos"
-        r2.font.size = PptxPt(11.5)
+        r2.font.size = PptxPt(14.5)
         r2.font.bold = False
-        r2.font.color.rgb = PptxRGB(220, 232, 255)
+        r2.font.color.rgb = PptxRGB(255, 255, 255)
     except Exception:
         pass
 
@@ -1619,24 +1619,16 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         )
         _replace_shape_text(_find_shape_by_name(s11, "Text 20"), just_footer)
 
-    # 6. SLIDE 12: INVERSIÓN CONSOLIDADA
+    # 6. SLIDE 12: INVERSIÓN CONSOLIDADA (TABLA NATIVA PARTIDA | CONCEPTO | IMPORTE)
     s12 = slides[11]
+    quote_folio = str(meta.get("quote_id", "") or "S/N").strip()
     _replace_shape_text(_find_shape_by_name(s12, "Text 2"), "Consolidated Investment" if is_en else "Inversión consolidada")
     _replace_shape_text(
         _find_shape_by_name(s12, "Text 3"),
-        f"COMMERCIAL PROPOSAL SCHEDULE · {currency} (QUOTE {meta.get('quote_id', '')})"
+        f"Budgetary quotation, quote {quote_folio} ({currency})"
         if is_en
-        else f"IMPORTES DE LA PROPUESTA COMERCIAL · {currency} (FOLIO {meta.get('quote_id', '')})",
+        else f"Orientación presupuestal, folio {quote_folio}",
     )
-    _replace_shape_text(_find_shape_by_name(s12, "Text 9"), "CONCEPT / LINE ITEM" if is_en else "CONCEPTO / PARTIDA")
-    _replace_shape_text(_find_shape_by_name(s12, "Text 10"), f"AMOUNT ({currency})" if is_en else f"IMPORTE ({currency})")
-
-    row_shape_pairs = [
-        ("Text 12", "Text 13"),
-        ("Text 15", "Text 16"),
-        ("Text 18", "Text 19"),
-        ("Text 21", "Text 22"),
-    ]
 
     turnkey_summary = (
         annex_p.get("bundle_narrative")
@@ -1644,65 +1636,227 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         or build_turnkey_narrative(active_items, meta, is_en)
     )
 
-    display_rows = []
+    # Limpiar los 4 renglones rígidos originales de s12 preservando header, título, línea y pie MTnet
+    _old_s12_names = {
+        "Shape 8", "Text 9", "Text 10",
+        "Shape 11", "Text 12", "Text 13",
+        "Shape 14", "Text 15", "Text 16",
+        "Shape 17", "Text 18", "Text 19",
+        "Shape 20", "Text 21", "Text 22",
+        "Shape 23", "Text 24", "Text 25", "Text 26",
+    }
+    for _sh in list(s12.shapes):
+        if _sh.name in _old_s12_names:
+            _sp = _sh._element
+            _sp.getparent().remove(_sp)
 
-    def _clean_item_row_label(it: Dict[str, Any]) -> str:
-        code = str(it.get("code", "")).strip()
+    def _split_concept_lines(it: Dict[str, Any]) -> Tuple[str, str]:
+        lines = [
+            ln.replace("Modelo:", "").strip()
+            for ln in str(it.get("description", "")).splitlines()
+            if ln.strip()
+        ]
+        title_txt = lines[0] if lines else (str(it.get("category") or it.get("part_number") or "Partida").strip())
         vendor = str(it.get("vendor", "")).strip()
-        first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
-        if vendor and vendor.lower() in first_line.lower():
-            item_name = first_line
-        elif vendor:
-            item_name = f"{vendor} {first_line}"
-        else:
-            item_name = first_line
-        qty = int(float(it.get("qty", 0) or 0))
-        unit = it.get("unit", "ea" if is_en else "pza")
-        return f"{code} {item_name[:56]} ({qty} {unit})".strip()
+        if vendor and vendor.lower() not in title_txt.lower() and vendor.lower() not in ("mtnet", "mtnet services"):
+            title_txt = f"{vendor} {title_txt}".strip()
+        qty_v = float(it.get("qty", 0) or 0)
+        qty_s = f"{int(qty_v)}" if qty_v.is_integer() else f"{qty_v:.1f}"
+        unit_s = str(it.get("unit") or ("ea" if is_en else "pza")).strip()
+        line1 = f"{title_txt[:82]} ({qty_s} {unit_s})".strip()
+        spec_rest = " · ".join(lines[1:]) if len(lines) > 1 else ""
+        if not spec_rest and len(title_txt) > 82:
+            spec_rest = title_txt[82:].strip()
+        return line1, spec_rest[:115]
 
-    if len(active_items) <= 4:
-        for it in active_items:
-            display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
-    else:
-        for it in active_items[:3]:
-            display_rows.append((_clean_item_row_label(it), f"${float(it.get('amount', 0)):,.2f}"))
-        rest_amt = sum(float(x.get("amount", 0)) for x in active_items[3:])
-        add_lbl = f"Additional items ({len(active_items) - 3} complementary items)" if is_en else f"Partidas adicionales ({len(active_items) - 3} conceptos complementarios)"
-        display_rows.append((add_lbl, f"${rest_amt:,.2f}"))
+    def _draw_consolidated_table_on_slide(
+        target_slide: Any,
+        chunk_items: List[Dict[str, Any]],
+        chunk_start_idx: int,
+        include_total_bar: bool,
+    ) -> None:
+        from pptx.oxml import parse_xml as _pptx_parse_xml
 
-    while len(display_rows) < 4:
-        display_rows.append(("—", "$0.00"))
+        def _set_cell_thin_border(cell: Any, border_hex: str = "D6E2F0") -> None:
+            tcPr = cell._tc.get_or_add_tcPr()
+            for tag in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+                existing = tcPr.find(f"{{{tcPr.nsmap['a']}}}{tag.split(':')[1]}") if 'a' in tcPr.nsmap else None
+                if existing is not None:
+                    tcPr.remove(existing)
+            b_xml = (
+                f'<a:lnB xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="6350" cap="flat" cmpd="sng" algn="ctr">'
+                f'<a:solidFill><a:srgbClr val="{border_hex}"/></a:solidFill></a:lnB>'
+            )
+            tcPr.append(_pptx_parse_xml(b_xml))
 
-    for r_i, (c_sh, a_sh) in enumerate(row_shape_pairs):
-        _replace_shape_text(_find_shape_by_name(s12, c_sh), display_rows[r_i][0])
-        _replace_shape_text(_find_shape_by_name(s12, a_sh), display_rows[r_i][1])
-
-    has_prosupport = any("prosupport" in str(it.get("description", "")).lower() for it in active_items)
-    if has_prosupport:
-        warranty_footer_en = "Includes manufacturer ProSupport coverage as specified in the quoted line items."
-        warranty_footer_es = "Incluye cobertura ProSupport conforme a las partidas cotizadas."
-    elif has_services:
-        warranty_footer_en = "Includes supply, services, and warranties strictly as itemized in the commercial schedule."
-        warranty_footer_es = "Incluye suministro, servicios y garantías conforme a las partidas y supuestos de la propuesta."
-    else:
-        warranty_footer_en = f"Scope: {scope}. Equipment/licensing supply strictly as itemized."
-        warranty_footer_es = f"Alcance: {scope}. Suministro conforme a las partidas y supuestos de la propuesta."
-
-    _replace_shape_text(_find_shape_by_name(s12, "Text 24"), f"CONSOLIDATED SUBTOTAL ({currency})" if is_en else f"SUBTOTAL CONSOLIDADO ({currency})")
-    _replace_shape_text(_find_shape_by_name(s12, "Text 25"), f"${float(summary.get('subtotal_sale', 0)):,.2f}")
-    _replace_shape_text(
-        _find_shape_by_name(s12, "Text 26"),
-        (
-            f"Prices in {currency} before 16% VAT. Validity: {meta.get('validity_days', 10)} days ({meta.get('expires_date', '')}). "
-            f"Payment terms: Net {meta.get('credit_days', 30)} days. Lead time: {delivery_weeks}. "
-            f"{warranty_footer_en}"
+        n_body = max(1, len(chunk_items))
+        row_h = 0.56 if n_body <= 7 else 0.46
+        tbl_h = min(4.25, 0.44 + row_h * n_body)
+        tbl_shape = target_slide.shapes.add_table(
+            n_body + 1, 3,
+            PptxInches(0.71), PptxInches(1.38),
+            PptxInches(11.94), PptxInches(tbl_h),
         )
-        if is_en
-        else (
-            f"Precios en {currency} antes de IVA (16%). Vigencia: {meta.get('validity_days', 10)} días ({meta.get('expires_date', '')}). "
-            f"Crédito: {meta.get('credit_days', 30)} días. Entrega: {delivery_weeks}. "
-            f"{warranty_footer_es}"
-        ),
+        tbl = tbl_shape.table
+        col_widths = [PptxInches(1.10), PptxInches(8.54), PptxInches(2.30)]
+        for ci, cw in enumerate(col_widths):
+            tbl.columns[ci].width = cw
+
+        hdrs = (
+            ["Item", "Concept", f"Amount ({currency})"]
+            if is_en
+            else ["Partida", "Concepto", f"Importe ({currency})"]
+        )
+        tbl.rows[0].height = PptxInches(0.42)
+        for ci, h_txt in enumerate(hdrs):
+            cell = tbl.cell(0, ci)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = PptxRGB(0, 39, 129)  # #002781
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.margin_left = PptxInches(0.10)
+            cell.margin_right = PptxInches(0.12)
+            p = cell.text_frame.paragraphs[0]
+            p.alignment = PP_ALIGN.CENTER if ci == 0 else (PP_ALIGN.RIGHT if ci == 2 else PP_ALIGN.LEFT)
+            r = p.add_run()
+            r.text = h_txt
+            r.font.name = "Aptos"
+            r.font.size = PptxPt(10.5)
+            r.font.bold = True
+            r.font.color.rgb = PptxRGB(255, 255, 255)
+
+        if not chunk_items:
+            for ci, txt in enumerate(["—", "Sin partidas registradas", "$0.00"]):
+                cell = tbl.cell(1, ci)
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = PptxRGB(255, 255, 255)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                p = cell.text_frame.paragraphs[0]
+                p.alignment = PP_ALIGN.CENTER if ci == 0 else (PP_ALIGN.RIGHT if ci == 2 else PP_ALIGN.LEFT)
+                r = p.add_run()
+                r.text = txt
+                r.font.name = "Aptos"
+                r.font.size = PptxPt(10.5)
+                r.font.color.rgb = PptxRGB(28, 40, 56)
+        else:
+            for ri, it in enumerate(chunk_items, start=1):
+                tbl.rows[ri].height = PptxInches(row_h)
+                row_bg = PptxRGB(255, 255, 255) if ri % 2 == 1 else PptxRGB(237, 243, 250)  # #EDF3FA
+                code_txt = str(it.get("code") or f"1.{chunk_start_idx + ri}").strip()
+                line1, line2 = _split_concept_lines(it)
+                amt_txt = f"${float(it.get('amount', 0) or 0):,.2f}"
+
+                # Col 0: Partida
+                c0 = tbl.cell(ri, 0)
+                c0.fill.solid()
+                c0.fill.fore_color.rgb = row_bg
+                c0.vertical_anchor = MSO_ANCHOR.MIDDLE
+                _set_cell_thin_border(c0)
+                p0 = c0.text_frame.paragraphs[0]
+                p0.alignment = PP_ALIGN.CENTER
+                r0 = p0.add_run()
+                r0.text = code_txt
+                r0.font.name = "Aptos"
+                r0.font.size = PptxPt(10.5)
+                r0.font.bold = True
+                r0.font.color.rgb = PptxRGB(28, 40, 56)
+
+                # Col 1: Concepto (2 líneas limpias)
+                c1 = tbl.cell(ri, 1)
+                c1.fill.solid()
+                c1.fill.fore_color.rgb = row_bg
+                c1.vertical_anchor = MSO_ANCHOR.MIDDLE
+                c1.margin_left = PptxInches(0.10)
+                c1.margin_top = PptxInches(0.03)
+                c1.margin_bottom = PptxInches(0.03)
+                _set_cell_thin_border(c1)
+                p1 = c1.text_frame.paragraphs[0]
+                p1.alignment = PP_ALIGN.LEFT
+                r1 = p1.add_run()
+                r1.text = line1
+                r1.font.name = "Aptos"
+                r1.font.size = PptxPt(10.5)
+                r1.font.bold = False
+                r1.font.color.rgb = PptxRGB(28, 40, 56)
+                if line2:
+                    p1_sub = c1.text_frame.add_paragraph()
+                    r1_sub = p1_sub.add_run()
+                    r1_sub.text = line2
+                    r1_sub.font.name = "Aptos"
+                    r1_sub.font.size = PptxPt(9)
+                    r1_sub.font.color.rgb = PptxRGB(71, 85, 105)
+
+                # Col 2: Importe
+                c2 = tbl.cell(ri, 2)
+                c2.fill.solid()
+                c2.fill.fore_color.rgb = row_bg
+                c2.vertical_anchor = MSO_ANCHOR.MIDDLE
+                c2.margin_right = PptxInches(0.14)
+                _set_cell_thin_border(c2)
+                p2 = c2.text_frame.paragraphs[0]
+                p2.alignment = PP_ALIGN.RIGHT
+                r2 = p2.add_run()
+                r2.text = amt_txt
+                r2.font.name = "Aptos"
+                r2.font.size = PptxPt(11)
+                r2.font.bold = True
+                r2.font.color.rgb = PptxRGB(28, 40, 56)
+
+        if include_total_bar:
+            bar_top = max(5.68, min(5.78, 1.48 + tbl_h + 0.14))
+            tot_bar = target_slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE,
+                PptxInches(0.71), PptxInches(bar_top),
+                PptxInches(11.94), PptxInches(0.56),
+            )
+            tot_bar.fill.solid()
+            tot_bar.fill.fore_color.rgb = PptxRGB(0, 39, 129)  # #002781
+            tot_bar.line.fill.background()
+
+            lbl_box = target_slide.shapes.add_textbox(PptxInches(0.86), PptxInches(bar_top + 0.10), PptxInches(7.0), PptxInches(0.36))
+            lp = lbl_box.text_frame.paragraphs[0]
+            lr = lp.add_run()
+            lr.text = (
+                f"Total investment before VAT ({currency})"
+                if is_en
+                else "Inversión total antes de IVA"
+            )
+            lr.font.name = "Aptos"
+            lr.font.size = PptxPt(12)
+            lr.font.bold = True
+            lr.font.color.rgb = PptxRGB(255, 255, 255)
+
+            val_box = target_slide.shapes.add_textbox(PptxInches(8.20), PptxInches(bar_top + 0.06), PptxInches(4.30), PptxInches(0.44))
+            vp = val_box.text_frame.paragraphs[0]
+            vp.alignment = PP_ALIGN.RIGHT
+            vr = vp.add_run()
+            vr.text = f"${float(summary.get('subtotal_sale', 0)):,.2f}"
+            vr.font.name = "Aptos"
+            vr.font.size = PptxPt(17)
+            vr.font.bold = True
+            vr.font.color.rgb = PptxRGB(255, 255, 255)
+
+            terms_box = target_slide.shapes.add_textbox(PptxInches(0.71), PptxInches(bar_top + 0.62), PptxInches(11.94), PptxInches(0.32))
+            tp = terms_box.text_frame.paragraphs[0]
+            tr = tp.add_run()
+            tr.text = (
+                f"Validity: {meta.get('validity_days', 15)} days    Terms: Net {meta.get('credit_days', 30)} days    Lead time: {delivery_weeks}"
+                if is_en
+                else f"Vigencia: {meta.get('validity_days', 15)} días    Crédito: {meta.get('credit_days', 30)} días    Entrega: {delivery_weeks}"
+            )
+            tr.font.name = "Aptos"
+            tr.font.size = PptxPt(10)
+            tr.font.color.rgb = PptxRGB(71, 85, 105)
+
+    consolidated_chunk_size = 7
+    s12_chunks = [
+        active_items[i : i + consolidated_chunk_size]
+        for i in range(0, len(active_items), consolidated_chunk_size)
+    ] or [[]]
+    _draw_consolidated_table_on_slide(
+        s12,
+        s12_chunks[0],
+        0,
+        include_total_bar=(len(s12_chunks) == 1),
     )
 
     # 7. SLIDE 13: Secuencia recomendada contextualizada al proyecto
@@ -1813,151 +1967,85 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
                 prs.part.drop_rel(rId)
                 del sldIdLst[rem_idx]
 
-    # Desglose completo en diapositiva(s) de Detalle de Inversión cuando hay más de 4 partidas activas
-    if len(active_items) > 4:
-        chunk_size = 9
-        total_chunks = (len(active_items) + chunk_size - 1) // chunk_size
+    # Hojas de continuación de Inversión Consolidada cuando hay más de 7 partidas (mismo diseño exacto)
+    if len(s12_chunks) > 1:
         try:
             seq_insert_pos = list(prs.slides).index(s13)
         except Exception:
-            seq_insert_pos = max(0, len(sldIdLst) - 1)  # Justo antes del slide final ("Secuencia recomendada")
+            seq_insert_pos = max(0, len(sldIdLst) - 1)
         blank_layout = prs.slide_layouts[min(6, len(prs.slide_layouts) - 1)]
 
-        for chunk_idx in range(total_chunks):
-            chunk = active_items[chunk_idx * chunk_size : (chunk_idx + 1) * chunk_size]
+        for chunk_idx in range(1, len(s12_chunks)):
+            chunk = s12_chunks[chunk_idx]
             d_slide = prs.slides.add_slide(blank_layout)
 
-            # Fondo claro limpio MTnet
             bg = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0), PptxInches(0), PptxInches(13.333), PptxInches(7.5))
             bg.fill.solid()
-            bg.fill.fore_color.rgb = PptxRGB(248, 250, 252)
+            bg.fill.fore_color.rgb = PptxRGB(255, 255, 255)
             bg.line.fill.background()
 
-            # Banda superior corporativa
-            top_bar = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0), PptxInches(0), PptxInches(13.333), PptxInches(0.95))
-            top_bar.fill.solid()
-            top_bar.fill.fore_color.rgb = PptxRGB(0, 39, 129)  # #002781
-            top_bar.line.fill.background()
+            # Raya azul superior izquierda igual al template
+            dash = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0.55), PptxInches(0.24), PptxInches(0.38), PptxInches(0.05))
+            dash.fill.solid()
+            dash.fill.fore_color.rgb = PptxRGB(7, 90, 255)
+            dash.line.fill.background()
 
-            accent_strip = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0), PptxInches(0.95), PptxInches(13.333), PptxInches(0.06))
-            accent_strip.fill.solid()
-            accent_strip.fill.fore_color.rgb = PptxRGB(7, 90, 255)  # #075AFF
-            accent_strip.line.fill.background()
-
-            title_box = d_slide.shapes.add_textbox(PptxInches(0.55), PptxInches(0.16), PptxInches(8.5), PptxInches(0.65))
-            t_tf = title_box.text_frame
-            t_p = t_tf.paragraphs[0]
-            t_r = t_p.add_run()
-            t_r.text = (
-                f"Itemized Investment Breakdown ({chunk_idx + 1}/{total_chunks})"
+            title_box = d_slide.shapes.add_textbox(PptxInches(0.54), PptxInches(0.36), PptxInches(11.0), PptxInches(0.50))
+            tp = title_box.text_frame.paragraphs[0]
+            tr = tp.add_run()
+            tr.text = (
+                f"Consolidated Investment (cont. {chunk_idx + 1}/{len(s12_chunks)})"
                 if is_en
-                else f"Detalle de Inversión · Desglose de Partidas ({chunk_idx + 1}/{total_chunks})"
+                else f"Inversión consolidada (continuación {chunk_idx + 1}/{len(s12_chunks)})"
             )
-            t_r.font.name = "Aptos"
-            t_r.font.size = PptxPt(20)
-            t_r.font.bold = True
-            t_r.font.color.rgb = PptxRGB(255, 255, 255)
+            tr.font.name = "Aptos"
+            tr.font.size = PptxPt(24)
+            tr.font.bold = True
+            tr.font.color.rgb = PptxRGB(28, 40, 56)
 
-            sub_box = d_slide.shapes.add_textbox(PptxInches(9.0), PptxInches(0.24), PptxInches(3.8), PptxInches(0.5))
-            s_tf = sub_box.text_frame
-            s_p = s_tf.paragraphs[0]
-            s_p.alignment = PP_ALIGN.RIGHT
-            s_r = s_p.add_run()
-            s_r.text = f"{company.upper()} · {meta.get('quote_id', '')} ({currency})"
-            s_r.font.name = "Aptos"
-            s_r.font.size = PptxPt(11)
-            s_r.font.bold = True
-            s_r.font.color.rgb = PptxRGB(191, 219, 254)
-
-            is_last_chunk = chunk_idx == total_chunks - 1
-            n_rows = len(chunk) + 1 + (1 if is_last_chunk else 0)
-            tbl_shape = d_slide.shapes.add_table(
-                n_rows, 5,
-                PptxInches(0.5), PptxInches(1.22),
-                PptxInches(12.33), PptxInches(min(5.55, 0.50 + 0.52 * (n_rows - 1))),
-            )
-            tbl = tbl_shape.table
-            col_widths = [PptxInches(0.95), PptxInches(2.15), PptxInches(5.63), PptxInches(1.60), PptxInches(2.00)]
-            for ci, cw in enumerate(col_widths):
-                tbl.columns[ci].width = cw
-
-            headers = (
-                ["Code", "Brand / SKU", "Description", "Qty / Unit", f"Amount ({currency})"]
+            sub_box = d_slide.shapes.add_textbox(PptxInches(0.55), PptxInches(0.92), PptxInches(11.1), PptxInches(0.30))
+            sp = sub_box.text_frame.paragraphs[0]
+            sr = sp.add_run()
+            sr.text = (
+                f"Budgetary quotation, quote {quote_folio} ({currency})"
                 if is_en
-                else ["Partida", "Marca / SKU", "Descripción Técnica", "Cant. / Unid.", f"Importe ({currency})"]
+                else f"Orientación presupuestal, folio {quote_folio}"
             )
-            for ci, h_txt in enumerate(headers):
-                cell = tbl.cell(0, ci)
-                cell.fill.solid()
-                cell.fill.fore_color.rgb = PptxRGB(7, 90, 255)
-                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-                p = cell.text_frame.paragraphs[0]
-                p.alignment = PP_ALIGN.RIGHT if ci == 4 else (PP_ALIGN.CENTER if ci in (0, 3) else PP_ALIGN.LEFT)
-                r = p.add_run()
-                r.text = h_txt
-                r.font.name = "Aptos"
-                r.font.size = PptxPt(10.5)
-                r.font.bold = True
-                r.font.color.rgb = PptxRGB(255, 255, 255)
+            sr.font.name = "Aptos"
+            sr.font.size = PptxPt(11)
+            sr.font.color.rgb = PptxRGB(99, 112, 131)
 
-            for ri, it in enumerate(chunk, start=1):
-                bg_rgb = PptxRGB(255, 255, 255) if ri % 2 == 1 else PptxRGB(242, 246, 251)
-                first_desc = str(it.get("description", "")).splitlines()[0].strip()
-                qty_val = float(it.get("qty", 0) or 0)
-                qty_fmt = f"{int(qty_val)}" if qty_val.is_integer() else f"{qty_val:.1f}"
-                row_vals = [
-                    str(it.get("code") or f"1.{chunk_idx * chunk_size + ri}"),
-                    f"{str(it.get('vendor', '')).strip()}\n{str(it.get('part_number', '')).strip()}".strip(),
-                    first_desc[:105] + ("…" if len(first_desc) > 105 else ""),
-                    f"{qty_fmt} {it.get('unit', 'pza')}",
-                    f"${float(it.get('amount', 0) or 0):,.2f}",
-                ]
-                for ci, val in enumerate(row_vals):
-                    cell = tbl.cell(ri, ci)
-                    cell.fill.solid()
-                    cell.fill.fore_color.rgb = bg_rgb
-                    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-                    p = cell.text_frame.paragraphs[0]
-                    p.alignment = PP_ALIGN.RIGHT if ci == 4 else (PP_ALIGN.CENTER if ci in (0, 3) else PP_ALIGN.LEFT)
-                    r = p.add_run()
-                    r.text = val
-                    r.font.name = "Aptos"
-                    r.font.size = PptxPt(9.5 if ci == 2 else 10)
-                    r.font.bold = ci in (0, 4)
-                    r.font.color.rgb = PptxRGB(28, 40, 56)
+            _draw_consolidated_table_on_slide(
+                d_slide,
+                chunk,
+                chunk_idx * consolidated_chunk_size,
+                include_total_bar=(chunk_idx == len(s12_chunks) - 1),
+            )
 
-            if is_last_chunk:
-                tot_row = len(chunk) + 1
-                sub_val = float(calc.get("subtotal_sale", 0) or 0)
-                for ci in range(5):
-                    cell = tbl.cell(tot_row, ci)
-                    cell.fill.solid()
-                    cell.fill.fore_color.rgb = PptxRGB(0, 39, 129)
-                    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-                    p = cell.text_frame.paragraphs[0]
-                    p.alignment = PP_ALIGN.RIGHT if ci in (3, 4) else PP_ALIGN.LEFT
-                    r = p.add_run()
-                    if ci == 2:
-                        r.text = f"SUBTOTAL ({currency}) — Before 16% VAT" if is_en else f"SUBTOTAL INVERSIÓN ({currency}) — Antes de IVA (16%)"
-                    elif ci == 4:
-                        r.text = f"${sub_val:,.2f}"
-                    else:
-                        r.text = ""
-                    r.font.name = "Aptos"
-                    r.font.size = PptxPt(10.5)
-                    r.font.bold = True
-                    r.font.color.rgb = PptxRGB(255, 255, 255)
+            # Línea inferior y pie corporativo idéntico a Slide 12
+            f_line = d_slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(0.54), PptxInches(6.86), PptxInches(12.26), PptxInches(0.015))
+            f_line.fill.solid()
+            f_line.fill.fore_color.rgb = PptxRGB(226, 232, 240)
+            f_line.line.fill.background()
 
-            # Pie corporativo discreto
-            foot_box = d_slide.shapes.add_textbox(PptxInches(0.5), PptxInches(6.95), PptxInches(12.33), PptxInches(0.35))
-            f_p = foot_box.text_frame.paragraphs[0]
-            f_r = f_p.add_run()
-            f_r.text = f"MTnet · Propuesta {meta.get('quote_id', '')} · {len(active_items)} partidas cotizadas"
-            f_r.font.name = "Aptos"
-            f_r.font.size = PptxPt(9)
-            f_r.font.color.rgb = PptxRGB(99, 112, 131)
+            logo_box = d_slide.shapes.add_textbox(PptxInches(0.55), PptxInches(6.95), PptxInches(1.2), PptxInches(0.24))
+            lp = logo_box.text_frame.paragraphs[0]
+            lr = lp.add_run()
+            lr.text = "MTnet"
+            lr.font.name = "Aptos"
+            lr.font.size = PptxPt(11)
+            lr.font.bold = True
+            lr.font.color.rgb = PptxRGB(7, 90, 255)
 
-            # Mover esta diapositiva justo antes de Secuencia Recomendada (seq_insert_pos)
+            foot_box = d_slide.shapes.add_textbox(PptxInches(2.35), PptxInches(6.97), PptxInches(9.2), PptxInches(0.22))
+            fp = foot_box.text_frame.paragraphs[0]
+            fr = fp.add_run()
+            fr.text = "© 2024 MTNET SERVICES     CONFIDENCIAL, USO INTERNO     MTNET.COM.MX"
+            fr.font.name = "Aptos"
+            fr.font.size = PptxPt(8.5)
+            fr.font.color.rgb = PptxRGB(99, 112, 131)
+
+            # Mover justo antes de Secuencia Recomendada (s13)
             new_sld_el = sldIdLst[-1]
             sldIdLst.remove(new_sld_el)
             sldIdLst.insert(seq_insert_pos, new_sld_el)
