@@ -143,6 +143,9 @@
       <button type="button" onclick="confirmNewProject()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">
         ✨ Nuevo
       </button>
+      <button type="button" onclick="openReadmeModal()" style="background:rgba(255,255,255,0.22);color:#FFFFFF;border:1px solid rgba(255,255,255,0.25);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;" title="Manual de Operación y Reglas SCS">
+        📖 Guía
+      </button>
       <button type="button" onclick="openSavedProjectsModal()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">
         📂 Abrir
       </button>
@@ -1133,7 +1136,133 @@
     </div>
   </div>
 
+  <!-- MODAL MANUAL INTEGRAL DE CABLEADO ESTRUCTURADO (SCS) -->
+  <div id="modal-readme" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.75);backdrop-filter:blur(5px);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#FFFFFF;border-radius:14px;width:94%;max-width:980px;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 28px 56px rgba(0,0,0,0.35);overflow:hidden;border:1px solid #CBD5E1;">
+      <div style="padding:16px 24px;background:var(--mt-deep-blue);color:#FFFFFF;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);">
+        <div>
+          <div style="font-family:var(--font-heading);font-size:18px;font-weight:700;display:flex;align-items:center;gap:10px;">
+            <span style="font-size:22px;">📖</span> Manual Integral de Operación — MTnet Cabling Studio (SCS)
+          </div>
+          <div style="font-size:12px;color:#94A3B8;margin-top:2px;">
+            Guía paso a paso: Parámetros TIA-568/569, Plano 2D, Ruteo Ortogonal a 90°, BOM y Entregables Oficiales MTnet
+          </div>
+        </div>
+        <button type="button" onclick="closeReadmeModal()" style="background:none;border:none;color:#FFFFFF;font-size:24px;cursor:pointer;line-height:1;padding:4px 8px;" title="Cerrar Guía">✕</button>
+      </div>
+
+      <div style="padding:10px 24px;background:#F1F5F9;border-bottom:1px solid #E2E8F0;display:flex;gap:8px;overflow-x:auto;white-space:nowrap;font-size:11.5px;">
+        <a href="#cabling-sec-1" style="text-decoration:none;background:#FFFFFF;color:var(--mt-deep-blue);padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;">⚡ Barra &amp; Folios</a>
+        <a href="#cabling-sec-2" style="text-decoration:none;background:#FFFFFF;color:var(--mt-blue);padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;">⚙️ Paso 1: Parámetros &amp; Voz IA</a>
+        <a href="#cabling-sec-3" style="text-decoration:none;background:#FFFFFF;color:#059669;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;">📐 Paso 2: Plano 2D &amp; Ruteo</a>
+        <a href="#cabling-sec-4" style="text-decoration:none;background:#FFFFFF;color:#D97706;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;">💰 Paso 3: BOM &amp; Mayoristas</a>
+        <a href="#cabling-sec-5" style="text-decoration:none;background:#FFFFFF;color:#7C3AED;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;">📦 Paso 4: Validación &amp; Salidas</a>
+        <a href="#cabling-sec-6" style="text-decoration:none;background:#FFFFFF;color:#0284C7;padding:4px 10px;border-radius:20px;border:1px solid #CBD5E1;font-weight:700;">🤖 Los 3 Agentes</a>
+      </div>
+
+      <div style="padding:22px 26px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:20px;font-size:12.5px;color:#334155;line-height:1.6;">
+        <div id="cabling-sec-1" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
+            ⚡ 1. Barra Superior, Persistencia y Nomenclatura de Folios
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:10px;margin-bottom:12px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:11px;">
+              <strong style="color:var(--mt-blue);">✨ Nuevo</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Reinicia plano, nodos, BOM y textos previos para comenzar un estudio limpio sin perder tipo de cambio ni reglas GP.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:11px;">
+              <strong style="color:#059669;">💾 Guardar / 📂 Abrir</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Guarda todo el proyecto en la nube (parámetros, geometría del plano, BOM y redacción) para retomarlo después en cualquier momento.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:11px;">
+              <strong style="color:#7C3AED;">🏢 Ir a Infraestructura TI</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Cambia al Cotizador de Servidores, Cómputo y Redes sin perder tus proyectos guardados.</p>
+            </div>
+          </div>
+          <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:12px;font-size:11.5px;color:#1E3A8A;">
+            <strong>🏷️ Folio Automático (<code>[CLI][MES][DÍA][AÑO]-[VER][REV]</code>):</strong> Se genera con las iniciales del cliente, código del mes (A–L), día/año y versión. Usa <strong>+Rev</strong> para ajustes menores (<code>A01 ➔ A02</code>) y <strong>+Ver</strong> para cambios mayores de diseño (<code>A01 ➔ B01</code>).
+          </div>
+        </div>
+
+        <div id="cabling-sec-2" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
+            ⚙️ 2. Paso 1: Parámetros Técnicos, Plano Base y Redacción por Voz/Anexo
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
+            <li><strong>Datos Generales y Alturas:</strong> Define Cliente, Proyecto, Moneda (<code>USD</code>/<code>MXN</code>), Idioma de salida, Altura de losa (m), Altura de escalerilla (m), Altura de nodos (m) y Distancia entre soportes (1.2–1.5 m) — el algoritmo calcula automáticamente bajantes verticales en cada nodo.</li>
+            <li><strong>Estándar y Marcas Base:</strong> Selecciona Categoría de Cobre (Cat 6 / Cat 6A), Marca de conectividad (Panduit, Siemon, CommScope), Escalerilla (Charofil, Cablofil) y Backbone de fibra MPO si aplica.</li>
+            <li><strong>Dictado por Voz / Presets / Anexos:</strong> Puedes dictar alcances por micrófono, usar un preset (<em>Red Corporativa Cat 6</em>, <em>Backbone MPO</em>, <em>Nave Industrial Cat 6A</em>) o subir un anexo técnico (<code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>, <code>.txt</code>) para prellenar automáticamente Antecedentes, Alcance Normativo, Justificación, Entregables, Supuestos B41 y Slides del PPTX.</li>
+            <li><strong>Plano Base (PDF o DWG/DXF):</strong> Carga el plano arquitectónico de fondo y calibra la escala indicando la medida real en metros de un tramo conocido antes de pasar al lienzo 2D.</li>
+          </ul>
+        </div>
+
+        <div id="cabling-sec-3" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
+            📐 3. Paso 2: Lienzo 2D y Ruteo Ortogonal (TIA-569)
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px;margin-bottom:10px;">
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>👆 Mover / Editar</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Arrastra nodos, el IDF o columnas y ajusta propiedades existentes en el plano.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>🎯 Fijar IDF Principal</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Ubica el cuarto de telecomunicaciones o rack desde donde parten todas las rutas.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>📍 Sembrar Nodos (+)</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Haz clic sobre estaciones de trabajo/áreas para colocar salidas de red con su cantidad de puertos.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>🧱 Columna (Evasión)</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Marca muros o columnas que la charola debe rodear ortogonalmente a 90°.</p>
+            </div>
+          </div>
+          <p style="margin:0;font-size:12px;">
+            Al presionar <strong>⚡ Ejecutar Agentes de Ingeniería &amp; Llenar Cotizador</strong>, el motor calcula trayectorias a 90° evitando obstáculos, obtiene la distancia promedio y máxima (verificando límite de 90 m enlace permanente), redondea cajas completas de <strong>305 m</strong> y calcula tramos de escalerilla de <strong>3 m</strong> con soportes, curvas y bajantes.
+          </p>
+        </div>
+
+        <div id="cabling-sec-4" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
+            💰 4. Paso 3: Cotizador Financiero, Cambio de Marca y Mayoristas
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
+            <li><strong>Switch de Marca en Vivo:</strong> Con un solo clic arriba cambias todo el BOM entre <strong>Panduit / Siemon / CommScope</strong> y charola <strong>Charofil / Cablofil</strong> recalculando SKUs al instante.</li>
+            <li><strong>Matriz Financiera Exacta MTnet:</strong> Calcula cobertura cambiaria USD ↔ MXN con T.C. DOF oficial, márgenes Gross Profit (GP) por categoría (<em>Material 20%, Inst. SCS 50%, Inst. Conduit 25%, MT Service 40%</em>), horas de ingeniería y tabla de viáticos.</li>
+            <li><strong>Cruce Multi-Distribuidor:</strong> Sube cotizaciones de mayoristas (Syscom, Anixter, Luger, etc.) para reemplazar los costos estimados de catálogo por tus costos reales cotizados.</li>
+          </ul>
+        </div>
+
+        <div id="cabling-sec-5" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
+            📦 5. Paso 4: Validación Pre-Entrega y Triple Entregable MTnet
+          </div>
+          <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
+            <li><strong>🔍 Validar Consistencia:</strong> Revisa que no falte Cliente, Proyecto, Folio, que existan partidas válidas y que el texto del alcance no contradiga las partidas (por ej., afirmar certificación Fluke o fibra MPO sin partida que la respalde).</li>
+            <li><strong>📝 Borrador vs ✅ Listo para Cliente:</strong> Descarga el paquete ZIP con los 3 documentos oficiales (<strong>Excel <code>SCJ2926-A01</code> con macros <code>.xlsm</code></strong>, <strong>Word membretado <code>.docx</code></strong> con el plano 2D ruteado incrustado, y <strong>Presentación Ejecutiva <code>.pptx</code></strong>) o descárgalos por separado.</li>
+          </ul>
+        </div>
+
+        <div id="cabling-sec-6" style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:16px;">
+          <div style="font-family:var(--font-heading);font-weight:700;font-size:14.5px;color:#166534;margin-bottom:8px;">
+            🤖 6. Qué calcula cada Agente de Ingeniería SCS
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:10px;font-size:11.5px;color:#14532D;">
+            <div><strong>👷 Agente 1 · Cobre TIA-568:</strong> Cajas de cable 305 m, jacks RJ45, placas frontales, patch cords, paneles de parcheo y remate/certificación.</div>
+            <div><strong>📐 Agente 2 · Canalizaciones TIA-569:</strong> Escalerilla de malla por tramos de 3 m, trapecios de suspensión, kits de unión, curvas T/90°, bajantes y aterrizaje.</div>
+            <div><strong>⚡ Agente 3 · Fibra MPO Data Center:</strong> Troncales pre-conectorizadas OM4/OS2, casetes MPO-LC y distribuidores ópticos cuando se habilita backbone.</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding:12px 24px;border-top:1px solid #E2E8F0;background:#F8FAFC;display:flex;justify-content:flex-end;">
+        <button type="button" class="btn btn-primary" onclick="closeReadmeModal()" style="padding:8px 20px;font-weight:700;">Entendido, cerrar guía</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/assets/auth.js?v=20261203_v5" onerror="this.src='auth.js?v=20261203_v5'"></script>
-  <script src="/assets/cabling.js?v=20261203_v21"></script>
+  <script src="/assets/cabling.js?v=20261203_v22"></script>
 </body>
 </html>

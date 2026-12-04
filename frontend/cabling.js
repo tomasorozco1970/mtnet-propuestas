@@ -2549,3 +2549,25 @@ async function deleteSavedProject(id, event) {
     showToast(`Error al eliminar: ${err.message}`);
   }
 }
+
+function openReadmeModal() {
+  const modal = document.getElementById("modal-readme");
+  if (modal) modal.style.display = "flex";
+}
+
+function closeReadmeModal() {
+  const modal = document.getElementById("modal-readme");
+  if (modal) modal.style.display = "none";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const readmeModal = document.getElementById("modal-readme");
+  if (readmeModal) {
+    readmeModal.addEventListener("click", (ev) => {
+      if (ev.target === readmeModal) closeReadmeModal();
+    });
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeReadmeModal();
+  });
+});
