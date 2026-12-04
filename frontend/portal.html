@@ -677,23 +677,23 @@
         external: false,
         steps: [
           {
-            title: "Paso 1 · Parámetros de Ingeniería y Plano Base",
-            desc: "Selecciona categoría de cable (Cat6 / Cat6A), marcas preferentes (Panduit, CommScope, Belden, charola Charofil), altura de montaje y moneda. Sube tu plano (PDF o DWG/DXF) y calibra la escala marcando dos puntos con medida conocida en metros."
+            title: "Paso 1 · Datos y Origen (Con Plano o Levantamiento Manual)",
+            desc: "Captura cliente, proyecto, alturas y marcas (Panduit, Siemon, CommScope, Charofil/Cablofil). Elige entre subir un plano real (PDF, DXF, PNG, JPG) o usar Levantamiento Manual con Ancho × Largo en metros."
           },
           {
-            title: "Paso 2 · Sembrado de Nodos, IDF y Ruteo 2D",
-            desc: "Coloca el rack IDF/MDF, siembra los nodos/salidas de red y marca columnas u obstáculos. Ejecuta el ruteo ortogonal a 90° bajo TIA-569 para calcular recorridos reales, metraje de cable, cajas de 305 m y charola por tramos de 3 m con accesorios."
+            title: "Paso 2 · Escala, Nodos (1p..N), Gabinetes y Escalerilla Editable",
+            desc: "Si subiste plano, calibra 2 puntos reales (sin escala verificada no se cierra el BOM). Ubica MDF/IDF/TE (sugerencia preliminar en U), siembra nodos de 1, 2, 3, 4 o N puertos con ID por puerto, marca columnas y ajusta codos de escalerilla con ✂️ Editar Escalerilla."
           },
           {
-            title: "Paso 3 · Cotizador Financiero y Cruce con Mayoristas",
-            desc: "La ingeniería se convierte en partidas de material e instalación (Inst. SCS, Inst. Conduit). Puedes ajustar márgenes GP, T.C. DOF o cargar cotizaciones de distribuidores (Syscom, Anixter, Luger) para actualizar los costos reales del proyecto."
+            title: "Paso 3 · Cotizador (Vista TI), Revisión de Mayoristas y Trazabilidad",
+            desc: "La charola compartida se cuenta una vez y el cable por enlace, mostrando de dónde salió cada cantidad (📐 Origen + Auditoría). Sube archivos o pega texto de distribuidores para revisar SKU, unidad, moneda y vigencia antes de aplicar cambios al BOM."
           },
           {
-            title: "Paso 4 · Redacción y Entregables Oficiales MTnet",
-            desc: "Revisa el alcance redactado y descarga el Excel con macros (.xlsm), la Propuesta Formal en Word (.docx) incluyendo el plano ruteado, y la Presentación Ejecutiva (.pptx)."
+            title: "Paso 4 · Plano Ruteado y Entregables Oficiales MTnet",
+            desc: "El plano 2D ruteado se inserta automáticamente en Word y PowerPoint (junto con portada dinámica y tabla completa Inversión consolidada). Descarga Excel (.xlsm), Word (.docx), PPTX (.pptx) o el ZIP validado."
           }
         ],
-        tip: "💡 Tip práctico: Calibra bien una puerta o muro de referencia en el Paso 1 antes de rutear; de esa medida depende la precisión de cajas de cable, charola y soportes."
+        tip: "💡 Tip práctico: Sin escala calibrada en el plano o dimensiones en Levantamiento Manual el sistema te deja dibujar pero bloquea cerrar cantidades finales; así evitas cotizaciones con datos de prueba."
       },
       dc_physical: {
         tag: "Módulo 3 · Guía Rápida",

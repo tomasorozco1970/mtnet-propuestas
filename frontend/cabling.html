@@ -1440,61 +1440,74 @@
 
         <div id="cabling-sec-2" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
           <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
-            ⚙️ 2. Paso 1: Parámetros Técnicos, Plano Base y Redacción por Voz/Anexo
+            ⚙️ 2. Paso 1: Datos, Origen de Geometría (Con Plano o Manual), Parámetros y Voz/Anexo
           </div>
           <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
-            <li><strong>Datos Generales y Alturas:</strong> Define Cliente, Proyecto, Moneda (<code>USD</code>/<code>MXN</code>), Idioma de salida, Altura de losa (m), Altura de escalerilla (m), Altura de nodos (m) y Distancia entre soportes (1.2–1.5 m) — el algoritmo calcula automáticamente bajantes verticales en cada nodo.</li>
-            <li><strong>Estándar y Marcas Base:</strong> Selecciona Categoría de Cobre (Cat 6 / Cat 6A), Marca de conectividad (Panduit, Siemon, CommScope), Escalerilla (Charofil, Cablofil) y Backbone de fibra MPO si aplica.</li>
-            <li><strong>Dictado por Voz / Presets / Anexos:</strong> Puedes dictar alcances por micrófono, usar un preset (<em>Red Corporativa Cat 6</em>, <em>Backbone MPO</em>, <em>Nave Industrial Cat 6A</em>) o subir un anexo técnico (<code>.pdf</code>, <code>.docx</code>, <code>.xlsx</code>, <code>.pptx</code>, <code>.txt</code>) para prellenar automáticamente Antecedentes, Alcance Normativo, Justificación, Entregables, Supuestos B41 y Slides del PPTX.</li>
-            <li><strong>Plano Base (PDF o DWG/DXF):</strong> Carga el plano arquitectónico de fondo y calibra la escala indicando la medida real en metros de un tramo conocido antes de pasar al lienzo 2D.</li>
+            <li><strong>Datos de la Cuenta y Proyecto:</strong> Define Cliente, Proyecto, Tiempo de Entrega, Moneda (<code>USD</code>/<code>MXN</code>) e Idioma de salida.</li>
+            <li><strong>¿Tenemos Plano o Levantamiento Manual?</strong>
+              <br/>• <em>Con Plano (<code>PDF</code>, <code>DXF</code>, <code>PNG</code>, <code>JPG</code>):</em> El sistema renderiza tu plano real en el lienzo del Paso 2 (si tienes PDF multipágina puedes elegir hoja; si tu archivo es <code>.dwg</code> expórtalo primero a <code>.dxf</code> o <code>.pdf</code>).
+              <br/>• <em>Levantamiento Manual (Sin Plano):</em> Captura <strong>Ancho × Largo en metros</strong> del área y presiona <em>Fijar Escala Real</em>.
+              <br/>• <strong>Compuerta de seguridad:</strong> Si no hay escala calibrada o medidas reales (o si no hay nodos sembrados), el lienzo te deja dibujar pero <strong>no cierra cantidades del BOM</strong> ni inventa nodos demo.
+            </li>
+            <li><strong>Parámetros Normativos y Marcas:</strong> Ajusta Altura de losa (m), Escalerilla (m), Cajas/Nodos (m), Soportes (1.2–1.5 m), Categoría (Cat 6 / Cat 6A), Conectividad (Panduit / Siemon / CommScope), Charola (Charofil / Cablofil) y Backbone MPO si aplica.</li>
+            <li><strong>Dictado por Voz / Presets / Anexos:</strong> Dicta alcances por micrófono, aplica plantillas rápidas o sube un anexo técnico para prellenar Antecedentes, Alcance Normativo, Justificación, Entregables y Diapositivas PPTX.</li>
           </ul>
         </div>
 
         <div id="cabling-sec-3" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
           <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
-            📐 3. Paso 2: Lienzo 2D y Ruteo Ortogonal (TIA-569)
+            📐 3. Paso 2: Lienzo 2D, Calibración, Gabinetes, Concentraciones y Escalerilla Editable
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px;margin-bottom:10px;">
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
               <strong>👆 Mover / Editar</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Arrastra nodos, el IDF o columnas y ajusta propiedades existentes en el plano.</p>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Selecciona o arrastra nodos, gabinetes y columnas; usa el <strong>Inspector</strong> lateral para editar prefijo/IDs de puerto, gabinete destino, área o eliminar elementos.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>🎯 Fijar IDF Principal</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Ubica el cuarto de telecomunicaciones o rack desde donde parten todas las rutas.</p>
+              <strong>📏 Calibrar Escala (2 pts)</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Marca el Punto A y Punto B de una medida conocida en tu plano e ingresa los metros reales para habilitar el cierre exacto del BOM.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>📍 Sembrar Nodos (+)</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Haz clic sobre estaciones de trabajo/áreas para colocar salidas de red con su cantidad de puertos.</p>
+              <strong>🗄️ Poner MDF / IDF / TE</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Coloca cuartos/gabinetes existentes o propuestos. El panel derecho calcula la <strong>sugerencia preliminar en U</strong> sin forzar gabinetes al BOM.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>🧱 Columna (Evasión)</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Marca muros o columnas que la charola debe rodear ortogonalmente a 90°.</p>
+              <strong>📍 Sembrar Nodos (1p, 2p, 3p, 4p, N)</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Elige la concentración de puertos en la barra superior y haz clic sobre las zonas de trabajo para sembrar salidas con sus IDs por puerto.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>🧱 Columna / Obstáculo</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Marca columnas o muros cerrados; el algoritmo valida todo el tramo y rodea obstáculos completos a 90°.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>✂️ Editar Escalerilla</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Arrastra los rombos amarillos (codos) o haz clic sobre una trayectoria para desviar manualmente la ruta o restaurar la ruta automática.</p>
             </div>
           </div>
           <p style="margin:0;font-size:12px;">
-            Al presionar <strong>⚡ Ejecutar Agentes de Ingeniería &amp; Llenar Cotizador</strong>, el motor calcula trayectorias a 90° evitando obstáculos, obtiene la distancia promedio y máxima (verificando límite de 90 m enlace permanente), redondea cajas completas de <strong>305 m</strong> y calcula tramos de escalerilla de <strong>3 m</strong> con soportes, curvas y bajantes.
+            Al presionar <strong>⚡ Ejecutar Agentes y Cerrar BOM</strong>, la <strong>charola compartida</strong> entre enlaces se cuenta <strong>una sola vez</strong> (fusión colineal de tramos), mientras que el <strong>cable horizontal + vertical + reserva</strong> se calcula <strong>por cada puerto activo</strong> verificando el límite normativo de 90 m.
           </p>
         </div>
 
         <div id="cabling-sec-4" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
           <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
-            💰 4. Paso 3: Cotizador Financiero, Cambio de Marca y Mayoristas
+            💰 4. Paso 3: Cotizador (Misma Vista TI), Mayoristas con Revisión y Trazabilidad BOM
           </div>
           <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
-            <li><strong>Switch de Marca en Vivo:</strong> Con un solo clic arriba cambias todo el BOM entre <strong>Panduit / Siemon / CommScope</strong> y charola <strong>Charofil / Cablofil</strong> recalculando SKUs al instante.</li>
-            <li><strong>Matriz Financiera Exacta MTnet:</strong> Calcula cobertura cambiaria USD ↔ MXN con T.C. DOF oficial, márgenes Gross Profit (GP) por categoría (<em>Material 20%, Inst. SCS 50%, Inst. Conduit 25%, MT Service 40%</em>), horas de ingeniería y tabla de viáticos.</li>
-            <li><strong>Cruce Multi-Distribuidor:</strong> Sube cotizaciones de mayoristas (Syscom, Anixter, Luger, etc.) para reemplazar los costos estimados de catálogo por tus costos reales cotizados.</li>
+            <li><strong>Distribución de 2 Columnas Igual a TI &amp; Switch de Marca:</strong> A la izquierda ves Datos Generales, Cotizaciones, Partidas y Viáticos; a la derecha quedan fijos Resumen Financiero (J1:K11), Márgenes GP, Tarifas y T.C. DOF. Arriba conmutas marcas entre <strong>Panduit / Siemon / CommScope</strong> y <strong>Charofil / Cablofil</strong>.</li>
+            <li><strong>Subir Archivos o Pegar Texto con Vista Previa:</strong> Sube archivos (<code>.pdf</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.docx</code>) o pega texto de correo/WhatsApp. Antes de tocar tu BOM ni guardar nada en histórico, se abre una <strong>tabla de revisión</strong> con <em>SKU, unidad, moneda, vigencia y variación de costo</em> para que selecciones qué aplicar.</li>
+            <li><strong>Auditoría de Ingeniería (<code>📐 Origen</code> + Desglose por Enlace y Tramo):</strong> Cada partida explica de qué metraje y fórmula salió, y debajo puedes abrir el desglose enlace por enlace (con variación <code>Δ</code> al ajustar escalerillas) y tramo único de charola.</li>
           </ul>
         </div>
 
         <div id="cabling-sec-5" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:18px;">
           <div style="font-family:var(--font-heading);font-weight:700;font-size:15px;color:var(--mt-deep-blue);margin-bottom:10px;">
-            📦 5. Paso 4: Validación Pre-Entrega y Triple Entregable MTnet
+            📦 5. Paso 4: Plano en Anexos, Validación y Entregables Oficiales MTnet
           </div>
           <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
-            <li><strong>🔍 Validar Consistencia:</strong> Revisa que no falte Cliente, Proyecto, Folio, que existan partidas válidas y que el texto del alcance no contradiga las partidas (por ej., afirmar certificación Fluke o fibra MPO sin partida que la respalde).</li>
-            <li><strong>📝 Borrador vs ✅ Listo para Cliente:</strong> Descarga el paquete ZIP con los 3 documentos oficiales (<strong>Excel <code>SCJ2926-A01</code> con macros <code>.xlsm</code></strong>, <strong>Word membretado <code>.docx</code></strong> con el plano 2D ruteado incrustado, y <strong>Presentación Ejecutiva <code>.pptx</code></strong>) o descárgalos por separado.</li>
+            <li><strong>Plano 2D Ruteado en Word y PPTX:</strong> Se captura automáticamente tu lienzo del Paso 2 dentro de la imagen de arquitectura oficial para incrustarse en <strong>Word</strong> (Alcance Técnico) y en la <strong>Diapositiva 6 del PowerPoint</strong> (o puedes cambiarla manualmente).</li>
+            <li><strong>Presentación PPTX Dinámica:</strong> Portada con cliente y fecha en mayúsculas dentro del recuadro azul, más tabla de <strong>Inversión consolidada</strong> de 3 columnas con todas tus partidas desglosadas (sin ocultar en “Partidas adicionales”).</li>
+            <li><strong>🔍 Validar Consistencia y ZIP (📝 Borrador vs ✅ Listo para Cliente):</strong> Verifica folio, partidas y coherencia de texto y descarga el paquete ZIP o cada archivo (<strong>Excel <code>SCJ2926-A01</code> con macros <code>.xlsm</code></strong>, <strong>Word <code>.docx</code></strong> y <strong>PowerPoint <code>.pptx</code></strong>).</li>
           </ul>
         </div>
 
