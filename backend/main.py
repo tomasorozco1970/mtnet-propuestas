@@ -58,6 +58,7 @@ from auth import (
     record_pending_user,
     remove_allowed_user,
     remove_pending_user,
+    sanitize_next_path,
     verify_google_id_token,
     verify_oauth_state_token,
 )
@@ -238,6 +239,21 @@ def _build_oauth_callback_uri(request: Request) -> str:
 
 @app.get("/api/auth/login")
 def api_auth_login(request: Request, next: str = "/"):
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].strip().lower()
+    canonical_origin = str(
+        os.environ.get("AUTH_CANONICAL_ORIGIN")
+        or ("https://mtnet-propuestas-725323529075.us-central1.run.app" if host == "mtnet-propuestas-rlmcotnh7q-uc.a.run.app" else "")
+    ).strip().rstrip("/")
+    if canonical_origin:
+        from urllib.parse import urlparse
+        target_host = (urlparse(canonical_origin).hostname or "").lower()
+        if target_host and host and host != target_host:
+            safe_next = sanitize_next_path(next)
+            return RedirectResponse(
+                url=f"{canonical_origin}/api/auth/login?{urlencode({'next': safe_next})}",
+                status_code=302,
+            )
+
     state = create_oauth_state_token(next)
     callback_uri = _build_oauth_callback_uri(request)
     try:
