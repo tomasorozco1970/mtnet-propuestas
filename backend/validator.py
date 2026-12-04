@@ -132,8 +132,15 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
     evidence_blob = " ".join(evidence_parts).lower()
 
     # Reglas de términos específicos heredados (solo permitidos si existen en partidas o contexto)
+    poweredge_models = (
+        "poweredge", "servidor dell", "dell r",
+        "r770", "r760", "r670", "r660", "r570", "r560", "r550",
+        "r470", "r460", "r450", "r360", "r260", "r750", "r650",
+        "t560", "t550", "xe7745", "xe9680", "xe8640",
+    )
     guarded_claims = [
-        (r"\bpoweredge\b|\bxe7745\b|\bxe9680\b|\bpowerstore\b|\bpowerprotect\b", ("poweredge", "xe7745", "xe9680", "powerstore", "powerprotect"), "Equipos de servidor/almacenamiento no cotizados"),
+        (r"\bpoweredge\b", poweredge_models, "Equipos de servidor PowerEdge no cotizados"),
+        (r"\bxe7745\b|\bxe9680\b|\bpowerstore\b|\bpowerprotect\b", ("xe7745", "xe9680", "powerstore", "powerprotect"), "Equipos de servidor/almacenamiento no cotizados"),
         (r"\brtx\s*6000\b|\bblackwell\b|\bh100\b|\bh200\b|\bl40s\b|\bamd\s+epyc\b", ("rtx", "blackwell", "h100", "h200", "l40", "epyc"), "Especificaciones de GPU/CPU no respaldadas por las partidas"),
         (r"\b100\s*gbe\b|\bqsfp28\b|\bsr4\b", ("100gbe", "100 gbe", "qsfp28", "sr4"), "Conectividad 100GbE / óptica SR4 no respaldada por las partidas"),
         (r"\bprosupport\s+plus\b", ("prosupport",), "Póliza ProSupport Plus no incluida en las partidas"),

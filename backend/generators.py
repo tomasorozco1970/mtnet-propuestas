@@ -1650,6 +1650,16 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
             _sp = _sh._element
             _sp.getparent().remove(_sp)
 
+    def _truncate_clean(txt: str, max_len: int) -> str:
+        t = txt.strip()
+        if len(t) <= max_len:
+            return t
+        cut = t[:max_len]
+        last_sp = max(cut.rfind(" "), cut.rfind(";"), cut.rfind(","))
+        if last_sp > max_len * 0.55:
+            cut = cut[:last_sp].rstrip(" ,;·")
+        return cut + "…"
+
     def _split_concept_lines(it: Dict[str, Any]) -> Tuple[str, str]:
         lines = [
             ln.replace("Modelo:", "").strip()
@@ -1663,11 +1673,11 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         qty_v = float(it.get("qty", 0) or 0)
         qty_s = f"{int(qty_v)}" if qty_v.is_integer() else f"{qty_v:.1f}"
         unit_s = str(it.get("unit") or ("ea" if is_en else "pza")).strip()
-        line1 = f"{title_txt[:82]} ({qty_s} {unit_s})".strip()
+        line1 = f"{_truncate_clean(title_txt, 82)} ({qty_s} {unit_s})".strip()
         spec_rest = " · ".join(lines[1:]) if len(lines) > 1 else ""
         if not spec_rest and len(title_txt) > 82:
             spec_rest = title_txt[82:].strip()
-        return line1, spec_rest[:115]
+        return line1, _truncate_clean(spec_rest, 112)
 
     def _draw_consolidated_table_on_slide(
         target_slide: Any,
