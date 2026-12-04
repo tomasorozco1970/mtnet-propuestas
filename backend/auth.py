@@ -87,6 +87,11 @@ def get_env_allowed_emails() -> Set[str]:
     return _parse_email_csv(os.environ.get("AUTH_ALLOWED_EMAILS") or "")
 
 
+def is_require_explicit_allowlist() -> bool:
+    val = str(os.environ.get("AUTH_REQUIRE_EXPLICIT_ALLOWLIST", "true") or "").strip().lower()
+    return val in ("1", "true", "yes", "on")
+
+
 def is_auth_enforced() -> bool:
     val = str(os.environ.get("AUTH_REQUIRED") or "").strip().lower()
     if val in ("1", "true", "yes", "on"):
@@ -101,34 +106,43 @@ def _local_users_path() -> str:
     return os.path.join(db_dir, "allowed_users.json")
 
 
-def load_dynamic_allowed_users() -> List[Dict[str, str]]:
+def _load_users_doc() -> Dict[str, List[Dict[str, str]]]:
     if db._use_gcs():
         bucket = db._get_gcs_bucket()
         blob = bucket.blob(GCS_ALLOWED_USERS_BLOB)
         try:
             if not blob.exists():
-                return []
+                return {"users": [], "pending": []}
             raw = blob.download_as_text(encoding="utf-8")
             data = json.loads(raw)
-            rows = data.get("users") if isinstance(data, dict) else []
-            return rows if isinstance(rows, list) else []
+            if isinstance(data, dict):
+                return {
+                    "users": data.get("users") if isinstance(data.get("users"), list) else [],
+                    "pending": data.get("pending") if isinstance(data.get("pending"), list) else [],
+                }
         except Exception:
-            return []
+            return {"users": [], "pending": []}
 
     path = _local_users_path()
     if not os.path.exists(path):
-        return []
+        return {"users": [], "pending": []}
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        rows = data.get("users") if isinstance(data, dict) else []
-        return rows if isinstance(rows, list) else []
+        if isinstance(data, dict):
+            return {
+                "users": data.get("users") if isinstance(data.get("users"), list) else [],
+                "pending": data.get("pending") if isinstance(data.get("pending"), list) else [],
+            }
     except Exception:
-        return []
+        pass
+    return {"users": [], "pending": []}
 
 
-def _save_dynamic_allowed_users(users: List[Dict[str, str]]) -> None:
-    payload = json.dumps({"users": users}, ensure_ascii=False, indent=2)
+def _save_users_doc(users: List[Dict[str, str]], pending: Optional[List[Dict[str, str]]] = None) -> None:
+    if pending is None:
+        pending = _load_users_doc()["pending"]
+    payload = json.dumps({"users": users, "pending": pending}, ensure_ascii=False, indent=2)
     if db._use_gcs():
         bucket = db._get_gcs_bucket()
         blob = bucket.blob(GCS_ALLOWED_USERS_BLOB)
@@ -140,11 +154,24 @@ def _save_dynamic_allowed_users(users: List[Dict[str, str]]) -> None:
         fh.write(payload)
 
 
+def load_dynamic_allowed_users() -> List[Dict[str, str]]:
+    return _load_users_doc()["users"]
+
+
+def load_pending_users() -> List[Dict[str, str]]:
+    return _load_users_doc()["pending"]
+
+
 def add_allowed_user(email: str, note: str = "", added_by: str = "") -> List[Dict[str, str]]:
     clean = str(email or "").strip().lower()
     if not _EMAIL_RE.match(clean):
         raise AuthError("Ingresa un correo electrónico válido.", status_code=400)
-    users = [u for u in load_dynamic_allowed_users() if str(u.get("email") or "").strip().lower() != clean]
+    domain = get_allowed_domain()
+    if domain and not clean.endswith(f"@{domain}"):
+        raise AuthError(f"Solo se permiten correos corporativos @{domain}.", status_code=400)
+    doc = _load_users_doc()
+    users = [u for u in doc["users"] if str(u.get("email") or "").strip().lower() != clean]
+    pending = [p for p in doc["pending"] if str(p.get("email") or "").strip().lower() != clean]
     users.append({
         "email": clean,
         "note": str(note or "").strip()[:120],
@@ -152,7 +179,7 @@ def add_allowed_user(email: str, note: str = "", added_by: str = "") -> List[Dic
         "added_at": datetime.now(timezone.utc).isoformat(),
     })
     users.sort(key=lambda u: str(u.get("email") or ""))
-    _save_dynamic_allowed_users(users)
+    _save_users_doc(users, pending)
     return users
 
 
@@ -160,19 +187,49 @@ def remove_allowed_user(email: str) -> List[Dict[str, str]]:
     clean = str(email or "").strip().lower()
     if clean in get_admin_emails():
         raise AuthError("No puedes eliminar una cuenta de administrador.", status_code=400)
-    users = [u for u in load_dynamic_allowed_users() if str(u.get("email") or "").strip().lower() != clean]
-    _save_dynamic_allowed_users(users)
+    doc = _load_users_doc()
+    users = [u for u in doc["users"] if str(u.get("email") or "").strip().lower() != clean]
+    _save_users_doc(users, doc["pending"])
     return users
+
+
+def record_pending_user(email: str, name: str = "") -> None:
+    clean = str(email or "").strip().lower()
+    domain = get_allowed_domain()
+    if not _EMAIL_RE.match(clean):
+        return
+    if domain and not clean.endswith(f"@{domain}"):
+        return
+    if is_email_authorized(clean):
+        return
+    doc = _load_users_doc()
+    pending = [p for p in doc["pending"] if str(p.get("email") or "").strip().lower() != clean]
+    pending.insert(0, {
+        "email": clean,
+        "name": str(name or "").strip()[:120],
+        "requested_at": datetime.now(timezone.utc).isoformat(),
+    })
+    _save_users_doc(doc["users"], pending[:100])
+
+
+def remove_pending_user(email: str) -> List[Dict[str, str]]:
+    clean = str(email or "").strip().lower()
+    doc = _load_users_doc()
+    pending = [p for p in doc["pending"] if str(p.get("email") or "").strip().lower() != clean]
+    _save_users_doc(doc["users"], pending)
+    return pending
 
 
 def is_email_authorized(email: str) -> bool:
     clean = str(email or "").strip().lower()
     if not _EMAIL_RE.match(clean):
         return False
+    domain = get_allowed_domain()
+    if domain and not clean.endswith(f"@{domain}"):
+        return False
     if clean in get_admin_emails() or clean in get_env_allowed_emails():
         return True
-    domain = get_allowed_domain()
-    if domain and clean.endswith(f"@{domain}"):
+    if not is_require_explicit_allowlist():
         return True
     dynamic_emails = {str(u.get("email") or "").strip().lower() for u in load_dynamic_allowed_users()}
     return clean in dynamic_emails

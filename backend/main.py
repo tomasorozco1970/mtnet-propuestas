@@ -44,9 +44,13 @@ from auth import (
     get_google_client_secret,
     is_auth_enforced,
     is_email_authorized,
+    is_require_explicit_allowlist,
     load_dynamic_allowed_users,
+    load_pending_users,
     parse_session_token,
+    record_pending_user,
     remove_allowed_user,
+    remove_pending_user,
     verify_google_id_token,
     verify_oauth_state_token,
 )
@@ -203,12 +207,14 @@ def _require_admin_user(request: Request) -> Dict[str, Any]:
 def api_auth_me(request: Request):
     enforced = is_auth_enforced()
     user = parse_session_token(request.cookies.get(SESSION_COOKIE_NAME))
+    admins = sorted(get_admin_emails())
     return {
         "auth_required": enforced,
         "google_client_id": get_google_client_id(),
-        "oauth_mode": "gsi",
+        "oauth_mode": "redirect" if get_google_client_secret() else "gsi",
         "has_redirect": bool(get_google_client_secret()),
         "allowed_domain": get_allowed_domain(),
+        "admin_contact": admins[0] if admins else "torozco@mtnet.com.mx",
         "authenticated": bool(user) if enforced else True,
         "user": user,
     }
@@ -271,7 +277,13 @@ def api_auth_callback(
 
     email = info["email"]
     if not is_email_authorized(email):
-        qs = urlencode({"auth_error": "unauthorized", "email": email})
+        domain = get_allowed_domain()
+        if domain and email.endswith(f"@{domain}"):
+            record_pending_user(email, info.get("name", ""))
+            err_code = "pending_approval"
+        else:
+            err_code = "domain_restricted"
+        qs = urlencode({"auth_error": err_code, "email": email})
         resp = RedirectResponse(url=f"/?{qs}", status_code=302)
         resp.delete_cookie(key=OAUTH_STATE_COOKIE_NAME, path="/")
         return resp
@@ -303,9 +315,16 @@ def api_auth_google(body: Dict[str, Any], request: Request):
     if not is_email_authorized(email):
         admins = sorted(get_admin_emails())
         admin_hint = f" ({admins[0]})" if admins else ""
+        domain = get_allowed_domain()
+        if domain and email.endswith(f"@{domain}"):
+            record_pending_user(email, info.get("name", ""))
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu correo {email} ya está verificado, pero se encuentra en espera de autorización del administrador{admin_hint}.",
+            )
         raise HTTPException(
             status_code=403,
-            detail=f"La cuenta {email} no está autorizada para entrar a MTnet Proposal Studio. Solicita acceso al administrador{admin_hint}.",
+            detail=f"Acceso restringido: solo se permiten cuentas corporativas @{domain or 'mtnet.com.mx'} autorizadas.",
         )
 
     session_token = create_session_token(email, info["name"], info.get("picture", ""))
@@ -337,12 +356,15 @@ def api_auth_logout():
 
 @app.get("/api/auth/users")
 def api_auth_list_users(request: Request):
-    _require_admin_user(request)
+    admin_user = _require_admin_user(request)
     return {
         "allowed_domain": get_allowed_domain(),
+        "require_explicit_allowlist": is_require_explicit_allowlist(),
         "admins": sorted(get_admin_emails()),
         "env_allowed": sorted(get_env_allowed_emails()),
         "users": load_dynamic_allowed_users(),
+        "pending": load_pending_users(),
+        "google_console_url": f"https://console.cloud.google.com/auth/audience?project=ia-mtnet&authuser={admin_user['email']}",
     }
 
 
@@ -353,7 +375,7 @@ def api_auth_add_user(body: Dict[str, Any], request: Request):
     note = str((body or {}).get("note") or "").strip()
     try:
         users = add_allowed_user(email, note=note, added_by=admin_user["email"])
-        return {"status": "ok", "users": users}
+        return {"status": "ok", "users": users, "pending": load_pending_users()}
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
@@ -363,9 +385,16 @@ def api_auth_remove_user(email: str, request: Request):
     _require_admin_user(request)
     try:
         users = remove_allowed_user(email)
-        return {"status": "ok", "users": users}
+        return {"status": "ok", "users": users, "pending": load_pending_users()}
     except AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@app.delete("/api/auth/pending/{email}")
+def api_auth_dismiss_pending(email: str, request: Request):
+    _require_admin_user(request)
+    pending = remove_pending_user(email)
+    return {"status": "ok", "pending": pending}
 
 
 @app.get("/api/initial-data")

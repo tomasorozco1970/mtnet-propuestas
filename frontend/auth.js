@@ -1,8 +1,9 @@
 /**
- * MTnet Engineering Suite — Autenticación Corporativa con Google (auth.js)
+ * MTnet Engineering Suite — Autenticación Corporativa @mtnet.com.mx (auth.js)
  * - Verifica /api/auth/me en Portal, Cotizador Data Center y Estudio de Cableado SCS
- * - Muestra pantalla de acceso MTnet con el botón oficial de Google Identity Services
- * - Agrega barra superior de sesión + modal de administración de usuarios autorizados (solo Admin)
+ * - Pantalla de acceso estricta @mtnet.com.mx con botón único Google OAuth (redirección directa Safari + Chrome)
+ * - Letrero claro de espera de autorización del administrador + guía rápida de alta para 1.ª vez
+ * - Barra superior Admin con enlace directo a Google Cloud Console y modal de usuarios @mtnet.com.mx
  */
 
 (function () {
@@ -15,9 +16,10 @@
     auth_required: false,
     authenticated: false,
     google_client_id: "",
-    oauth_mode: "gsi",
-    has_redirect: false,
+    oauth_mode: "redirect",
+    has_redirect: true,
     allowed_domain: "mtnet.com.mx",
+    admin_contact: "torozco@mtnet.com.mx",
     user: null,
   };
   let gsiScriptLoaded = false;
@@ -32,7 +34,6 @@
       .replace(/'/g, "&#039;");
   }
 
-  // Envolver window.fetch para interceptar 401 si la sesión expira durante la operación
   const _origFetch = window.fetch.bind(window);
   window.fetch = async function (input, init) {
     const resp = await _origFetch(input, init);
@@ -41,7 +42,7 @@
       if (resp && resp.status === 401 && urlStr.includes("/api/") && !urlStr.includes("/api/auth/")) {
         authState.authenticated = false;
         authState.user = null;
-        renderAuthOverlay(true, "Tu sesión expiró. Vuelve a iniciar sesión con Google.");
+        renderAuthOverlay(true, { type: "error", text: "Tu sesión expiró. Vuelve a iniciar sesión." });
       }
     } catch (_) {}
     return resp;
@@ -62,15 +63,16 @@
         justify-content: center;
         padding: 20px;
         font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
+        overflow-y: auto;
       }
       .mtnet-auth-card {
         width: 100%;
-        max-width: 440px;
+        max-width: 470px;
         background: #FFFFFF;
         color: #0F172A;
         border-radius: 16px;
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-        padding: 32px 28px;
+        padding: 30px 28px;
         text-align: center;
         border: 1px solid rgba(255,255,255,0.18);
       }
@@ -85,7 +87,7 @@
         font-size: 18px;
         padding: 8px 18px;
         border-radius: 10px;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
       }
       .mtnet-auth-card h2 {
         margin: 0 0 8px;
@@ -95,7 +97,7 @@
         color: #0A1128;
       }
       .mtnet-auth-card p.sub {
-        margin: 0 0 22px;
+        margin: 0 0 20px;
         font-size: 13.5px;
         color: #475569;
         line-height: 1.5;
@@ -106,51 +108,70 @@
         min-height: 46px;
         margin-bottom: 16px;
       }
-      .mtnet-auth-error {
+      .mtnet-auth-msg {
         display: none;
+        font-size: 12.5px;
+        padding: 11px 13px;
+        border-radius: 10px;
+        margin-bottom: 14px;
+        text-align: left;
+        line-height: 1.45;
+      }
+      .mtnet-auth-msg.error {
         background: #FEF2F2;
         border: 1px solid #FECACA;
         color: #B91C1C;
-        font-size: 12.5px;
-        padding: 10px 12px;
-        border-radius: 8px;
-        margin-bottom: 14px;
-        text-align: left;
+      }
+      .mtnet-auth-msg.pending {
+        background: #FFFBEB;
+        border: 1px solid #FDE68A;
+        color: #92400E;
       }
       .mtnet-auth-help {
         background: #F8FAFC;
         border: 1px solid #E2E8F0;
         border-radius: 10px;
-        padding: 12px 14px;
-        font-size: 11.5px;
-        color: #475569;
+        padding: 13px 15px;
+        font-size: 12px;
+        color: #334155;
         text-align: left;
-        line-height: 1.45;
+        line-height: 1.5;
       }
+      .mtnet-auth-help ol {
+        margin: 6px 0 0 18px;
+        padding: 0;
+      }
+      .mtnet-auth-help li { margin-bottom: 4px; }
       #mtnet-auth-topbar {
         background: #071026;
         color: #E2E8F0;
-        padding: 6px 20px;
+        padding: 7px 20px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
         font-family: 'Inter Tight', -apple-system, sans-serif;
         font-size: 12px;
-        border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+        border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+        flex-wrap: wrap;
       }
       .mtnet-top-btn {
         background: rgba(255,255,255,0.1);
         color: #FFFFFF;
         border: 1px solid rgba(255,255,255,0.2);
         border-radius: 6px;
-        padding: 3px 10px;
+        padding: 4px 10px;
         font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
       }
       .mtnet-top-btn:hover { background: rgba(255,255,255,0.2); }
       .mtnet-top-btn.admin { background: rgba(0, 87, 254, 0.35); border-color: rgba(56, 189, 248, 0.45); }
+      .mtnet-top-btn.cloud { background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.45); color: #A7F3D0; }
       #mtnet-users-modal {
         position: fixed;
         inset: 0;
@@ -167,7 +188,7 @@
         background: #FFFFFF;
         color: #0F172A;
         width: 100%;
-        max-width: 560px;
+        max-width: 580px;
         border-radius: 14px;
         padding: 24px;
         box-shadow: 0 20px 50px rgba(0,0,0,0.35);
@@ -198,23 +219,25 @@
     return gsiLoadingPromise;
   }
 
-  function setAuthError(msg) {
-    const el = document.getElementById("mtnet-auth-err");
+  function setAuthMessage(notice) {
+    const el = document.getElementById("mtnet-auth-msg");
     if (!el) return;
-    if (msg) {
-      el.textContent = msg;
-      el.style.display = "block";
-    } else {
+    if (!notice || !notice.text) {
       el.textContent = "";
+      el.className = "mtnet-auth-msg";
       el.style.display = "none";
+      return;
     }
+    el.className = `mtnet-auth-msg ${notice.type === "pending" ? "pending" : "error"}`;
+    el.innerHTML = notice.html || _escHtml(notice.text);
+    el.style.display = "block";
   }
 
   async function handleGoogleCredential(response) {
-    setAuthError("");
+    setAuthMessage(null);
     const credential = response && response.credential;
     if (!credential) {
-      setAuthError("Google no devolvió una credencial válida.");
+      setAuthMessage({ type: "error", text: "Google no devolvió una credencial válida." });
       return;
     }
     try {
@@ -225,7 +248,9 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        setAuthError(data.detail || `Acceso denegado (${resp.status}).`);
+        const msg = data.detail || `Acceso denegado (${resp.status}).`;
+        const isPend = msg.toLowerCase().includes("espera de autorización");
+        setAuthMessage({ type: isPend ? "pending" : "error", text: msg });
         return;
       }
       authState.authenticated = true;
@@ -235,8 +260,8 @@
       renderUserTopbar();
       applyUserToAppState(data.user);
       window.dispatchEvent(new CustomEvent("mtnet-auth-ready", { detail: data.user }));
-    } catch (err) {
-      setAuthError("Error de conexión verificando tu cuenta de Google.");
+    } catch (_) {
+      setAuthMessage({ type: "error", text: "Error de conexión verificando tu cuenta de Google." });
     }
   }
 
@@ -245,7 +270,7 @@
     if (ov) ov.remove();
   }
 
-  function renderAuthOverlay(showLoginPrompt, errorMsg) {
+  function renderAuthOverlay(showLoginPrompt, notice) {
     ensureStyles();
     let ov = document.getElementById("mtnet-auth-overlay");
     if (!ov) {
@@ -264,43 +289,48 @@
       return;
     }
 
-    const domTxt = authState.allowed_domain ? `@${_escHtml(authState.allowed_domain)}` : "correos autorizados";
+    const domTxt = `@${_escHtml(authState.allowed_domain || "mtnet.com.mx")}`;
+    const adminMail = _escHtml(authState.admin_contact || "torozco@mtnet.com.mx");
+    const mailtoHref = `mailto:${adminMail}?subject=${encodeURIComponent("Solicitud de acceso — MTnet Proposal Studio")}&body=${encodeURIComponent("Hola,\n\nYa vinculé mi correo corporativo @mtnet.com.mx en Google. ¿Me apoyas autorizando mi acceso a MTnet Proposal Studio?\n\nCorreo MTnet: ")}`;
+
     ov.innerHTML = `
       <div class="mtnet-auth-card">
         <div class="mtnet-auth-logo"><span>MTnet</span> <span>≈</span></div>
-        <h2>Acceso Interno MTnet</h2>
-        <p class="sub">Inicia sesión con tu cuenta de Google autorizada (<strong>${domTxt}</strong> o lista blanca del administrador).</p>
-        <div id="mtnet-auth-err" class="mtnet-auth-error"></div>
+        <h2>Acceso Exclusivo MTnet</h2>
+        <p class="sub">Uso interno restringido exclusivamente a cuentas corporativas <strong>${domTxt}</strong> autorizadas por el administrador.</p>
+        <div id="mtnet-auth-msg" class="mtnet-auth-msg"></div>
         <div id="mtnet-google-btn" class="mtnet-google-btn-wrap">
-          <span style="font-size:12px;color:#64748B;">Cargando botón de Google...</span>
+          <span style="font-size:12px;color:#64748B;">Cargando acceso...</span>
         </div>
         <div class="mtnet-auth-help">
-          <strong>¿Primera vez con correo corporativo ${domTxt}?</strong><br/>
-          Si tu correo aún no tiene cuenta de Google vinculada, créala en 1 minuto usando <em>"Usar tu dirección de correo electrónico existente"</em> y pide al administrador agregarte en usuarios permitidos.
+          <strong>¿Primera vez que ingresas? Sigue estos 3 pasos:</strong>
+          <ol>
+            <li>Si tu correo <strong>${domTxt}</strong> aún no está vinculado a Google, créalo en 1 minuto <a href="https://accounts.google.com/SignUp" target="_blank" rel="noopener" style="color:#0057FE;font-weight:700;">aquí ↗</a> eligiendo <em>"Usa tu dirección de correo electrónico existente"</em>.</li>
+            <li>Solicita al administrador que active tu cuenta: <a href="${mailtoHref}" style="color:#0057FE;font-weight:700;">📧 Avisar a ${adminMail}</a>.</li>
+            <li>Una vez autorizado, presiona <strong>Continuar con Google</strong> con tu correo ${domTxt}.</li>
+          </ol>
         </div>
       </div>
     `;
-    if (errorMsg) setAuthError(errorMsg);
+    if (notice) setAuthMessage(notice);
 
     if (!authState.google_client_id) {
-      setAuthError("Falta configurar GOOGLE_CLIENT_ID en el servidor.");
+      setAuthMessage({ type: "error", text: "Falta configurar GOOGLE_CLIENT_ID en el servidor." });
       return;
     }
 
     const container = document.getElementById("mtnet-google-btn");
     if (!container) return;
 
-    const nextUrl = encodeURIComponent(window.location.pathname || "/");
-    if (authState.has_redirect) {
-      const card = container.closest(".mtnet-auth-card");
-      let alt = document.getElementById("mtnet-redirect-alt");
-      if (card && !alt) {
-        alt = document.createElement("div");
-        alt.id = "mtnet-redirect-alt";
-        alt.style.cssText = "margin:-4px 0 14px;font-size:12px;";
-        alt.innerHTML = `<a href="${API_BASE}/api/auth/login?next=${nextUrl}" style="color:#0057FE;text-decoration:underline;font-weight:600;">¿En Safari se queda en Continuar? Usar modo redirección →</a>`;
-        container.insertAdjacentElement("afterend", alt);
-      }
+    if (authState.oauth_mode === "redirect") {
+      const nextUrl = encodeURIComponent(window.location.pathname || "/");
+      container.innerHTML = `
+        <a href="${API_BASE}/api/auth/login?next=${nextUrl}" style="display:inline-flex;align-items:center;justify-content:center;gap:12px;width:100%;max-width:330px;padding:12px 18px;border-radius:8px;background:#1A73E8;color:#FFFFFF;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:14.5px;text-decoration:none;box-shadow:0 4px 14px rgba(26,115,232,0.3);">
+          <span style="background:#FFFFFF;border-radius:4px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#1A73E8;font-size:14px;">G</span>
+          <span>Continuar con Google (${domTxt})</span>
+        </a>
+      `;
+      return;
     }
 
     loadGoogleIdentityScript()
@@ -314,13 +344,13 @@
         window.google.accounts.id.renderButton(container, {
           theme: "filled_blue",
           size: "large",
-          width: 310,
+          width: 320,
           text: "continue_with",
           locale: "es",
         });
       })
       .catch((err) => {
-        setAuthError(err.message || "No se pudo inicializar el acceso con Google.");
+        setAuthMessage({ type: "error", text: err.message || "No se pudo inicializar Google Sign-In." });
       });
   }
 
@@ -340,6 +370,25 @@
     }
   }
 
+  async function refreshPendingBadge() {
+    if (!authState.user || !authState.user.is_admin) return;
+    try {
+      const resp = await _origFetch(`${API_BASE}/api/auth/users`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const count = (data.pending || []).length;
+      const badge = document.getElementById("mtnet-pending-badge");
+      if (badge) {
+        if (count > 0) {
+          badge.textContent = String(count);
+          badge.style.display = "inline-flex";
+        } else {
+          badge.style.display = "none";
+        }
+      }
+    } catch (_) {}
+  }
+
   function renderUserTopbar() {
     if (!authState.auth_required || !authState.authenticated || !authState.user) return;
     ensureStyles();
@@ -350,14 +399,16 @@
       document.body.prepend(bar);
     }
     const u = authState.user;
+    const googleConsoleUrl = `https://console.cloud.google.com/auth/audience?project=ia-mtnet&authuser=${encodeURIComponent(u.email)}`;
     bar.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="color:#38BDF8;font-weight:700;">🔐 Sesión Activa</span>
         <span>${_escHtml(u.name)} (${_escHtml(u.email)})</span>
         ${u.is_admin ? '<span style="background:rgba(16,185,129,0.2);color:#34D399;padding:1px 7px;border-radius:10px;font-weight:700;font-size:10.5px;">Admin</span>' : ""}
       </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${u.is_admin ? '<button type="button" class="mtnet-top-btn admin" id="btn-mtnet-users">👥 Usuarios autorizados</button>' : ""}
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        ${u.is_admin ? `<a href="${googleConsoleUrl}" target="_blank" rel="noopener" class="mtnet-top-btn cloud" title="Abrir Usuarios de prueba (+ Add users) en Google Cloud con tu cuenta ${u.email}">🔑 Alta en Google Cloud ↗</a>` : ""}
+        ${u.is_admin ? '<button type="button" class="mtnet-top-btn admin" id="btn-mtnet-users">👥 Usuarios MTnet <span id="mtnet-pending-badge" style="display:none;background:#F59E0B;color:#0A1128;border-radius:10px;padding:0 6px;font-size:10px;font-weight:800;"></span></button>' : ""}
         <button type="button" class="mtnet-top-btn" id="btn-mtnet-logout">Cerrar sesión</button>
       </div>
     `;
@@ -365,6 +416,7 @@
     if (logoutBtn) logoutBtn.onclick = logoutMtnet;
     const usersBtn = document.getElementById("btn-mtnet-users");
     if (usersBtn) usersBtn.onclick = openUsersModal;
+    if (u.is_admin) refreshPendingBadge();
   }
 
   async function logoutMtnet() {
@@ -376,7 +428,7 @@
     window.MTNET_AUTH_USER = null;
     const bar = document.getElementById("mtnet-auth-topbar");
     if (bar) bar.remove();
-    renderAuthOverlay(true, "Has cerrado sesión correctamente.");
+    renderAuthOverlay(true, { type: "pending", text: "Has cerrado sesión correctamente." });
   }
 
   async function openUsersModal() {
@@ -391,10 +443,10 @@
     modal.innerHTML = `
       <div class="mtnet-users-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <h3 style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:18px;color:#0A1128;">👥 Usuarios Autorizados (MTnet)</h3>
+          <h3 style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:18px;color:#0A1128;">👥 Acceso Corporativo (@${_escHtml(authState.allowed_domain || "mtnet.com.mx")})</h3>
           <button type="button" id="mtnet-users-close" style="border:none;background:#F1F5F9;border-radius:6px;padding:4px 10px;cursor:pointer;font-weight:700;">✕</button>
         </div>
-        <div id="mtnet-users-body" style="font-size:13px;color:#475569;">Cargando lista blanca...</div>
+        <div id="mtnet-users-body" style="font-size:13px;color:#475569;">Cargando usuarios...</div>
       </div>
     `;
     document.getElementById("mtnet-users-close").onclick = () => { modal.style.display = "none"; };
@@ -410,8 +462,29 @@
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || "No se pudo leer la lista.");
 
-      const dom = data.allowed_domain ? `@${_escHtml(data.allowed_domain)}` : "Ninguno";
+      const dom = data.allowed_domain || "mtnet.com.mx";
+      const consoleUrl = _escHtml(data.google_console_url || "https://console.cloud.google.com/auth/audience?project=ia-mtnet");
       const admins = (data.admins || []).map((e) => `<span style="background:#EEF2FF;color:#1D4ED8;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:600;">${_escHtml(e)}</span>`).join(" ");
+
+      const pendingList = data.pending || [];
+      const pendingHtml = pendingList.length
+        ? `<div style="margin-bottom:14px;">
+            <div style="font-weight:700;color:#92400E;font-size:12px;margin-bottom:6px;">⏳ En espera de tu autorización (${pendingList.length})</div>
+            ${pendingList.map((p) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;margin-bottom:6px;">
+                <div>
+                  <div style="font-weight:700;color:#0F172A;">${_escHtml(p.email)}</div>
+                  ${p.name ? `<div style="font-size:11.5px;color:#78350F;">${_escHtml(p.name)}</div>` : ""}
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" data-approve-email="${_escHtml(p.email)}" data-approve-name="${_escHtml(p.name || "")}" class="btn-approve-user" style="background:#10B981;color:#FFFFFF;border:none;border-radius:6px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">✅ Autorizar</button>
+                  <button type="button" data-dismiss-email="${_escHtml(p.email)}" class="btn-dismiss-pending" style="background:#FFFFFF;color:#64748B;border:1px solid #CBD5E1;border-radius:6px;padding:5px 8px;font-size:11.5px;cursor:pointer;">Descartar</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>`
+        : "";
+
       const usersHtml = (data.users || []).length
         ? (data.users || []).map((u) => `
             <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:1px solid #E2E8F0;border-radius:8px;margin-bottom:6px;">
@@ -422,22 +495,25 @@
               <button type="button" data-del-email="${_escHtml(u.email)}" class="btn-del-user" style="background:#FEE2E2;color:#B91C1C;border:1px solid #FECACA;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;">Quitar</button>
             </div>
           `).join("")
-        : '<div style="color:#94A3B8;font-size:12.5px;padding:8px 0;">Aún no hay correos extra agregados (todos los correos verificados ' + dom + ' ya pueden pasar).</div>';
+        : '<div style="color:#94A3B8;font-size:12.5px;padding:8px 0;">Aún no has agregado usuarios adicionales de @' + _escHtml(dom) + ".</div>";
 
       bodyEl.innerHTML = `
         <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12px;">
-          <div><strong>Dominio corporativo automático:</strong> ${dom}</div>
+          <div><strong>Restricción estricta:</strong> Solo correos <code>@${_escHtml(dom)}</code> previamente autorizados aquí.</div>
           <div style="margin-top:6px;"><strong>Administradores:</strong> ${admins || "—"}</div>
         </div>
-        <form id="mtnet-add-user-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-          <input id="mtnet-new-email" type="email" required placeholder="correo@gmail.com o usuario@mtnet.com.mx" style="flex:2;min-width:200px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" />
+        ${pendingHtml}
+        <form id="mtnet-add-user-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <input id="mtnet-new-email" type="email" required placeholder="usuario@${_escHtml(dom)}" style="flex:2;min-width:200px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" />
           <input id="mtnet-new-note" type="text" placeholder="Nombre / área (opc.)" style="flex:1;min-width:120px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" />
           <button type="submit" style="background:#0057FE;color:#FFFFFF;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:12.5px;cursor:pointer;">+ Autorizar</button>
         </form>
         <div id="mtnet-users-msg" style="font-size:12px;margin-bottom:8px;color:#059669;"></div>
+        <div style="font-weight:700;color:#334155;font-size:12px;margin-bottom:6px;">Usuarios autorizados</div>
         <div style="margin-bottom:12px;">${usersHtml}</div>
-        <div style="background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:11.5px;padding:9px 11px;border-radius:8px;">
-          <strong>Recordatorio Google Cloud:</strong> Mientras la app en Google Auth Platform siga en estado <em>Prueba</em>, recuerda agregar también este correo en <strong>Público → Usuarios de prueba (+ Add users)</strong>.
+        <div style="background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;font-size:11.5px;padding:10px 12px;border-radius:8px;">
+          <strong>Paso necesario en Google Cloud (estado Prueba):</strong> Para que Google deje pasar a un nuevo compañero <code>@${_escHtml(dom)}</code> (una vez que ya vinculó su correo en Google), agrégalo también aquí:
+          <a href="${consoleUrl}" target="_blank" rel="noopener" style="color:#0057FE;font-weight:700;">Abrir Usuarios de prueba (+ Add users) ↗</a>
         </div>
       `;
 
@@ -459,8 +535,34 @@
             return;
           }
           await refreshUsersModalBody();
+          refreshPendingBadge();
         };
       }
+
+      bodyEl.querySelectorAll(".btn-approve-user").forEach((btn) => {
+        btn.onclick = async () => {
+          const email = btn.getAttribute("data-approve-email");
+          const note = btn.getAttribute("data-approve-name") || "";
+          if (!email) return;
+          await _origFetch(`${API_BASE}/api/auth/users`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, note }),
+          });
+          await refreshUsersModalBody();
+          refreshPendingBadge();
+        };
+      });
+
+      bodyEl.querySelectorAll(".btn-dismiss-pending").forEach((btn) => {
+        btn.onclick = async () => {
+          const email = btn.getAttribute("data-dismiss-email");
+          if (!email) return;
+          await _origFetch(`${API_BASE}/api/auth/pending/${encodeURIComponent(email)}`, { method: "DELETE" });
+          await refreshUsersModalBody();
+          refreshPendingBadge();
+        };
+      });
 
       bodyEl.querySelectorAll(".btn-del-user").forEach((btn) => {
         btn.onclick = async () => {
@@ -475,29 +577,39 @@
     }
   }
 
-  function _consumeUrlAuthError() {
+  function _consumeUrlAuthNotice() {
     try {
       const qs = new URLSearchParams(window.location.search || "");
       const errCode = qs.get("auth_error");
-      if (!errCode) return "";
+      if (!errCode) return null;
       const email = qs.get("email") || "";
       qs.delete("auth_error");
       qs.delete("email");
       const cleanQs = qs.toString();
       const newUrl = window.location.pathname + (cleanQs ? "?" + cleanQs : "") + (window.location.hash || "");
       window.history.replaceState({}, "", newUrl);
-      if (errCode === "unauthorized") {
-        return `La cuenta ${email || "seleccionada"} no está autorizada. Solicita acceso al administrador.`;
+      const adminMail = authState.admin_contact || "torozco@mtnet.com.mx";
+      if (errCode === "pending_approval" || errCode === "unauthorized") {
+        return {
+          type: "pending",
+          html: `<strong>⏳ En espera de autorización del administrador</strong><br/>Tu correo <strong>${_escHtml(email)}</strong> está verificado, pero todavía no está habilitado en la plataforma. Avisa a <strong>${_escHtml(adminMail)}</strong> para que autorice tu ingreso.`,
+        };
+      }
+      if (errCode === "domain_restricted") {
+        return {
+          type: "error",
+          html: `<strong>🚫 Acceso restringido a @${_escHtml(authState.allowed_domain || "mtnet.com.mx")}</strong><br/>La cuenta <strong>${_escHtml(email || "seleccionada")}</strong> no pertenece al dominio corporativo MTnet.`,
+        };
       }
       if (errCode === "cancelled") {
-        return "Inicio de sesión cancelado. Intenta de nuevo cuando estés listo.";
+        return { type: "error", text: "Inicio de sesión cancelado. Intenta de nuevo cuando estés listo." };
       }
       if (errCode === "invalid_state") {
-        return "La solicitud de acceso expiró. Presiona Continuar con Google nuevamente.";
+        return { type: "error", text: "La solicitud de acceso expiró. Presiona Continuar con Google nuevamente." };
       }
-      return "No se pudo validar tu sesión con Google. Intenta nuevamente.";
+      return { type: "error", text: "No se pudo validar tu sesión con Google. Intenta nuevamente." };
     } catch (_) {
-      return "";
+      return null;
     }
   }
 
@@ -505,11 +617,11 @@
     if (document.body) {
       renderAuthOverlay(false);
     }
-    const urlErrorMsg = _consumeUrlAuthError();
     try {
       const resp = await _origFetch(`${API_BASE}/api/auth/me`);
       const data = await resp.json();
       authState = { ...authState, ...data, checked: true };
+      const urlNotice = _consumeUrlAuthNotice();
       window.MTNET_AUTH_USER = data.user || null;
       window.MTNET_AUTH_REQUIRED = Boolean(data.auth_required);
 
@@ -521,7 +633,7 @@
         }
         window.dispatchEvent(new CustomEvent("mtnet-auth-ready", { detail: data.user || null }));
       } else {
-        renderAuthOverlay(true, urlErrorMsg);
+        renderAuthOverlay(true, urlNotice);
       }
     } catch (_) {
       renderAuthOverlay(false);
