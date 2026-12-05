@@ -574,14 +574,25 @@
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span style="font-size:11.5px;font-weight:700;color:var(--mt-deep-blue);">Herramienta:</span>
             <button type="button" class="tool-btn active" id="tool-select" onclick="setTool('select')">👆 Mover / Editar</button>
+            <button type="button" class="tool-btn" id="tool-pan" onclick="setTool('pan')" title="Mover vista del plano (o mantén presionado Espacio + Arrastrar)">✋ Manita</button>
             <button type="button" class="tool-btn" id="tool-calibrate" onclick="setTool('calibrate')">📏 Calibrar Escala (2 pts)</button>
-            <button type="button" class="tool-btn" id="tool-cabinet" onclick="setTool('cabinet')">🗄️ Poner MDF / IDF / TE</button>
+            <button type="button" class="tool-btn" id="tool-cabinet" onclick="setTool('cabinet')">🗄️ MDF / IDF / TE</button>
             <button type="button" class="tool-btn" id="tool-node" onclick="setTool('node')">📍 Sembrar Nodos</button>
-            <button type="button" class="tool-btn" id="tool-obstacle" onclick="setTool('obstacle')">🧱 Columna / Obstáculo</button>
-            <button type="button" class="tool-btn" id="tool-edit_tray" onclick="setTool('edit_tray')">✂️ Editar Escalerilla</button>
+            <button type="button" class="tool-btn" id="tool-obstacle" onclick="setTool('obstacle')">🧱 Columna / Muro</button>
+            <button type="button" class="tool-btn" id="tool-tray" onclick="setTool('tray')" title="Dibuja pasillo/columna vertebral de escalerilla a 90° en los corredores del plano">🛤️ Trazar Escalerilla</button>
+            <button type="button" class="tool-btn" id="tool-edit_tray" onclick="setTool('edit_tray')">✂️ Ajustar Tramos</button>
           </div>
 
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <!-- CONTROLES DE ZOOM DEL PLANO -->
+            <div style="display:inline-flex;align-items:center;gap:3px;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:6px;padding:2px 6px;">
+              <button type="button" class="btn btn-secondary btn-xs" onclick="zoomCanvasBy(0.8)" title="Alejar (-)" style="padding:2px 7px;font-weight:700;">➖</button>
+              <span id="canvas-zoom-label" style="font-size:11px;font-weight:700;color:#1E293B;min-width:38px;text-align:center;">100%</span>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="zoomCanvasBy(1.25)" title="Acercar (+)" style="padding:2px 7px;font-weight:700;">➕</button>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="resetCanvasViewport()" title="Ajustar vista al 100%" style="padding:2px 6px;font-size:10.5px;">🎯</button>
+            </div>
+            <button type="button" id="btn-finish-tray" class="btn btn-secondary btn-xs" onclick="finishActiveTray()" style="display:none;padding:6px 10px;background:#EFF6FF;border-color:#3B82F6;color:#1D4ED8;font-weight:700;">✓ Terminar Escalerilla</button>
+            <button type="button" id="btn-clear-manual-tray" class="btn btn-outline btn-xs" onclick="clearManualTrays()" style="display:none;padding:6px 9px;font-size:11px;">🧹 Auto-Troncal</button>
             <button type="button" class="btn btn-outline btn-xs" onclick="clearPlanItems()" style="padding:6px 10px;font-size:11.5px;">🗑️ Limpiar Nodos</button>
             <button type="button" class="btn btn-primary btn-xs" onclick="calculateRoutingAndBOM()" style="padding:7px 14px;font-size:12px;font-weight:700;background:linear-gradient(135deg, #059669, #0D9488);">
               ⚡ Ejecutar Agentes y Cerrar BOM
@@ -622,7 +633,7 @@
         <div class="canvas-container" style="height:590px;position:relative;">
           <canvas id="plan-canvas" width="1200" height="590"></canvas>
           <div style="position:absolute;bottom:10px;left:12px;background:rgba(15,23,42,0.88);backdrop-filter:blur(6px);color:#CBD5E1;padding:6px 12px;border-radius:6px;font-size:11px;border:1px solid rgba(255,255,255,0.12);">
-            <span style="color:#38BDF8;font-weight:700;">■ MDF/IDF/TE</span> | <span style="color:#34D399;font-weight:700;">● Concentración (N puertos)</span> | <span style="color:#F87171;font-weight:700;">■ Columna/Muro</span> | <span style="color:#60A5FA;font-weight:700;">━ Charola única</span> | <span style="color:#FBBF24;font-weight:700;">◆ Codo editable</span>
+            <span style="color:#38BDF8;font-weight:700;">■ MDF/IDF/TE</span> | <span style="color:#34D399;font-weight:700;">● Concentración (N)</span> | <span style="color:#60A5FA;font-weight:700;">╪ Escalerilla Troncal (TIA-569)</span> | <span style="color:#10B981;font-weight:700;">┄ Ramal/Bajante 90°</span> | <span style="color:#94A3B8;">Rueda = Zoom · Espacio/✋ = Mover plano</span>
           </div>
         </div>
 
@@ -1460,8 +1471,12 @@
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px;margin-bottom:10px;">
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>👆 Mover / Editar</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Selecciona o arrastra nodos, gabinetes y columnas; usa el <strong>Inspector</strong> lateral para editar prefijo/IDs de puerto, gabinete destino, área o eliminar elementos.</p>
+              <strong>✋ Manita, Zoom (+ / − / Rueda) &amp; Editar</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Haz zoom con la rueda del mouse o botones <strong>+ / −</strong>, usa <strong>✋ Manita</strong> (o <code>Espacio + arrastrar</code>) para desplazarte por planos PDF/CAD grandes y arrastra elementos con <strong>👆 Mover / Editar</strong>.</p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+              <strong>🛤️ Trazar Escalerilla Troncal + Ramales 90°</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Dibuja la trayectoria ortogonal por pasillos (con <strong>doble clic</strong> cierras el tramo) o deja el cálculo <strong>Spine Automático</strong>: la escalerilla corre por el pasillo y cada nodo se deriva en escuadra a 90°.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
               <strong>📏 Calibrar Escala (2 pts)</strong>
@@ -1530,6 +1545,6 @@
   </div>
 
   <script src="/assets/auth.js?v=20261203_v5" onerror="this.src='auth.js?v=20261203_v5'"></script>
-  <script src="/assets/cabling.js?v=20261204_v23"></script>
+  <script src="/assets/cabling.js?v=20261204_v24"></script>
 </body>
 </html>

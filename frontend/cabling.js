@@ -190,6 +190,7 @@ let scsDesignState = {
   ],
   nodes: [],
   obstacles: [],
+  tray_trunks: [], // Escalerilla troncal manual [[x,y], ...] trazada sobre pasillos
   rawDesignResult: null,
   previousTraceNodes: {},
   backgroundImageUrl: "",
@@ -204,6 +205,14 @@ let defaultNodePorts = 2;
 let selectedElement = null; // { kind: "node"|"cabinet"|"obstacle", index: number }
 let calibrationClicks = [];
 let draggedWaypoint = null; // { nodeIndex, vertexIndex }
+let draggedTrunkVertex = null; // { trunkIndex, vertexIndex }
+let activeTrayPoints = []; // Polilínea en progreso con tool='tray'
+let hoverWorldPt = null;
+let canvasViewport = { scale: 1.0, offsetX: 0, offsetY: 0 };
+let isPanning = false;
+let panStart = null;
+let isSpacePressed = false;
+let _scsKeysBound = false;
 let pendingReviewRows = [];
 let pendingQuotesSummary = [];
 
@@ -270,7 +279,77 @@ function goToStep(step) {
   }
 }
 
+function _updateZoomUI() {
+  const lbl = document.getElementById("canvas-zoom-label");
+  if (lbl) lbl.textContent = `${Math.round(canvasViewport.scale * 100)}%`;
+  if (canvas) {
+    if (isPanning) canvas.style.cursor = "grabbing";
+    else if (currentTool === "pan" || isSpacePressed) canvas.style.cursor = "grab";
+    else if (currentTool === "select") canvas.style.cursor = "default";
+    else canvas.style.cursor = "crosshair";
+  }
+}
+
+function zoomCanvasBy(factor, screenAnchorX = null, screenAnchorY = null) {
+  if (!canvas) return;
+  const oldScale = canvasViewport.scale || 1.0;
+  const newScale = Math.max(0.4, Math.min(6.0, oldScale * factor));
+  const ax = screenAnchorX !== null ? screenAnchorX : canvas.width / 2;
+  const ay = screenAnchorY !== null ? screenAnchorY : canvas.height / 2;
+  const worldX = (ax - canvasViewport.offsetX) / oldScale;
+  const worldY = (ay - canvasViewport.offsetY) / oldScale;
+  canvasViewport.scale = newScale;
+  canvasViewport.offsetX = ax - worldX * newScale;
+  canvasViewport.offsetY = ay - worldY * newScale;
+  _updateZoomUI();
+  drawPlan();
+}
+
+function resetCanvasViewport() {
+  canvasViewport = { scale: 1.0, offsetX: 0, offsetY: 0 };
+  _updateZoomUI();
+  drawPlan();
+}
+
+function _snapOrthoPoint(lastPt, targetPt) {
+  if (!lastPt) return [Math.round(targetPt[0]), Math.round(targetPt[1])];
+  const dx = Math.abs(targetPt[0] - lastPt[0]);
+  const dy = Math.abs(targetPt[1] - lastPt[1]);
+  return dx >= dy
+    ? [Math.round(targetPt[0]), Math.round(lastPt[1])]
+    : [Math.round(lastPt[0]), Math.round(targetPt[1])];
+}
+
+function finishActiveTray() {
+  if (activeTrayPoints.length >= 2) {
+    if (!Array.isArray(scsDesignState.tray_trunks)) scsDesignState.tray_trunks = [];
+    scsDesignState.tray_trunks.push(activeTrayPoints.map((p) => [p[0], p[1]]));
+    activeTrayPoints = [];
+    hoverWorldPt = null;
+    refreshLiveCanvasPreview();
+    showToast("✅ Tramo de escalerilla troncal agregado. Los nodos se derivarán a 90°.");
+  } else {
+    activeTrayPoints = [];
+    hoverWorldPt = null;
+    drawPlan();
+  }
+}
+
+function clearManualTrays() {
+  scsDesignState.tray_trunks = [];
+  activeTrayPoints = [];
+  hoverWorldPt = null;
+  refreshLiveCanvasPreview();
+  showToast("🔄 Escalerilla manual borrada; activada ruta troncal automática por pasillos.");
+}
+
 function setTool(tool) {
+  if (currentTool === "tray" && tool !== "tray" && activeTrayPoints.length >= 2) {
+    finishActiveTray();
+  } else if (tool !== "tray") {
+    activeTrayPoints = [];
+    hoverWorldPt = null;
+  }
   currentTool = tool;
   if (tool !== "calibrate") {
     calibrationClicks = [];
@@ -278,7 +357,12 @@ function setTool(tool) {
     calibrationClicks = [];
     showToast("Haz clic en el Punto A y luego en el Punto B de una medida conocida del plano.");
   }
-  const tools = ["select", "calibrate", "cabinet", "node", "obstacle", "edit_tray"];
+  if (tool === "tray") {
+    showToast("Haz clic para trazar el pasillo de escalerilla a 90°; doble clic o Enter para cerrar el tramo.");
+  } else if (tool === "pan") {
+    showToast("Arrastra el plano para moverte. Usa la rueda del mouse o + / - para hacer zoom.");
+  }
+  const tools = ["select", "pan", "calibrate", "cabinet", "node", "obstacle", "tray", "edit_tray"];
   tools.forEach((t) => {
     const el = document.getElementById(`tool-${t}`);
     if (el) {
@@ -286,6 +370,7 @@ function setTool(tool) {
       else el.classList.remove("active");
     }
   });
+  _updateZoomUI();
   drawPlan();
 }
 
@@ -412,13 +497,22 @@ function setDefaultNodePorts(val, fromCustomInput = false) {
   if (inp && !fromCustomInput) inp.value = n;
 }
 
-function _getCanvasCoords(e) {
+function _getScreenCoords(e) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / Math.max(1, rect.width);
   const scaleY = canvas.height / Math.max(1, rect.height);
   return {
-    x: (e.clientX - rect.left) * scaleX,
-    y: (e.clientY - rect.top) * scaleY,
+    sx: (e.clientX - rect.left) * scaleX,
+    sy: (e.clientY - rect.top) * scaleY,
+  };
+}
+
+function _getCanvasCoords(e) {
+  const { sx, sy } = _getScreenCoords(e);
+  const s = canvasViewport.scale || 1.0;
+  return {
+    x: (sx - canvasViewport.offsetX) / s,
+    y: (sy - canvasViewport.offsetY) / s,
   };
 }
 
@@ -431,8 +525,78 @@ function _distToSegment(px, py, x1, y1, x2, y2) {
 }
 
 function initCanvasEvents() {
+  // Zoom con rueda del mouse centrado en el puntero
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const { sx, sy } = _getScreenCoords(e);
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    zoomCanvasBy(factor, sx, sy);
+  }, { passive: false });
+
+  // Evitar menú contextual en clic medio y activar teclas Espacio / Enter / Esc
+  canvas.addEventListener("auxclick", (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+
+  if (!_scsKeysBound) {
+    _scsKeysBound = true;
+    window.addEventListener("keydown", (e) => {
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.code === "Space" && canvas && canvas.offsetParent !== null) {
+        isSpacePressed = true;
+        _updateZoomUI();
+      } else if (e.key === "Enter" && currentTool === "tray" && activeTrayPoints.length >= 2) {
+        e.preventDefault();
+        finishActiveTray();
+      } else if (e.key === "Escape") {
+        if (activeTrayPoints.length > 0) {
+          activeTrayPoints = [];
+          hoverWorldPt = null;
+          drawPlan();
+        } else if (calibrationClicks.length > 0) {
+          calibrationClicks = [];
+          drawPlan();
+        }
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space") {
+        isSpacePressed = false;
+        _updateZoomUI();
+      }
+    });
+  }
+
+  canvas.addEventListener("dblclick", () => {
+    if (currentTool === "tray" && activeTrayPoints.length >= 2) {
+      finishActiveTray();
+    }
+  });
+
   canvas.addEventListener("mousedown", (e) => {
+    // Manita (tool='pan'), botón central del mouse o Espacio + arrastre
+    if (currentTool === "pan" || e.button === 1 || isSpacePressed) {
+      e.preventDefault();
+      isPanning = true;
+      panStart = _getScreenCoords(e);
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
     const { x, y } = _getCanvasCoords(e);
+    const hitTol = Math.max(4, 13 / Math.max(0.4, canvasViewport.scale || 1));
+
+    // Herramienta trazar escalerilla troncal (90° ortogonal por pasillos)
+    if (currentTool === "tray") {
+      const lastPt = activeTrayPoints.length ? activeTrayPoints[activeTrayPoints.length - 1] : null;
+      const pt = _snapOrthoPoint(lastPt, [x, y]);
+      if (!lastPt || Math.hypot(pt[0] - lastPt[0], pt[1] - lastPt[1]) >= 3) {
+        activeTrayPoints.push(pt);
+        drawPlan();
+      }
+      return;
+    }
 
     // Herramienta de calibración de 2 puntos
     if (currentTool === "calibrate") {
@@ -528,15 +692,26 @@ function initCanvasEvents() {
       return;
     }
 
-    // Herramienta editar trayectoria de escalerilla (mover codos o insertar vértice)
+    // Herramienta editar trayectoria de escalerilla (mover codos de charola manual o nodos)
     if (currentTool === "edit_tray") {
+      // 0) Vértices de escalerilla troncal manual
+      const trunks = scsDesignState.tray_trunks || [];
+      for (let ti = 0; ti < trunks.length; ti++) {
+        for (let vi = 0; vi < trunks[ti].length; vi++) {
+          if (Math.hypot(trunks[ti][vi][0] - x, trunks[ti][vi][1] - y) <= hitTol) {
+            draggedTrunkVertex = { trunkIndex: ti, vertexIndex: vi };
+            isDragging = true;
+            return;
+          }
+        }
+      }
       const rnList = (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) || [];
       for (let rn of rnList) {
         const nodeIdx = scsDesignState.nodes.findIndex((n) => n.id === rn.id);
         if (nodeIdx < 0 || !rn.path || rn.path.length < 2) continue;
         // 1) Verificar si tocó un vértice intermedio existente (codo)
         for (let vi = 1; vi < rn.path.length - 1; vi++) {
-          if (Math.hypot(rn.path[vi][0] - x, rn.path[vi][1] - y) <= 13) {
+          if (Math.hypot(rn.path[vi][0] - x, rn.path[vi][1] - y) <= hitTol) {
             if (!scsDesignState.nodes[nodeIdx].custom_path) {
               scsDesignState.nodes[nodeIdx].custom_path = rn.path.map((p) => [p[0], p[1]]);
             }
@@ -554,7 +729,7 @@ function initCanvasEvents() {
         if (nodeIdx < 0 || !rn.path || rn.path.length < 2) continue;
         for (let si = 0; si < rn.path.length - 1; si++) {
           const d = _distToSegment(x, y, rn.path[si][0], rn.path[si][1], rn.path[si + 1][0], rn.path[si + 1][1]);
-          if (d <= 9) {
+          if (d <= Math.max(4, 9 / Math.max(0.4, canvasViewport.scale || 1))) {
             const pts = rn.path.map((p) => [p[0], p[1]]);
             pts.splice(si + 1, 0, [Math.round(x), Math.round(y)]);
             scsDesignState.nodes[nodeIdx].custom_path = pts;
@@ -570,15 +745,25 @@ function initCanvasEvents() {
       }
     }
 
-    // Herramienta select: mover gabinetes, nodos, obstáculos o codos
+    // Herramienta select: mover gabinetes, nodos, obstáculos, vértices de escalerilla o codos
     if (currentTool === "select") {
+      const trunks = scsDesignState.tray_trunks || [];
+      for (let ti = 0; ti < trunks.length; ti++) {
+        for (let vi = 0; vi < trunks[ti].length; vi++) {
+          if (Math.hypot(trunks[ti][vi][0] - x, trunks[ti][vi][1] - y) <= hitTol) {
+            draggedTrunkVertex = { trunkIndex: ti, vertexIndex: vi };
+            isDragging = true;
+            return;
+          }
+        }
+      }
       // Codos de rutas custom existentes
       const rnList = (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) || [];
       for (let rn of rnList) {
         const nodeIdx = scsDesignState.nodes.findIndex((n) => n.id === rn.id);
         if (nodeIdx < 0 || !rn.path) continue;
         for (let vi = 1; vi < rn.path.length - 1; vi++) {
-          if (Math.hypot(rn.path[vi][0] - x, rn.path[vi][1] - y) <= 10) {
+          if (Math.hypot(rn.path[vi][0] - x, rn.path[vi][1] - y) <= hitTol) {
             if (!scsDesignState.nodes[nodeIdx].custom_path) {
               scsDesignState.nodes[nodeIdx].custom_path = rn.path.map((p) => [p[0], p[1]]);
             }
@@ -593,7 +778,7 @@ function initCanvasEvents() {
 
       for (let ci = 0; ci < scsDesignState.cabinets.length; ci++) {
         const c = scsDesignState.cabinets[ci];
-        if (Math.hypot(c.x - x, c.y - y) < 20) {
+        if (Math.hypot(c.x - x, c.y - y) < Math.max(10, 20 / Math.max(0.5, canvasViewport.scale || 1))) {
           isDragging = true;
           draggedItem = c;
           selectedElement = { kind: "cabinet", index: ci };
@@ -604,7 +789,7 @@ function initCanvasEvents() {
       }
       for (let ni = 0; ni < scsDesignState.nodes.length; ni++) {
         const n = scsDesignState.nodes[ni];
-        if (Math.hypot(n.x - x, n.y - y) < 16) {
+        if (Math.hypot(n.x - x, n.y - y) < Math.max(8, 16 / Math.max(0.5, canvasViewport.scale || 1))) {
           isDragging = true;
           draggedItem = n;
           selectedElement = { kind: "node", index: ni };
@@ -633,8 +818,31 @@ function initCanvasEvents() {
   });
 
   canvas.addEventListener("mousemove", (e) => {
-    if (!isDragging) return;
+    if (isPanning && panStart) {
+      const sc = _getScreenCoords(e);
+      canvasViewport.offsetX += sc.sx - panStart.sx;
+      canvasViewport.offsetY += sc.sy - panStart.sy;
+      panStart = sc;
+      drawPlan();
+      return;
+    }
+
     const { x, y } = _getCanvasCoords(e);
+    if (currentTool === "tray" && activeTrayPoints.length > 0) {
+      hoverWorldPt = _snapOrthoPoint(activeTrayPoints[activeTrayPoints.length - 1], [x, y]);
+      drawPlan();
+      return;
+    }
+
+    if (!isDragging) return;
+    if (draggedTrunkVertex) {
+      const tr = scsDesignState.tray_trunks && scsDesignState.tray_trunks[draggedTrunkVertex.trunkIndex];
+      if (tr && tr[draggedTrunkVertex.vertexIndex]) {
+        tr[draggedTrunkVertex.vertexIndex] = [Math.round(x), Math.round(y)];
+        drawPlan();
+      }
+      return;
+    }
     if (draggedWaypoint) {
       const node = scsDesignState.nodes[draggedWaypoint.nodeIndex];
       if (node && node.custom_path && node.custom_path[draggedWaypoint.vertexIndex]) {
@@ -655,8 +863,14 @@ function initCanvasEvents() {
     }
   });
 
-  canvas.addEventListener("mouseup", () => {
-    const moved = isDragging && (draggedItem || draggedWaypoint);
+  const _endPointer = () => {
+    if (isPanning) {
+      isPanning = false;
+      panStart = null;
+      _updateZoomUI();
+      return;
+    }
+    const moved = isDragging && (draggedItem || draggedWaypoint || draggedTrunkVertex);
     if (draggedItem) {
       delete draggedItem._dragOffsetX;
       delete draggedItem._dragOffsetY;
@@ -664,11 +878,14 @@ function initCanvasEvents() {
     isDragging = false;
     draggedItem = null;
     draggedWaypoint = null;
+    draggedTrunkVertex = null;
     if (moved) {
       scsDesignState.idf = scsDesignState.cabinets[0] || scsDesignState.idf;
       refreshLiveCanvasPreview();
     }
-  });
+  };
+  canvas.addEventListener("mouseup", _endPointer);
+  canvas.addEventListener("mouseleave", _endPointer);
 }
 
 function _findNearestCabinet(x, y) {
@@ -686,6 +903,55 @@ function _findNearestCabinet(x, y) {
   return best;
 }
 
+function _drawLadderRackSegment(p1, p2, isPreview = false) {
+  const dx = p2[0] - p1[0];
+  const dy = p2[1] - p1[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const halfW = 3.8;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  if (isPreview) ctx.setLineDash([6, 4]);
+
+  // Sombra / cuerpo de charola tipo escalerilla
+  ctx.strokeStyle = isPreview ? "rgba(56, 189, 248, 0.25)" : "rgba(0, 87, 254, 0.24)";
+  ctx.lineWidth = halfW * 2 + 2;
+  ctx.beginPath();
+  ctx.moveTo(p1[0], p1[1]);
+  ctx.lineTo(p2[0], p2[1]);
+  ctx.stroke();
+
+  // Largueros paralelos laterales
+  ctx.strokeStyle = isPreview ? "#38BDF8" : "#0057FE";
+  ctx.lineWidth = 2.0;
+  for (const sgn of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(p1[0] + nx * halfW * sgn, p1[1] + ny * halfW * sgn);
+    ctx.lineTo(p2[0] + nx * halfW * sgn, p2[1] + ny * halfW * sgn);
+    ctx.stroke();
+  }
+
+  // Peldaños transversales cada ~14 px (TIA-569 Ladder Rack)
+  ctx.setLineDash([]);
+  ctx.strokeStyle = isPreview ? "#7DD3FC" : "#60A5FA";
+  ctx.lineWidth = 1.4;
+  const step = 14;
+  for (let d = step * 0.5; d < len - 2; d += step) {
+    const cx = p1[0] + ux * d;
+    const cy = p1[1] + uy * d;
+    ctx.beginPath();
+    ctx.moveTo(cx - nx * halfW, cy - ny * halfW);
+    ctx.lineTo(cx + nx * halfW, cy + ny * halfW);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawPlan() {
   if (!ctx || !canvas) return;
   const w = canvas.width;
@@ -693,6 +959,10 @@ function drawPlan() {
 
   ctx.fillStyle = "#0F172A";
   ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  ctx.translate(canvasViewport.offsetX || 0, canvasViewport.offsetY || 0);
+  ctx.scale(canvasViewport.scale || 1.0, canvasViewport.scale || 1.0);
 
   // 1) Plano real cargado (PDF / DXF / Imagen) o área manual con medidas reales
   if (backgroundImageObj && backgroundImageObj.complete && backgroundImageObj.naturalWidth > 0) {
@@ -783,37 +1053,29 @@ function drawPlan() {
     ctx.fillText(obs.name || "Columna", obs.x + 2, obs.y - 5);
   });
 
-  // Escalerilla única (tramos compartidos fusionados en azul + enlaces en verde)
+  // Escalerilla Troncal TIA-569 (largueros + peldaños) y Ramales Laterales 90° en verde punteado
+  const manualTrunks = scsDesignState.tray_trunks || [];
   if (scsDesignState.rawDesignResult && scsDesignState.rawDesignResult.routed_nodes) {
     const uSegs = scsDesignState.rawDesignResult.unique_tray_segments || [];
-    if (uSegs.length > 0) {
-      ctx.strokeStyle = "#0057FE";
-      ctx.lineWidth = 7;
-      ctx.lineCap = "round";
-      for (let seg of uSegs) {
-        ctx.beginPath();
-        ctx.moveTo(seg.p1[0], seg.p1[1]);
-        ctx.lineTo(seg.p2[0], seg.p2[1]);
-        ctx.stroke();
-      }
+    for (let seg of uSegs) {
+      _drawLadderRackSegment(seg.p1, seg.p2, false);
     }
 
     for (let rn of scsDesignState.rawDesignResult.routed_nodes) {
-      const path = scsDesignState.nodes.find((n) => n.id === rn.id)?.custom_path || rn.path;
-      if (path && path.length > 1) {
+      const nodeObj = scsDesignState.nodes.find((n) => n.id === rn.id);
+      const customPath = nodeObj?.custom_path;
+      if (customPath && customPath.length > 1) {
         ctx.strokeStyle = rn.obstacle_warning ? "#F97316" : (rn.exceeds_90m ? "#EC4899" : "#10B981");
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(path[0][0], path[0][1]);
-        for (let i = 1; i < path.length; i++) {
-          ctx.lineTo(path[i][0], path[i][1]);
+        ctx.moveTo(customPath[0][0], customPath[0][1]);
+        for (let i = 1; i < customPath.length; i++) {
+          ctx.lineTo(customPath[i][0], customPath[i][1]);
         }
         ctx.stroke();
-
-        // Vértices / codos editables
-        for (let vi = 1; vi < path.length - 1; vi++) {
-          const vx = path[vi][0];
-          const vy = path[vi][1];
+        for (let vi = 1; vi < customPath.length - 1; vi++) {
+          const vx = customPath[vi][0];
+          const vy = customPath[vi][1];
           ctx.fillStyle = "#FBBF24";
           ctx.strokeStyle = "#0F172A";
           ctx.lineWidth = 1.5;
@@ -826,7 +1088,72 @@ function drawPlan() {
           ctx.fill();
           ctx.stroke();
         }
+      } else {
+        const branchPath = rn.branch_path || rn.path;
+        if (branchPath && branchPath.length > 1) {
+          ctx.save();
+          ctx.strokeStyle = rn.obstacle_warning ? "#F97316" : (rn.exceeds_90m ? "#EC4899" : "#10B981");
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(branchPath[0][0], branchPath[0][1]);
+          for (let i = 1; i < branchPath.length; i++) {
+            ctx.lineTo(branchPath[i][0], branchPath[i][1]);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Punto T de derivación sobre la escalerilla troncal
+        if (rn.tap_point) {
+          ctx.fillStyle = "#38BDF8";
+          ctx.strokeStyle = "#0F172A";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(rn.tap_point[0], rn.tap_point[1], 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
       }
+    }
+  } else if (manualTrunks.length > 0) {
+    // Si aún no hay nodos, mostrar la escalerilla troncal manual recién trazada
+    for (let tr of manualTrunks) {
+      for (let i = 0; i < tr.length - 1; i++) {
+        _drawLadderRackSegment(tr[i], tr[i + 1], false);
+      }
+    }
+  }
+
+  // Vértices editables de tramos de escalerilla troncal manual
+  for (let tr of manualTrunks) {
+    for (let pt of tr) {
+      ctx.fillStyle = "#38BDF8";
+      ctx.strokeStyle = "#0F172A";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(pt[0], pt[1] - 5.5);
+      ctx.lineTo(pt[0] + 5.5, pt[1]);
+      ctx.lineTo(pt[0], pt[1] + 5.5);
+      ctx.lineTo(pt[0] - 5.5, pt[1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Tramo de escalerilla troncal en progreso (con herramienta 'tray')
+  if (activeTrayPoints.length > 0) {
+    for (let i = 0; i < activeTrayPoints.length - 1; i++) {
+      _drawLadderRackSegment(activeTrayPoints[i], activeTrayPoints[i + 1], true);
+    }
+    if (hoverWorldPt) {
+      _drawLadderRackSegment(activeTrayPoints[activeTrayPoints.length - 1], hoverWorldPt, true);
+    }
+    for (let pt of activeTrayPoints) {
+      ctx.fillStyle = "#38BDF8";
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], 4.5, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -876,6 +1203,7 @@ function drawPlan() {
     ctx.font = "bold 10.5px 'Inter Tight', sans-serif";
     ctx.fillText(`${n.id} (${ports}p → ${n.cabinet_id || "IDF"})`, n.x + radius + 5, n.y + 4);
   });
+  ctx.restore();
 }
 
 function renderCanvasInspector() {
@@ -1080,6 +1408,7 @@ async function refreshLiveCanvasPreview() {
         cabinets: scsDesignState.cabinets,
         nodes: scsDesignState.nodes,
         obstacles: scsDesignState.obstacles,
+        tray_trunks: scsDesignState.tray_trunks || [],
       }),
     });
     if (resp.ok) {
@@ -1092,7 +1421,8 @@ async function refreshLiveCanvasPreview() {
       const metricsEl = document.getElementById("live-canvas-metrics");
       if (metricsEl) {
         const warn90 = (s.exceeds_90m_nodes || []).length ? ` · ⚠️ ${s.exceeds_90m_nodes.length} >90m` : "";
-        metricsEl.textContent = `${s.total_nodes || 0} nodos · ${s.total_ports || 0} puertos · Charola única: ${s.tray_meters || 0} m${warn90}`;
+        const latM = s.lateral_branch_meters ? ` · Ramales 90°: ${s.lateral_branch_meters} m` : "";
+        metricsEl.textContent = `${s.total_nodes || 0} nodos · ${s.total_ports || 0} puertos · Escalerilla: ${s.tray_meters || 0} m${latM}${warn90}`;
       }
     }
   } catch (err) {
@@ -1133,6 +1463,7 @@ async function calculateRoutingAndBOM(silentIfEmpty = false) {
       cabinets: scsDesignState.cabinets,
       nodes: scsDesignState.nodes,
       obstacles: scsDesignState.obstacles,
+      tray_trunks: scsDesignState.tray_trunks || [],
     };
 
     const resp = await fetch(`${API_BASE}/api/scs/compute-design`, {
@@ -3317,7 +3648,9 @@ async function _renderUploadedPlanFile(file, pageIndex = 0) {
 
 function captureRoutedPlanToState(notify = true) {
   if (!canvas) return;
+  const savedViewport = { ...canvasViewport };
   try {
+    canvasViewport = { scale: 1.0, offsetX: 0, offsetY: 0 };
     drawPlan();
     const dataUrl = canvas.toDataURL("image/png");
     if (!appState.annexes) appState.annexes = {};
@@ -3327,6 +3660,9 @@ function captureRoutedPlanToState(notify = true) {
     if (notify) showToast("📸 Captura del plano 2D ruteado actualizada para Word y PPTX.");
   } catch (err) {
     console.warn("Canvas snapshot error:", err);
+  } finally {
+    canvasViewport = savedViewport;
+    drawPlan();
   }
 }
 
@@ -3435,6 +3771,11 @@ function createNewProjectClean() {
   delete appState._id;
   scsDesignState.nodes = [];
   scsDesignState.obstacles = [];
+  scsDesignState.tray_trunks = [];
+  activeTrayPoints = [];
+  hoverWorldPt = null;
+  canvasViewport = { scale: 1.0, offsetX: 0, offsetY: 0 };
+  _updateZoomUI();
   scsDesignState.rawDesignResult = null;
   scsDesignState.previousTraceNodes = {};
   scsDesignState.params.scale_verified = false;

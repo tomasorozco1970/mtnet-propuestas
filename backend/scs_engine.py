@@ -1153,6 +1153,230 @@ def calculate_path_length_meters(path: List[Tuple[float, float]], scale_px_per_m
     return round(total_px / scale, 2)
 
 
+def _project_point_onto_segment(
+    pt: Tuple[float, float],
+    a: Tuple[float, float],
+    b: Tuple[float, float],
+) -> Tuple[float, float]:
+    """Proyecta ortogonalmente un punto sobre un segmento."""
+    ax, ay = a
+    bx, by = b
+    px, py = pt
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    if l2 <= 1e-8:
+        return (ax, ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+    return (round(ax + t * dx, 2), round(ay + t * dy, 2))
+
+
+def _nearest_point_on_segments(
+    pt: Tuple[float, float],
+    segments: List[Tuple[Tuple[float, float], Tuple[float, float]]],
+) -> Tuple[float, float]:
+    """Encuentra el punto de derivación (Tap Point) más cercano sobre la escalerilla troncal."""
+    if not segments:
+        return pt
+    best_pt = segments[0][0]
+    best_d = float("inf")
+    px, py = pt
+    for a, b in segments:
+        proj = _project_point_onto_segment(pt, a, b)
+        d = abs(proj[0] - px) + abs(proj[1] - py)
+        if d < best_d - 1e-6 or (abs(d - best_d) <= 1e-6 and math.hypot(proj[0] - px, proj[1] - py) < math.hypot(best_pt[0] - px, best_pt[1] - py)):
+            best_d = d
+            best_pt = proj
+    return best_pt
+
+
+def _shortest_path_on_trunk_graph(
+    start: Tuple[float, float],
+    goal: Tuple[float, float],
+    trunk_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]],
+    obstacles: List[Dict[str, Any]],
+    scale_px_per_m: float,
+) -> List[Tuple[float, float]]:
+    """
+    Encuentra la ruta más corta siguiendo exactamente la malla de tramos de escalerilla troncal
+    (dividiendo segmentos en cruces T / intersecciones y en el punto de derivación).
+    """
+    if abs(start[0] - goal[0]) <= 1.0 and abs(start[1] - goal[1]) <= 1.0:
+        return [start]
+
+    key_pts: List[Tuple[float, float]] = [start, goal]
+    for a, b in trunk_segments:
+        key_pts.append(a)
+        key_pts.append(b)
+
+    # Intersecciones ortogonales H x V entre segmentos de escalerilla
+    for i in range(len(trunk_segments)):
+        a1, a2 = trunk_segments[i]
+        for j in range(i + 1, len(trunk_segments)):
+            b1, b2 = trunk_segments[j]
+            if abs(a1[1] - a2[1]) <= 2.0 and abs(b1[0] - b2[0]) <= 2.0:
+                hy = (a1[1] + a2[1]) / 2.0
+                vx = (b1[0] + b2[0]) / 2.0
+                if min(a1[0], a2[0]) - 2.0 <= vx <= max(a1[0], a2[0]) + 2.0 and min(b1[1], b2[1]) - 2.0 <= hy <= max(b1[1], b2[1]) + 2.0:
+                    key_pts.append((round(vx, 2), round(hy, 2)))
+            elif abs(b1[1] - b2[1]) <= 2.0 and abs(a1[0] - a2[0]) <= 2.0:
+                hy = (b1[1] + b2[1]) / 2.0
+                vx = (a1[0] + a2[0]) / 2.0
+                if min(b1[0], b2[0]) - 2.0 <= vx <= max(b1[0], b2[0]) + 2.0 and min(a1[1], a2[1]) - 2.0 <= hy <= max(a1[1], a2[1]) + 2.0:
+                    key_pts.append((round(vx, 2), round(hy, 2)))
+
+    def _snap_pt(pt: Tuple[float, float]) -> Tuple[float, float]:
+        return (round(pt[0], 1), round(pt[1], 1))
+
+    adj: Dict[Tuple[float, float], List[Tuple[Tuple[float, float], float]]] = {}
+    for a, b in trunk_segments:
+        ax, ay = a
+        bx, by = b
+        pts_on_seg: List[Tuple[float, float]] = [a, b]
+        seg_len = math.hypot(bx - ax, by - ay)
+        if seg_len < 1e-4:
+            continue
+        for kp in key_pts:
+            proj = _project_point_onto_segment(kp, a, b)
+            if math.hypot(proj[0] - kp[0], proj[1] - kp[1]) <= 3.0:
+                pts_on_seg.append(proj)
+        # Ordenar sobre el segmento
+        if abs(bx - ax) >= abs(by - ay):
+            pts_on_seg.sort(key=lambda p: (p[0] - ax) * (1 if bx >= ax else -1))
+        else:
+            pts_on_seg.sort(key=lambda p: (p[1] - ay) * (1 if by >= ay else -1))
+        for k in range(len(pts_on_seg) - 1):
+            u = _snap_pt(pts_on_seg[k])
+            v = _snap_pt(pts_on_seg[k + 1])
+            if u == v:
+                continue
+            w = math.hypot(v[0] - u[0], v[1] - u[1])
+            adj.setdefault(u, []).append((v, w))
+            adj.setdefault(v, []).append((u, w))
+
+    s_key = _snap_pt(start)
+    g_key = _snap_pt(goal)
+    if s_key not in adj or g_key not in adj:
+        return route_orthogonal_path(start, goal, obstacles, scale_px_per_meter=scale_px_per_m)
+
+    pq: List[Tuple[float, Tuple[float, float]]] = [(0.0, s_key)]
+    dist: Dict[Tuple[float, float], float] = {s_key: 0.0}
+    prev: Dict[Tuple[float, float], Optional[Tuple[float, float]]] = {s_key: None}
+
+    while pq:
+        d, u = heapq.heappop(pq)
+        if u == g_key:
+            break
+        if d > dist.get(u, float("inf")):
+            continue
+        for v, w in adj.get(u, []):
+            nd = d + w
+            if nd < dist.get(v, float("inf")):
+                dist[v] = nd
+                prev[v] = u
+                heapq.heappush(pq, (nd, v))
+
+    if g_key not in prev:
+        return route_orthogonal_path(start, goal, obstacles, scale_px_per_meter=scale_px_per_m)
+
+    out: List[Tuple[float, float]] = []
+    cur: Optional[Tuple[float, float]] = g_key
+    while cur is not None:
+        out.append(cur)
+        cur = prev[cur]
+    out.reverse()
+    return _simplify_orthogonal_path(out)
+
+
+def _build_auto_spine_segments(
+    cab_pt: Tuple[float, float],
+    cab_nodes: List[Dict[str, Any]],
+    obstacles: List[Dict[str, Any]],
+    scale_px_per_m: float,
+) -> Tuple[List[Tuple[Tuple[float, float], Tuple[float, float]]], int]:
+    """
+    Construye una espina troncal ortogonal TIA-569 por el pasillo/eje dominante del grupo de nodos
+    cuando el usuario no ha trazado manualmente segmentos de escalerilla.
+    """
+    if not cab_nodes:
+        return [], 0
+    if len(cab_nodes) == 1:
+        n_pt = (float(cab_nodes[0].get("x", 0)), float(cab_nodes[0].get("y", 0)))
+        path = route_orthogonal_path(cab_pt, n_pt, obstacles, scale_px_per_meter=scale_px_per_m)
+        segs = [(path[i], path[i + 1]) for i in range(len(path) - 1)]
+        return segs, max(0, len(path) - 2)
+
+    xs = sorted(float(n.get("x", 0)) for n in cab_nodes)
+    ys = sorted(float(n.get("y", 0)) for n in cab_nodes)
+    mid_x = len(xs) // 2
+    mid_y = len(ys) // 2
+    med_x = xs[mid_x] if len(xs) % 2 == 1 else (xs[mid_x - 1] + xs[mid_x]) / 2.0
+    med_y = ys[mid_y] if len(ys) % 2 == 1 else (ys[mid_y - 1] + ys[mid_y]) / 2.0
+    if abs(cab_pt[1] - med_y) <= 22.0:
+        med_y = cab_pt[1]
+    if abs(cab_pt[0] - med_x) <= 22.0:
+        med_x = cab_pt[0]
+
+    # Elegir eje principal de pasillo minimizando suma de ramales laterales
+    drop_sum_h = sum(abs(float(n.get("y", 0)) - med_y) for n in cab_nodes)
+    drop_sum_v = sum(abs(float(n.get("x", 0)) - med_x) for n in cab_nodes)
+    margin_px = max(6.0, 0.30 * scale_px_per_m)
+
+    if drop_sum_h <= drop_sum_v:
+        # Ajustar si el pasillo med_y cruza exactamente un obstáculo
+        for obs in obstacles:
+            oy, oh = float(obs.get("y", 0)), float(obs.get("h", 20))
+            if (oy - margin_px) <= med_y <= (oy + oh + margin_px):
+                cands = [oy - margin_px - 6.0, oy + oh + margin_px + 6.0]
+                med_y = min(cands, key=lambda cy: abs(cy - cab_pt[1]))
+                break
+        # Punto más lejano respecto al gabinete en X
+        min_x = min(xs[0], cab_pt[0])
+        max_x = max(xs[-1], cab_pt[0])
+        entry_x = xs[0] if abs(xs[0] - cab_pt[0]) <= abs(xs[-1] - cab_pt[0]) else xs[-1]
+        far_x = xs[-1] if entry_x == xs[0] else xs[0]
+        if xs[0] <= cab_pt[0] <= xs[-1]:
+            entry_x = cab_pt[0]
+            feeder = route_orthogonal_path(cab_pt, (entry_x, med_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            left_p = route_orthogonal_path((entry_x, med_y), (min_x, med_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            right_p = route_orthogonal_path((entry_x, med_y), (max_x, med_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            paths = [feeder, left_p, right_p]
+        else:
+            feeder = route_orthogonal_path(cab_pt, (entry_x, med_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            spine = route_orthogonal_path((entry_x, med_y), (far_x, med_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            paths = [feeder, spine]
+    else:
+        for obs in obstacles:
+            ox, ow = float(obs.get("x", 0)), float(obs.get("w", 20))
+            if (ox - margin_px) <= med_x <= (ox + ow + margin_px):
+                cands = [ox - margin_px - 6.0, ox + ow + margin_px + 6.0]
+                med_x = min(cands, key=lambda cx: abs(cx - cab_pt[0]))
+                break
+        min_y = min(ys[0], cab_pt[1])
+        max_y = max(ys[-1], cab_pt[1])
+        entry_y = ys[0] if abs(ys[0] - cab_pt[1]) <= abs(ys[-1] - cab_pt[1]) else ys[-1]
+        far_y = ys[-1] if entry_y == ys[0] else ys[0]
+        if ys[0] <= cab_pt[1] <= ys[-1]:
+            entry_y = cab_pt[1]
+            feeder = route_orthogonal_path(cab_pt, (med_x, entry_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            top_p = route_orthogonal_path((med_x, entry_y), (med_x, min_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            bot_p = route_orthogonal_path((med_x, entry_y), (med_x, max_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            paths = [feeder, top_p, bot_p]
+        else:
+            feeder = route_orthogonal_path(cab_pt, (med_x, entry_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            spine = route_orthogonal_path((med_x, entry_y), (med_x, far_y), obstacles, scale_px_per_meter=scale_px_per_m)
+            paths = [feeder, spine]
+
+    segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+    bends = 0
+    for p in paths:
+        if len(p) >= 3:
+            bends += (len(p) - 2)
+        for i in range(len(p) - 1):
+            if abs(p[i][0] - p[i + 1][0]) > 1e-4 or abs(p[i][1] - p[i + 1][1]) > 1e-4:
+                segs.append((p[i], p[i + 1]))
+    return segs, bends
+
+
 # ---------------------------------------------------------------------------
 # Motor de Cálculo Integral TIA-568 / TIA-569 Multi-Marca
 # ---------------------------------------------------------------------------
@@ -1253,7 +1477,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             {"id": "N-06", "x": 800, "y": 440, "ports": 1, "type": "CCTV IP", "area": "Acceso Lateral"},
         ]
 
-    # 1. Ruteo de Nodos a su Gabinete asignado (IDF / MDF / TE)
+    # 1. Ruteo TIA-569 por Arquitectura Troncal (Escalerilla) + Ramales / Derivaciones a Nodos
     def _resolve_cabinet_for_node(node: Dict[str, Any]) -> Dict[str, Any]:
         req_id = str(node.get("cabinet_id") or "").strip()
         if req_id and req_id in cab_by_id:
@@ -1265,12 +1489,64 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         nx, ny = float(node.get("x", 0)), float(node.get("y", 0))
         return min(cabinets, key=lambda c: abs(c["x"] - nx) + abs(c["y"] - ny))
 
+    raw_tray_trunks = project_data.get("tray_trunks") or []
+    manual_trunk_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+    manual_bends = 0
+    if isinstance(raw_tray_trunks, list):
+        for poly in raw_tray_trunks:
+            if isinstance(poly, list) and len(poly) >= 2:
+                try:
+                    pts = _simplify_orthogonal_path([(float(pt[0]), float(pt[1])) for pt in poly])
+                    if len(pts) >= 3:
+                        manual_bends += (len(pts) - 2)
+                    for i in range(len(pts) - 1):
+                        if abs(pts[i][0] - pts[i + 1][0]) > 1e-4 or abs(pts[i][1] - pts[i + 1][1]) > 1e-4:
+                            manual_trunk_segments.append((pts[i], pts[i + 1]))
+                except Exception:
+                    continue
+
+    trunk_mode = "manual_trunk" if manual_trunk_segments else "auto_spine"
+    all_trunk_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = list(manual_trunk_segments)
+    curves_count = manual_bends
+
+    # Agrupar nodos por gabinete para generar espina troncal si no hay troncal manual
+    nodes_grouped_by_cab: Dict[str, List[Dict[str, Any]]] = {c["id"]: [] for c in cabinets}
+    for n in nodes:
+        c = _resolve_cabinet_for_node(n)
+        nodes_grouped_by_cab.setdefault(c["id"], []).append(n)
+
+    cab_auto_trunks: Dict[str, List[Tuple[Tuple[float, float], Tuple[float, float]]]] = {}
+    if trunk_mode == "manual_trunk":
+        # Conectar gabinetes activos al punto más cercano de la escalerilla manual si hace falta
+        for cab in cabinets:
+            if not nodes_grouped_by_cab.get(cab["id"]):
+                continue
+            c_pt = (cab["x"], cab["y"])
+            nearest = _nearest_point_on_segments(c_pt, manual_trunk_segments)
+            if math.hypot(c_pt[0] - nearest[0], c_pt[1] - nearest[1]) > 3.0:
+                feeder = route_orthogonal_path(c_pt, nearest, obstacles, scale_px_per_meter=scale_px_per_m)
+                if len(feeder) >= 3:
+                    curves_count += (len(feeder) - 2)
+                for i in range(len(feeder) - 1):
+                    all_trunk_segments.append((feeder[i], feeder[i + 1]))
+    else:
+        for cab in cabinets:
+            c_nodes = nodes_grouped_by_cab.get(cab["id"]) or []
+            if not c_nodes:
+                continue
+            c_pt = (cab["x"], cab["y"])
+            auto_segs, bends = _build_auto_spine_segments(c_pt, c_nodes, obstacles, scale_px_per_m)
+            cab_auto_trunks[cab["id"]] = auto_segs
+            all_trunk_segments.extend(auto_segs)
+            curves_count += bends
+
     total_ports = sum(max(1, int(n.get("ports", 2) or 1)) for n in nodes)
     routed_nodes: List[Dict[str, Any]] = []
     total_horizontal_cable_m = 0.0
-    tray_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
-    curves_count = 0
+    total_lateral_branch_m = 0.0
+    tray_segments: List[Tuple[Tuple[float, float], Tuple[float, float]]] = list(all_trunk_segments)
     margin_px = max(6.0, 0.30 * scale_px_per_m)
+    t_junctions_count = 0
 
     vertical_drop_per_run = max(0.0, (tray_height - outlet_height)) + max(0.0, (ceiling_height - tray_height))
     ports_per_cab: Dict[str, int] = {c["id"]: 0 for c in cabinets}
@@ -1292,21 +1568,37 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(raw_custom, list) and len(raw_custom) >= 2:
             try:
                 path = [(float(pt[0]), float(pt[1])) for pt in raw_custom]
-                # Asegurar inicio y fin exactos en gabinete y nodo
                 path[0] = cab_pt
                 path[-1] = node_pt
                 path = _simplify_orthogonal_path(path)
                 is_custom_path = True
+                trunk_path = path
+                branch_path = [node_pt]
+                tap_pt = node_pt
+                for i in range(len(path) - 1):
+                    tray_segments.append((path[i], path[i + 1]))
             except Exception:
-                path = route_orthogonal_path(cab_pt, node_pt, obstacles, scale_px_per_meter=scale_px_per_m)
-        else:
-            path = route_orthogonal_path(cab_pt, node_pt, obstacles, scale_px_per_meter=scale_px_per_m)
+                is_custom_path = False
+
+        if not is_custom_path:
+            active_trunks = all_trunk_segments if trunk_mode == "manual_trunk" else (cab_auto_trunks.get(cab["id"]) or all_trunk_segments)
+            tap_pt = _nearest_point_on_segments(node_pt, active_trunks)
+            trunk_path = _shortest_path_on_trunk_graph(cab_pt, tap_pt, active_trunks, obstacles, scale_px_per_m)
+            if math.hypot(tap_pt[0] - node_pt[0], tap_pt[1] - node_pt[1]) > 2.0:
+                branch_path = route_orthogonal_path(tap_pt, node_pt, obstacles, scale_px_per_meter=scale_px_per_m)
+                t_junctions_count += 1
+            else:
+                branch_path = [tap_pt]
+            path = _simplify_orthogonal_path(trunk_path + branch_path[1:])
 
         obstacle_warning = _path_hits_obstacle(path, obstacles, margin=margin_px)
         if obstacle_warning:
             obstacle_warning_nodes.append(node_id)
 
-        h_len_m = calculate_path_length_meters(path, scale_px_per_m)
+        tray_dist_m = calculate_path_length_meters(trunk_path, scale_px_per_m)
+        branch_dist_m = calculate_path_length_meters(branch_path, scale_px_per_m) if len(branch_path) >= 2 else 0.0
+        total_lateral_branch_m += branch_dist_m
+        h_len_m = round(tray_dist_m + branch_dist_m, 2) if not is_custom_path else calculate_path_length_meters(path, scale_px_per_m)
         single_cable_run = h_len_m + vertical_drop_per_run + slack_rack_m + slack_outlet_m
         exceeds_90m = single_cable_run > 90.0
         if exceeds_90m:
@@ -1314,12 +1606,6 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
 
         node_total_cable = single_cable_run * ports
         total_horizontal_cable_m += node_total_cable
-
-        if len(path) >= 3:
-            curves_count += (len(path) - 2)
-
-        for i in range(len(path) - 1):
-            tray_segments.append((path[i], path[i + 1]))
 
         custom_port_ids = n.get("port_ids")
         if isinstance(custom_port_ids, list) and len(custom_port_ids) == ports:
@@ -1342,6 +1628,11 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "cabinet_id": cab["id"],
             "cabinet_name": cab["name"],
             "cabinet_role": cab["role"],
+            "tap_point": [round(tap_pt[0], 1), round(tap_pt[1], 1)],
+            "trunk_path": trunk_path,
+            "branch_path": branch_path,
+            "tray_distance_m": tray_dist_m,
+            "branch_distance_m": branch_dist_m,
             "horizontal_distance_m": h_len_m,
             "vertical_per_link_m": round(vertical_drop_per_run, 2),
             "slack_per_link_m": round(slack_rack_m + slack_outlet_m, 2),
@@ -1353,7 +1644,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "path": path,
         })
 
-    # 2. Longitud total de canalización troncal ÚNICA (fusión colineal sin doble conteo)
+    # 2. Longitud total de canalización troncal ÚNICA (solo Escalerilla Troncal fusionada, nunca ramales finales)
     unique_tray_meters, unique_tray_segments = _merge_collinear_tray_segments(tray_segments, scale_px_per_m)
 
     if legacy_demo_used and unique_tray_meters < 15.0:
@@ -1443,8 +1734,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
 
     tray_tramos_count = max(1, math.ceil(unique_tray_meters / 3.0)) if unique_tray_meters > 0 else 0
     supports_count = (math.ceil(unique_tray_meters / support_spacing) + 2) if unique_tray_meters > 0 else 0
-    uniones_count = (tray_tramos_count * 2) + (curves_count * 2) if tray_tramos_count > 0 else 0
-    waterfalls_count = max(1, len(cabinets) + (len(nodes) // 3))
+    uniones_count = ((tray_tramos_count * 2) + (curves_count * 2) + t_junctions_count) if tray_tramos_count > 0 else 0
+    waterfalls_count = max(1, len(cabinets) + t_junctions_count)
     grounding_kits_count = max(2, math.ceil(unique_tray_meters / 15.0)) if unique_tray_meters > 0 else 0
 
     # 5. Cálculo de Cable y Cajas de 305m (ANSI/TIA-568)
@@ -1457,7 +1748,7 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     organizers_count = patch_panels_24_count
     patch_cords_workstation = total_ports
     patch_cords_rack = total_ports
-    canaleta_tramos = max(1, len(nodes))
+    canaleta_tramos = max(len(nodes), math.ceil(total_lateral_branch_m / 2.44)) if total_lateral_branch_m > 0 else max(1, len(nodes))
     fill_ratio_percent = round((total_bundle_area_mm2 / (tray_width_in * 25.4 * 50)) * 100, 1)
 
     # 6. Mapeo Multi-Marca de Conectividad (Panduit / Siemon / CommScope)
@@ -1590,11 +1881,11 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         calc_basis=f"1 patch cord de estación por enlace activo ({total_ports} puertos)",
     )
 
-    # Regla de interoperabilidad: canaleta perimetral de Panduit si se requiere bajante en pared
+    # Regla de interoperabilidad: canaleta / derivación lateral desde escalerilla troncal al puesto de trabajo
     _add_bom_item(
-        "Canaleta Perimetral", "Panduit", "LD5IW8-A", "Canaleta perimetral Pan-Way LD5 de 2.44 m con adhesivo (Interoperabilidad de canalización).", canaleta_tramos, "tramo 2.44m", 14.80, "Inst. Conduit",
-        notes="Accesorio de canaleta plástica Panduit Pan-Way por interoperabilidad en bajantes.",
-        calc_basis=f"1 tramo de bajante 2.44 m por cada concentración en muro ({len(nodes)} nodos)",
+        "Canaleta y Derivación", "Panduit", "LD5IW8-A", "Canaleta / ducto perimetral Pan-Way LD5 de 2.44 m con adhesivo (derivaciones de escalerilla a nodo y bajante en muro).", canaleta_tramos, "tramo 2.44m", 14.80, "Inst. Conduit",
+        notes="Derivaciones laterales desde charola troncal y bajantes a caja de usuario.",
+        calc_basis=f"{round(total_lateral_branch_m, 1)} m de derivaciones laterales desde charola + bajantes en muro ({len(nodes)} nodos) ÷ 2.44 m/tramo → {canaleta_tramos} tramos",
     )
 
     # C. Canalización de Escalerilla y Accesorios TIA-569
@@ -1694,6 +1985,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "design_mode": design_mode,
             "cabinets_count": len(cabinets),
             "unique_segments_count": len(unique_tray_segments),
+            "lateral_branch_meters": round(total_lateral_branch_m, 2),
+            "trunk_mode": trunk_mode,
             "exceeds_90m_nodes": exceeds_90m_nodes,
             "obstacle_warning_nodes": obstacle_warning_nodes,
         },
