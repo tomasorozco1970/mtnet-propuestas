@@ -188,12 +188,36 @@
         background: #FFFFFF;
         color: #0F172A;
         width: 100%;
-        max-width: 580px;
+        max-width: 740px;
         border-radius: 14px;
         padding: 24px;
         box-shadow: 0 20px 50px rgba(0,0,0,0.35);
-        max-height: 85vh;
+        max-height: 88vh;
         overflow-y: auto;
+      }
+      .mtnet-mod-checks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+      }
+      .mtnet-mod-chk {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #334155;
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        padding: 3px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .mtnet-mod-chk input {
+        margin: 0;
+        cursor: pointer;
       }
     `;
     document.head.appendChild(style);
@@ -354,6 +378,62 @@
       });
   }
 
+  const ROLE_LABELS = {
+    admin: "Admin",
+    editor: "Editor",
+    catalog_admin: "Catálogo",
+    viewer: "Lectura",
+  };
+  const MODULE_DEFS = [
+    { key: "datacenter", label: "Cotizador TI", href: "/datacenter" },
+    { key: "cabling", label: "Cableado", href: "/cabling" },
+    { key: "cctv", label: "CCTV", href: "/cctv" },
+    { key: "dell_architect", label: "Dell Architect", href: "/dell-architect" },
+    { key: "dc_physical", label: "Data Center Física", href: "/dc-physical" },
+  ];
+
+  function applyModulePermissions(user) {
+    if (!user) return;
+    const isAdmin = Boolean(user.is_admin) || String(user.role || "").toLowerCase() === "admin";
+    const allowed = isAdmin
+      ? new Set(MODULE_DEFS.map((m) => m.key))
+      : new Set(Array.isArray(user.allowed_modules) ? user.allowed_modules : MODULE_DEFS.map((m) => m.key));
+
+    const cards = document.querySelectorAll(".portal-card[data-module]");
+    if (cards.length) {
+      let visibleCount = 0;
+      cards.forEach((card) => {
+        const mod = card.getAttribute("data-module");
+        const ok = allowed.has(mod);
+        card.style.display = ok ? "" : "none";
+        if (ok) visibleCount += 1;
+      });
+      const container = document.querySelector(".cards-container");
+      let emptyBanner = document.getElementById("mtnet-no-modules-msg");
+      if (visibleCount === 0 && container) {
+        if (!emptyBanner) {
+          emptyBanner = document.createElement("div");
+          emptyBanner.id = "mtnet-no-modules-msg";
+          emptyBanner.style.cssText = "grid-column:1/-1;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);color:#E2E8F0;border-radius:12px;padding:24px;text-align:center;font-size:14px;";
+          emptyBanner.textContent = "Tu perfil no tiene módulos asignados todavía. Solicita al administrador que active tus accesos en Usuarios MTnet.";
+          container.appendChild(emptyBanner);
+        }
+      } else if (emptyBanner) {
+        emptyBanner.remove();
+      }
+    }
+
+    MODULE_DEFS.forEach((m) => {
+      if (!allowed.has(m.key)) {
+        document.querySelectorAll(`a[href="${m.href}"]`).forEach((a) => {
+          if (!a.closest(".portal-card")) {
+            a.style.display = "none";
+          }
+        });
+      }
+    });
+  }
+
   function applyUserToAppState(user) {
     if (!user || typeof window.appState === "undefined" || !window.appState.metadata) return;
     const m = window.appState.metadata;
@@ -399,12 +479,16 @@
       document.body.prepend(bar);
     }
     const u = authState.user;
+    const roleKey = String(u.role || (u.is_admin ? "admin" : "editor")).toLowerCase();
+    const roleLabel = ROLE_LABELS[roleKey] || roleKey;
+    const roleBg = roleKey === "admin" ? "rgba(16,185,129,0.2)" : (roleKey === "catalog_admin" ? "rgba(245,158,11,0.22)" : (roleKey === "viewer" ? "rgba(148,163,184,0.22)" : "rgba(56,189,248,0.2)"));
+    const roleFg = roleKey === "admin" ? "#34D399" : (roleKey === "catalog_admin" ? "#FCD34D" : (roleKey === "viewer" ? "#CBD5E1" : "#38BDF8"));
     const googleConsoleUrl = `https://console.cloud.google.com/auth/audience?project=ia-mtnet&authuser=${encodeURIComponent(u.email)}`;
     bar.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="color:#38BDF8;font-weight:700;">🔐 Sesión Activa</span>
         <span>${_escHtml(u.name)} (${_escHtml(u.email)})</span>
-        ${u.is_admin ? '<span style="background:rgba(16,185,129,0.2);color:#34D399;padding:1px 7px;border-radius:10px;font-weight:700;font-size:10.5px;">Admin</span>' : ""}
+        <span style="background:${roleBg};color:${roleFg};padding:1px 8px;border-radius:10px;font-weight:700;font-size:10.5px;">${_escHtml(roleLabel)}</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         ${u.is_admin ? `<a href="${googleConsoleUrl}" target="_blank" rel="noopener" class="mtnet-top-btn cloud" title="Abrir Usuarios de prueba (+ Add users) en Google Cloud con tu cuenta ${u.email}">🔑 Alta en Google Cloud ↗</a>` : ""}
@@ -467,16 +551,35 @@
       const admins = (data.admins || []).map((e) => `<span style="background:#EEF2FF;color:#1D4ED8;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:600;">${_escHtml(e)}</span>`).join(" ");
 
       const pendingList = data.pending || [];
+      const _roleOptions = (selectedRole) => {
+        const cur = String(selectedRole || "editor").toLowerCase();
+        return [
+          ["editor", "Editor (Preventa / Diseño)"],
+          ["catalog_admin", "Catálogo (Fichas & BD)"],
+          ["viewer", "Lectura (Solo consulta)"],
+          ["admin", "Admin (Control total)"],
+        ].map(([val, lbl]) => `<option value="${val}"${cur === val ? " selected" : ""}>${_escHtml(lbl)}</option>`).join("");
+      };
+
+      const _moduleCheckboxes = (selectedMods, disabledAll = false, cls = "chk-user-mod") => {
+        const set = new Set(Array.isArray(selectedMods) ? selectedMods : MODULE_DEFS.map((m) => m.key));
+        return MODULE_DEFS.map((m) => {
+          const isChecked = disabledAll || set.has(m.key);
+          return `<label class="mtnet-mod-chk"><input type="checkbox" class="${cls}" value="${m.key}"${isChecked ? " checked" : ""}${disabledAll ? " disabled" : ""}> ${_escHtml(m.label)}</label>`;
+        }).join("");
+      };
+
       const pendingHtml = pendingList.length
         ? `<div style="margin-bottom:14px;">
             <div style="font-weight:700;color:#92400E;font-size:12px;margin-bottom:6px;">⏳ En espera de tu autorización (${pendingList.length})</div>
             ${pendingList.map((p) => `
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;margin-bottom:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;margin-bottom:6px;">
                 <div>
                   <div style="font-weight:700;color:#0F172A;">${_escHtml(p.email)}</div>
                   ${p.name ? `<div style="font-size:11.5px;color:#78350F;">${_escHtml(p.name)}</div>` : ""}
                 </div>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <select class="sel-pending-role" data-pending-role-email="${_escHtml(p.email)}" style="padding:4px 6px;border:1px solid #F59E0B;border-radius:6px;font-size:11.5px;background:#FFFFFF;">${_roleOptions("editor")}</select>
                   <button type="button" data-approve-email="${_escHtml(p.email)}" data-approve-name="${_escHtml(p.name || "")}" class="btn-approve-user" style="background:#10B981;color:#FFFFFF;border:none;border-radius:6px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">✅ Autorizar</button>
                   <button type="button" data-dismiss-email="${_escHtml(p.email)}" class="btn-dismiss-pending" style="background:#FFFFFF;color:#64748B;border:1px solid #CBD5E1;border-radius:6px;padding:5px 8px;font-size:11.5px;cursor:pointer;">Descartar</button>
                 </div>
@@ -486,30 +589,52 @@
         : "";
 
       const usersHtml = (data.users || []).length
-        ? (data.users || []).map((u) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:1px solid #E2E8F0;border-radius:8px;margin-bottom:6px;">
-              <div>
-                <div style="font-weight:600;color:#0F172A;">${_escHtml(u.email)}</div>
-                ${u.note ? `<div style="font-size:11.5px;color:#64748B;">${_escHtml(u.note)}</div>` : ""}
+        ? (data.users || []).map((u) => {
+            const uRole = String(u.role || "editor").toLowerCase();
+            const isUserAdmin = uRole === "admin";
+            return `
+            <div class="mtnet-user-row" data-user-email="${_escHtml(u.email)}" style="padding:10px 12px;border:1px solid #E2E8F0;border-radius:10px;margin-bottom:8px;background:#FFFFFF;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <div>
+                  <div style="font-weight:700;color:#0F172A;font-size:13px;">${_escHtml(u.email)}</div>
+                  ${u.note ? `<div style="font-size:11.5px;color:#64748B;">${_escHtml(u.note)}</div>` : ""}
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <select class="sel-user-role" style="padding:5px 8px;border:1px solid #CBD5E1;border-radius:6px;font-size:11.5px;font-weight:600;background:#F8FAFC;">${_roleOptions(uRole)}</select>
+                  <button type="button" data-save-email="${_escHtml(u.email)}" class="btn-save-user-access" style="background:#0057FE;color:#FFFFFF;border:none;border-radius:6px;padding:5px 11px;font-size:11.5px;font-weight:700;cursor:pointer;">Guardar</button>
+                  <button type="button" data-del-email="${_escHtml(u.email)}" class="btn-del-user" style="background:#FEE2E2;color:#B91C1C;border:1px solid #FECACA;border-radius:6px;padding:5px 9px;font-size:11.5px;font-weight:600;cursor:pointer;">Quitar</button>
+                </div>
               </div>
-              <button type="button" data-del-email="${_escHtml(u.email)}" class="btn-del-user" style="background:#FEE2E2;color:#B91C1C;border:1px solid #FECACA;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;">Quitar</button>
+              <div class="mtnet-mod-checks">
+                <span style="font-size:11px;font-weight:700;color:#475569;">Módulos:</span>
+                ${_moduleCheckboxes(u.allowed_modules, isUserAdmin, "chk-user-mod")}
+              </div>
             </div>
-          `).join("")
+          `;
+          }).join("")
         : '<div style="color:#94A3B8;font-size:12.5px;padding:8px 0;">Aún no has agregado usuarios adicionales de @' + _escHtml(dom) + ".</div>";
 
       bodyEl.innerHTML = `
         <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12px;">
           <div><strong>Restricción estricta:</strong> Solo correos <code>@${_escHtml(dom)}</code> previamente autorizados aquí.</div>
-          <div style="margin-top:6px;"><strong>Administradores:</strong> ${admins || "—"}</div>
+          <div style="margin-top:6px;"><strong>Administradores raíz:</strong> ${admins || "—"}</div>
         </div>
         ${pendingHtml}
-        <form id="mtnet-add-user-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-          <input id="mtnet-new-email" type="email" required placeholder="usuario@${_escHtml(dom)}" style="flex:2;min-width:200px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" />
-          <input id="mtnet-new-note" type="text" placeholder="Nombre / área (opc.)" style="flex:1;min-width:120px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" />
-          <button type="submit" style="background:#0057FE;color:#FFFFFF;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:12.5px;cursor:pointer;">+ Autorizar</button>
+        <form id="mtnet-add-user-form" style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:12px;margin-bottom:12px;">
+          <div style="font-weight:700;color:#0A1128;font-size:12px;margin-bottom:8px;">➕ Autorizar nuevo usuario y asignar perfil / módulos</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <input id="mtnet-new-email" type="email" required placeholder="usuario@${_escHtml(dom)}" style="flex:2;min-width:180px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:7px;font-size:12.5px;" />
+            <input id="mtnet-new-note" type="text" placeholder="Nombre / área (opc.)" style="flex:1;min-width:120px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:7px;font-size:12.5px;" />
+            <select id="mtnet-new-role" style="padding:7px 8px;border:1px solid #CBD5E1;border-radius:7px;font-size:12px;font-weight:600;background:#FFFFFF;">${_roleOptions("editor")}</select>
+            <button type="submit" style="background:#0057FE;color:#FFFFFF;border:none;border-radius:7px;padding:7px 14px;font-weight:700;font-size:12.5px;cursor:pointer;">+ Autorizar</button>
+          </div>
+          <div id="mtnet-new-modules-wrap" class="mtnet-mod-checks">
+            <span style="font-size:11px;font-weight:700;color:#475569;">Módulos:</span>
+            ${_moduleCheckboxes(null, false, "chk-new-mod")}
+          </div>
         </form>
-        <div id="mtnet-users-msg" style="font-size:12px;margin-bottom:8px;color:#059669;"></div>
-        <div style="font-weight:700;color:#334155;font-size:12px;margin-bottom:6px;">Usuarios autorizados</div>
+        <div id="mtnet-users-msg" style="font-size:12px;margin-bottom:8px;color:#059669;font-weight:600;"></div>
+        <div style="font-weight:700;color:#334155;font-size:12px;margin-bottom:6px;">Usuarios autorizados (${(data.users || []).length})</div>
         <div style="margin-bottom:12px;">${usersHtml}</div>
         <div style="background:#F0FDF4;border:1px solid #BBF7D0;color:#166534;font-size:11.5px;padding:10px 12px;border-radius:8px;">
           <strong>Paso necesario en Google Cloud (estado Prueba):</strong> Para que Google deje pasar a un nuevo compañero <code>@${_escHtml(dom)}</code> (una vez que ya vinculó su correo en Google), agrégalo también aquí:
@@ -517,16 +642,40 @@
         </div>
       `;
 
+      const newRoleSel = document.getElementById("mtnet-new-role");
+      if (newRoleSel) {
+        newRoleSel.onchange = () => {
+          const isAdm = newRoleSel.value === "admin";
+          document.querySelectorAll("#mtnet-new-modules-wrap .chk-new-mod").forEach((c) => {
+            if (isAdm) c.checked = true;
+            c.disabled = isAdm;
+          });
+        };
+      }
+
+      bodyEl.querySelectorAll(".sel-user-role").forEach((sel) => {
+        sel.onchange = () => {
+          const row = sel.closest(".mtnet-user-row");
+          const isAdm = sel.value === "admin";
+          row?.querySelectorAll(".chk-user-mod").forEach((c) => {
+            if (isAdm) c.checked = true;
+            c.disabled = isAdm;
+          });
+        };
+      });
+
       const form = document.getElementById("mtnet-add-user-form");
       if (form) {
         form.onsubmit = async (ev) => {
           ev.preventDefault();
           const email = document.getElementById("mtnet-new-email").value.trim();
           const note = document.getElementById("mtnet-new-note").value.trim();
+          const role = document.getElementById("mtnet-new-role")?.value || "editor";
+          const allowedModules = Array.from(document.querySelectorAll("#mtnet-new-modules-wrap .chk-new-mod:checked")).map((c) => c.value);
           const r = await _origFetch(`${API_BASE}/api/auth/users`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, note }),
+            body: JSON.stringify({ email, note, role, allowed_modules: allowedModules }),
           });
           const resData = await r.json().catch(() => ({}));
           if (!r.ok) {
@@ -535,19 +684,56 @@
             return;
           }
           await refreshUsersModalBody();
+          const msgEl = document.getElementById("mtnet-users-msg");
+          if (msgEl) {
+            msgEl.style.color = "#059669";
+            msgEl.textContent = `✅ Usuario ${email} autorizado como ${ROLE_LABELS[role] || role}.`;
+          }
           refreshPendingBadge();
         };
       }
+
+      bodyEl.querySelectorAll(".btn-save-user-access").forEach((btn) => {
+        btn.onclick = async () => {
+          const row = btn.closest(".mtnet-user-row");
+          const email = btn.getAttribute("data-save-email");
+          if (!email || !row) return;
+          const role = row.querySelector(".sel-user-role")?.value || "editor";
+          const allowedModules = Array.from(row.querySelectorAll(".chk-user-mod:checked")).map((c) => c.value);
+          const r = await _origFetch(`${API_BASE}/api/auth/users/${encodeURIComponent(email)}/access`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ role, allowed_modules: allowedModules }),
+          });
+          const resData = await r.json().catch(() => ({}));
+          const msgEl = document.getElementById("mtnet-users-msg");
+          if (!r.ok) {
+            if (msgEl) {
+              msgEl.style.color = "#B91C1C";
+              msgEl.textContent = resData.detail || "No se pudieron guardar los permisos.";
+            }
+            return;
+          }
+          await refreshUsersModalBody();
+          const msgElAfter = document.getElementById("mtnet-users-msg");
+          if (msgElAfter) {
+            msgElAfter.style.color = "#059669";
+            msgElAfter.textContent = `✅ Perfil (${ROLE_LABELS[role] || role}) y módulos guardados para ${email}.`;
+          }
+        };
+      });
 
       bodyEl.querySelectorAll(".btn-approve-user").forEach((btn) => {
         btn.onclick = async () => {
           const email = btn.getAttribute("data-approve-email");
           const note = btn.getAttribute("data-approve-name") || "";
           if (!email) return;
+          const sel = bodyEl.querySelector(`.sel-pending-role[data-pending-role-email="${CSS.escape(email)}"]`);
+          const role = sel ? sel.value : "editor";
           await _origFetch(`${API_BASE}/api/auth/users`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, note }),
+            body: JSON.stringify({ email, note, role }),
           });
           await refreshUsersModalBody();
           refreshPendingBadge();
@@ -629,6 +815,7 @@
         removeAuthOverlay();
         if (data.auth_required) {
           renderUserTopbar();
+          applyModulePermissions(data.user);
           applyUserToAppState(data.user);
         }
         window.dispatchEvent(new CustomEvent("mtnet-auth-ready", { detail: data.user || null }));

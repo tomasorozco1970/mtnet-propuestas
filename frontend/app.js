@@ -404,6 +404,47 @@ function generateProjectUid() {
   return "PRJ-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
 }
 
+const DEFAULT_COMMERCIAL_TERMS_ES = [
+  "• Términos de pago y facturación (Crédito {CREDITO} días): {HITOS_PAGO}",
+  "• Impuestos y vigencia: Los precios están expresados en {MONEDA} y no incluyen el 16% de IVA. Los precios podrán cambiar después de la fecha de caducidad ({CADUCIDAD}) o si las partidas son adquiridas por separado.",
+  "• Algunos productos son vendidos sin posibilidad de cancelación o devolución. En caso de que MTnet acepte una cancelación o devolución de un pedido de productos, se hará un cargo del 15% sobre el monto total de los productos cancelados o devueltos. Cualquier recomendación de producto ofrecida por MTnet es brindada como cortesía, sin ninguna garantía con respecto a su precisión o a la idoneidad para su propósito.",
+  "• MTnet transfiere y adjudica todas las garantías transferibles obtenidas de los fabricantes de los productos, así como cualquier indemnidad de propiedad intelectual del fabricante de dichos productos. MTnet no confiere ninguna garantía más allá de la proporcionada por dicha transferencia y adjudicación.",
+  "• El tiempo de entrega que se indica es estimado, el plazo de entrega se confirmará una vez que MTnet acepte por escrito su orden de compra. A menos que se indique lo contrario, todos los servicios se realizarán en el horario de 8:00 a.m. - 5:00 p.m. hora local, de lunes a viernes, excluyendo los días festivos oficiales.",
+  "• Al ordenar los productos o servicios incluidos en esta cotización, está aceptando que las condiciones anteriores aplican a su compra, y que ningún otro término o condición (incluyendo cualquier término o condición incluido en su orden de compra) aplicará a los mismos.",
+  "• Todos los pedidos están sujetos a la aprobación y aceptación de MTnet.",
+].join("\n");
+
+const DEFAULT_COMMERCIAL_TERMS_EN = [
+  "• Payment & billing terms (Net {CREDITO} days): {HITOS_PAGO}",
+  "• Taxes & validity: All prices are expressed in {MONEDA} and exclude 16% VAT (IVA). Prices are subject to change after the expiration date ({CADUCIDAD}) or if items are purchased separately.",
+  "• Certain products are sold on a non-cancelable, non-returnable basis. Should MTnet accept a cancellation or return of a product order, a 15% restocking fee will apply to the total amount of the canceled or returned products. Any product recommendation offered by MTnet is provided as a courtesy, without any warranty regarding accuracy or fitness for a particular purpose.",
+  "• MTnet transfers and assigns all transferable warranties obtained from the product manufacturers, as well as any manufacturer intellectual property indemnities. MTnet grants no warranties beyond those provided by such transfer and assignment.",
+  "• Indicated delivery lead times are estimates; exact delivery dates will be confirmed once MTnet accepts your purchase order in writing. Unless otherwise stated, all services will be performed Monday through Friday, 8:00 a.m. - 5:00 p.m. local time, excluding official holidays.",
+  "• By ordering the products or services included in this quotation, you agree that the foregoing terms and conditions apply to your purchase, and that no other terms or conditions (including any terms or conditions on your purchase order) shall apply.",
+  "• All orders are subject to approval and acceptance by MTnet.",
+].join("\n");
+
+function resolveCommercialTermsLines(rawTerms, meta, payDisplay, isEn) {
+  let tpl = String(rawTerms || "").trim();
+  if (!tpl) {
+    tpl = isEn ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+  } else if (!isEn && tpl === DEFAULT_COMMERCIAL_TERMS_EN) {
+    tpl = DEFAULT_COMMERCIAL_TERMS_ES;
+  } else if (isEn && tpl === DEFAULT_COMMERCIAL_TERMS_ES) {
+    tpl = DEFAULT_COMMERCIAL_TERMS_EN;
+  }
+  const validityDays = parseInt(meta.validity_days || 10, 10);
+  const expDateObj = new Date();
+  expDateObj.setDate(expDateObj.getDate() + (isNaN(validityDays) ? 10 : validityDays));
+  const expiresStr = meta.expires_date || expDateObj.toISOString().slice(0, 10);
+  const resolved = tpl
+    .replaceAll("{CREDITO}", String(meta.credit_days ?? 30))
+    .replaceAll("{HITOS_PAGO}", String(payDisplay || (isEn ? "To be confirmed" : "Por definir")))
+    .replaceAll("{MONEDA}", String(meta.currency || "USD"))
+    .replaceAll("{CADUCIDAD}", expiresStr);
+  return resolved.split("\n").map((s) => s.trim()).filter(Boolean);
+}
+
 const CLEAN_PROPOSAL_STATE = {
   project_uid: "",
   project_version: 1,
@@ -475,6 +516,7 @@ const CLEAN_PROPOSAL_STATE = {
       entregables: "",
       bundle_narrative: "",
     },
+    commercial_terms: DEFAULT_COMMERCIAL_TERMS_ES,
     pptx_details: {
       cover_title: "",
       cover_subtitle: "",
@@ -919,6 +961,16 @@ function populateUIFromState() {
     if (justEl) justEl.value = wd.justificacion_tecnica || wd.justificacion || "";
     document.getElementById("anx-w-alcance").value = wd.alcance_tecnico || "";
     document.getElementById("anx-w-entregables").value = wd.entregables || "";
+    const isEnLangPop = String((appState.metadata && appState.metadata.language) || "Español").toLowerCase().startsWith("ingl");
+    const defaultTermsForLang = isEnLangPop ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+    if (!appState.annexes) appState.annexes = {};
+    if (!String(ax.commercial_terms || "").trim()) {
+      appState.annexes.commercial_terms = defaultTermsForLang;
+    }
+    const termsEditorEl = document.getElementById("commercial-terms-editor");
+    if (termsEditorEl) {
+      termsEditorEl.value = appState.annexes.commercial_terms || defaultTermsForLang;
+    }
     const diagDescInput = document.getElementById("tab3-diag-description");
     if (diagDescInput) diagDescInput.value = ax.diagram_description || "";
 
@@ -986,6 +1038,14 @@ function syncStateFromUI() {
     appState.metadata.author_email = document.getElementById("meta-email").value;
   }
   if (prevLang !== newLang) {
+    const isNewEn = String(newLang || "").toLowerCase().startsWith("ingl");
+    const curTerms = String((appState.annexes && appState.annexes.commercial_terms) || "").trim();
+    if (!curTerms || curTerms === DEFAULT_COMMERCIAL_TERMS_ES || curTerms === DEFAULT_COMMERCIAL_TERMS_EN) {
+      if (!appState.annexes) appState.annexes = {};
+      appState.annexes.commercial_terms = isNewEn ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+      const termsEditorEl = document.getElementById("commercial-terms-editor");
+      if (termsEditorEl) termsEditorEl.value = appState.annexes.commercial_terms;
+    }
     setTimeout(() => {
       const hasVoice = document.getElementById("chat-voice-input") && document.getElementById("chat-voice-input").value.trim().length > 0;
       autoDeduceAnnexes(hasVoice);
@@ -1003,7 +1063,34 @@ function syncStateFromUI() {
   appState.gp_config.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 52);
   appState.gp_config.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 78);
 
+  const termsEditorEl = document.getElementById("commercial-terms-editor");
+  if (termsEditorEl) {
+    if (!appState.annexes) appState.annexes = {};
+    appState.annexes.commercial_terms = termsEditorEl.value;
+  }
   recalculateAndRender();
+}
+
+function syncCommercialTermsFromUI() {
+  if (!appState.annexes) appState.annexes = {};
+  const el = document.getElementById("commercial-terms-editor");
+  if (el) {
+    appState.annexes.commercial_terms = el.value;
+    markProjectDirty();
+    refreshLivePreviews();
+  }
+}
+
+function resetDefaultCommercialTerms() {
+  const isEn = String((appState.metadata && appState.metadata.language) || "Español").toLowerCase().startsWith("ingl");
+  const defTerms = isEn ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+  if (!appState.annexes) appState.annexes = {};
+  appState.annexes.commercial_terms = defTerms;
+  const el = document.getElementById("commercial-terms-editor");
+  if (el) el.value = defTerms;
+  markProjectDirty();
+  refreshLivePreviews();
+  showToast("↺ Términos y condiciones comerciales restablecidos por defecto.");
 }
 
 function unformatCatInput(el, catKey) {
@@ -1118,8 +1205,10 @@ function recalculateAndRender() {
   document.getElementById("lbl-tc-mxn-dlls").textContent = "$" + lastCalculated.tcMxnDlls.toFixed(4);
   document.getElementById("lbl-pct-dlls-mxn").textContent = `(+${lastCalculated.pctDllsMxn.toFixed(2)}%)`;
   document.getElementById("lbl-pct-mxn-dlls").textContent = `(+${lastCalculated.pctMxnDlls.toFixed(2)}% prot.)`;
-  document.getElementById("lbl-active-direction").textContent =
-    curr === "MXN" ? "Activa N11: USD → MXN" : "Activa N12: MXN → USD";
+  const activeDirEl = document.getElementById("lbl-active-direction");
+  if (activeDirEl) {
+    activeDirEl.textContent = curr === "MXN" ? "Activa N11: USD → MXN" : "Activa N12: MXN → USD";
+  }
 
   // 3. Actualizar Resumen Financiero en la Columna Derecha (J1:K11)
   document.getElementById("badge-curr-summary").textContent = curr;
@@ -1241,7 +1330,7 @@ function renderItemsTable() {
       <td><input type="text" value="${escapeHtml(it.vendor)}" onchange="updateItemField(${idx}, 'vendor', this.value)" /></td>
       <td><textarea rows="1" onchange="updateItemField(${idx}, 'description', this.value)">${escapeHtml(it.description)}</textarea></td>
       <td><input type="text" value="${escapeHtml(it.part_number)}" onchange="updateItemField(${idx}, 'part_number', this.value)" /></td>
-      <td><input type="number" step="1" style="text-align:center;font-weight:700;" value="${it.qty}" oninput="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" /></td>
+      <td><input type="number" min="0" step="any" style="width:100%;min-width:80px;text-align:center;font-weight:700;" value="${it.qty}" onchange="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" onkeydown="if(event.key==='Enter'){this.blur();}" /></td>
       <td>
         <input type="text" style="text-align:center;" value="${escapeHtml(it.unit)}" onchange="updateItemField(${idx}, 'unit', this.value)" />
         <input type="text" placeholder="Entrega opc." value="${escapeHtml(it.delivery_time || '')}" onchange="updateItemField(${idx}, 'delivery_time', this.value)" title="Tiempo de entrega opcional para esta partida (habilita columna Entrega en Word)" style="margin-top:4px;font-size:10px;text-align:center;color:#0F766E;background:#F0FDFA;border-color:#CCFBF1;padding:2px 4px;" />
@@ -1854,19 +1943,40 @@ function loadPreset(presetName) {
   showToast(`Plantilla cargada: ${appState.metadata.company} (${appState.metadata.quote_id})`);
 }
 
-async function fetchLiveDof() {
-  showToast("Consultando Tipo de Cambio FIX en el Diario Oficial de la Federación...");
+async function fetchLiveDof(silent = false) {
+  if (!silent) showToast("Consultando Tipo de Cambio FIX en el Diario Oficial de la Federación...");
   try {
     const resp = await fetch(`${API_BASE}/api/dof`);
     if (resp.ok) {
       const data = await resp.json();
-      document.getElementById("ctrl-dof-rate").value = data.rate;
-      document.getElementById("lbl-dof-source").innerContent = `${data.source} (${data.updated_at})`;
-      syncStateFromUI();
-      showToast(`Tipo de cambio actualizado: $${data.rate} MXN/USD`);
-      return;
-    } else {
-      let msg = "Error al procesar el texto de cotización.";
+      const rateVal = parseFloat(data.rate ?? data.dof_rate);
+      if (Number.isFinite(rateVal) && rateVal > 0) {
+        const prevDirty = isProjectDirty;
+        appState.currency_control.dof_rate = rateVal;
+        appState.currency_control.dof_published_date = data.published_date || "";
+        appState.currency_control.is_official_dof = data.is_official_dof !== false;
+        appState.currency_control.dof_source = data.source || "DOF";
+        const inp = document.getElementById("ctrl-dof-rate");
+        if (inp) inp.value = rateVal;
+        const srcTxtEl = document.getElementById("lbl-dof-source-text");
+        const srcText = `${data.source || "DOF"}${data.published_date ? ` · Pub: ${data.published_date}` : ""} (${data.updated_at || "hoy"})`;
+        if (srcTxtEl) {
+          srcTxtEl.textContent = srcText;
+        } else {
+          const srcEl = document.getElementById("lbl-dof-source");
+          if (srcEl) {
+            const dirSpan = document.getElementById("lbl-active-direction");
+            const dirHtml = dirSpan ? dirSpan.outerHTML : '<span id="lbl-active-direction">Activa N12</span>';
+            srcEl.innerHTML = `${escapeHtml(srcText)} · ${dirHtml}`;
+          }
+        }
+        syncStateFromUI();
+        isProjectDirty = prevDirty;
+        if (!silent) showToast(`Tipo de cambio actualizado: $${rateVal.toFixed(4)} MXN/USD`);
+        return;
+      }
+    } else if (!silent) {
+      let msg = "No se pudo consultar el DOF.";
       try {
         const errJson = await resp.json();
         if (errJson && errJson.detail) msg = errJson.detail;
@@ -1874,9 +1984,9 @@ async function fetchLiveDof() {
       showToast(msg);
     }
   } catch (e) {
-    showToast("Error de conexión al procesar texto.");
+    if (!silent) showToast("Error de conexión al consultar DOF.");
   }
-  showToast("Tipo de cambio DOF verificado: $18.5400 MXN/USD");
+  if (!silent) showToast(`Tipo de cambio DOF verificado: $${Number(appState.currency_control.dof_rate || 18.54).toFixed(4)} MXN/USD`);
 }
 
 async function importSupplierFile(replaceExisting) {
@@ -2023,13 +2133,29 @@ function toggleVoiceDictation() {
   speechRec.start();
 }
 
+function _setAiStatusBadge(text, bg, color, border) {
+  ["ai-deduce-status", "ai-deduce-status-inline"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.style.background = bg;
+    el.style.color = color;
+    el.style.borderColor = border;
+    el.style.display = "inline-block";
+  });
+}
+
 async function autoDeduceAnnexes(useVoicePrompt) {
   syncStateFromUI();
   const promptEl = document.getElementById("chat-voice-input");
-  const replyEl = document.getElementById("chat-assistant-reply");
+  const btnAuto = document.getElementById("btn-ai-deduce-auto");
+  const btn4 = document.getElementById("btn-ai-deduce-4");
   const userPrompt = useVoicePrompt && promptEl ? promptEl.value.trim() : "";
 
-  showToast("Analizando partidas y redactando Notas de Excel, Word y Presentación...");
+  _setAiStatusBadge("⏳ Procesando...", "#FEF3C7", "#92400E", "#FCD34D");
+  if (btnAuto) btnAuto.disabled = true;
+  if (btn4) btn4.disabled = true;
+  showToast("⏳ Procesando con IA (4 salidas)...");
 
   try {
     const resp = await fetch(`${API_BASE}/api/deduce-annex`, {
@@ -2063,11 +2189,8 @@ async function autoDeduceAnnexes(useVoicePrompt) {
       }
       populateUIFromState();
       touchProjectVersion("redacción IA");
-      if (replyEl && data.assistant_reply) {
-        replyEl.textContent = data.assistant_reply;
-        replyEl.style.display = "block";
-      }
-      showToast("¡Listo! Se redactaron las 3 salidas y se actualizó el encabezado del proyecto.");
+      _setAiStatusBadge("✅ Finalizado (4 salidas)", "#DCFCE7", "#166534", "#86EFAC");
+      showToast("✅ Finalizado: se redactaron las 4 salidas (Excel, Word, Presentación y Resumen Ejecutivo).");
       return;
     } else {
       let msg = "Error al procesar el texto de cotización.";
@@ -2075,10 +2198,15 @@ async function autoDeduceAnnexes(useVoicePrompt) {
         const errJson = await resp.json();
         if (errJson && errJson.detail) msg = errJson.detail;
       } catch (_) {}
+      _setAiStatusBadge("⚠️ Error al procesar", "#FEE2E2", "#991B1B", "#FCA5A5");
       showToast(msg);
     }
   } catch (e) {
+    _setAiStatusBadge("⚠️ Error de conexión", "#FEE2E2", "#991B1B", "#FCA5A5");
     showToast("Error de conexión al procesar texto.");
+  } finally {
+    if (btnAuto) btnAuto.disabled = false;
+    if (btn4) btn4.disabled = false;
   }
 }
 
@@ -2333,7 +2461,11 @@ function renderDiagramSummary(summary) {
       .join("");
     const assumptions = (summary.assumptions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
     const sources = (summary.sources || [])
-      .map((s) => `<li><a href="${escapeHtml(s.uri)}" target="_blank" rel="noopener">${escapeHtml(s.title)}</a></li>`)
+      .map((s) => {
+        const u = String(s.uri || "");
+        const safeUrl = /^https?:\/\//i.test(u) ? escapeHtml(u) : "#";
+        return `<li><a href="${safeUrl}" target="_blank" rel="noopener">${escapeHtml(s.title)}</a></li>`;
+      })
       .join("");
     const v = summary.verification || {};
     const vLine =
@@ -2605,16 +2737,24 @@ function updateLivePreviews() {
     buildDynamicExecutiveSummary(itemsToShow, m, isEn);
 
   const delivDisplay = (xl.delivery_time && xl.delivery_time.trim()) || (m.delivery_weeks && m.delivery_weeks.trim()) || tbdStr;
-  const techAssumpDisplay = (xl.technical_assumptions && xl.technical_assumptions.trim()) || tbdStr;
-  const payDisplay = [xl.payment_terms_1, xl.payment_terms_2, xl.payment_terms_3].filter((x) => x && String(x).trim()).join(" · ") || tbdStr;
+  const payDisplay = [xl.payment_terms_1, xl.payment_terms_2, xl.payment_terms_3].filter((x) => x && String(x).trim()).join(" | ") || tbdStr;
+  const termsLines = resolveCommercialTermsLines(
+    appState.annexes && appState.annexes.commercial_terms,
+    m,
+    payDisplay,
+    isEn
+  );
+  const termsPreviewHtml = termsLines
+    .map((ln, i) => `<div style="font-size:11px;color:${i === 0 ? "#162139" : "#637083"};margin-bottom:4px;">${escapeHtml(ln.startsWith("•") ? ln : "• " + ln)}</div>`)
+    .join("");
 
   document.getElementById("word-preview-content").innerHTML = `
     <div style="margin-bottom:14px;">
-      <div style="font-family:var(--font-heading);color:#0057FE;font-weight:700;font-size:13px;">
-        ${isEn ? "TECHNICAL & COMMERCIAL PROPOSAL" : "PROPUESTA TÉCNICA Y ECONÓMICA"} · ${escapeHtml(m.quote_id)} · v${appState.project_version || 1}
+      <div style="font-family:'Helvetica Neue',sans-serif;color:#162139;font-weight:400;font-size:20px;">
+        ${escapeHtml(m.company || (isEn ? "Client to define" : "Cliente por definir"))} – ${escapeHtml(m.project || (isEn ? "Project to define" : "Proyecto por definir"))}
       </div>
-      <div style="font-family:var(--font-heading);color:#162139;font-weight:700;font-size:18px;">
-        ${escapeHtml(m.company || (isEn ? "Client to define" : "Cliente por definir"))} — ${escapeHtml(m.project || (isEn ? "Project to define" : "Proyecto por definir"))}
+      <div style="color:#0057FE;font-weight:400;font-size:11.5px;margin-top:2px;">
+        ${isEn ? "TECHNICAL & COMMERCIAL PROPOSAL" : "PROPUESTA TÉCNICA Y ECONÓMICA"} · ${escapeHtml(m.quote_id)} · v${appState.project_version || 1}
       </div>
     </div>
 
@@ -2686,10 +2826,11 @@ function updateLivePreviews() {
       </tfoot>
     </table>
 
-    <div style="font-size:11.5px;color:#162139;">
-      <strong>${isEn ? "Estimated delivery lead time:" : "Tiempo estimado de entrega:"}</strong> ${escapeHtml(delivDisplay)}<br>
-      <strong>${isEn ? "Payment terms:" : "Condiciones de pago:"}</strong> ${escapeHtml(payDisplay)}<br>
-      <strong>${isEn ? "Technical assumptions:" : "Supuestos técnicos:"}</strong> ${escapeHtml(techAssumpDisplay)}
+    <div style="margin-top:12px;">
+      <div style="font-family:'Helvetica Neue',sans-serif;font-size:13px;color:#162139;margin-bottom:6px;">
+        ${isEn ? "Commercial terms & conditions" : "Términos y condiciones comerciales"}
+      </div>
+      ${termsPreviewHtml}
     </div>
   `;
 
@@ -2927,6 +3068,9 @@ async function exportDocument(format, exportMode = "draft") {
 
   try {
     const payloadToSend = { ...appState, _export_mode: exportMode };
+    if (exportMode === "client" && !isProjectDirty && appState._id && appState._revision) {
+      payloadToSend.approved_revision = appState._revision;
+    }
     const resp = await fetch(`${API_BASE}/api/generate/${format}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3066,7 +3210,7 @@ function handleCompanyChange() {
   syncStateFromUI();
   const quoteInput = document.getElementById("meta-quote-id");
   const curr = quoteInput ? quoteInput.value.trim() : "";
-  if (!curr || curr.startsWith("SCJ") || curr.match(/^[A-Z]{3}\d{4}-[A-Z]\d{2}$/)) {
+  if (!curr || curr.startsWith("SCJ") || curr.match(/^[A-Z]{2,4}[A-Z]?\d{4}-[A-Z]\d{2}$/i) || !appState.metadata._manualFolio) {
     autoCalculateQuoteId(false);
   }
 }
@@ -3141,7 +3285,7 @@ function createNewProjectClean() {
   showToast("✨ Proyecto nuevo iniciado. Todos los datos están listos y limpios.");
 }
 
-async function saveCurrentProject() {
+async function saveCurrentProject(forceOverwrite = false) {
   syncStateFromUI();
   syncAnnexFromUI();
   showToast("💾 Guardando proyecto en la base de datos...");
@@ -3149,13 +3293,44 @@ async function saveCurrentProject() {
     const resp = await fetch(`${API_BASE}/api/projects`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payload: appState, id: appState._id }),
+      body: JSON.stringify({
+        payload: appState,
+        id: appState._id,
+        expected_revision: forceOverwrite ? null : (appState._revision ?? null),
+        expected_generation: forceOverwrite ? null : (appState._generation ?? null),
+        force_overwrite: forceOverwrite,
+      }),
     });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (resp.status === 409) {
+      const cdata = await resp.json().catch(() => ({}));
+      const cf = cdata.conflict || {};
+      const msg =
+        `⚠️ CONFLICTO DE EDICIÓN:\n` +
+        `Otro usuario (${cf.current_updated_by || "equipo"}) ya guardó la revisión v${cf.current_revision || "?"}.\n` +
+        `Total actual en servidor: ${cf.current_subtotal_sale ?? "?"} · Tu total: ${cf.incoming_subtotal_sale ?? "?"} (Δ ${cf.subtotal_delta ?? 0}).\n\n` +
+        `Aceptar = Guardar como COPIA NUEVA para no perder tus cambios.\n` +
+        `Cancelar = Detener y recargar el proyecto desde Abrir.`;
+      if (confirm(msg)) {
+        appState._id = null;
+        appState._revision = null;
+        appState._generation = null;
+        if (appState.project_uid) appState.project_uid = "";
+        return saveCurrentProject(false);
+      }
+      showToast("⚠️ Guardado detenido por conflicto de revisión. Abre el proyecto más reciente.");
+      return;
+    }
+    if (!resp.ok) {
+      const ed = await resp.json().catch(() => ({}));
+      throw new Error(ed.detail || `HTTP ${resp.status}`);
+    }
     const data = await resp.json();
     appState._id = data.id;
+    appState._revision = data.revision || 1;
+    appState._generation = data.generation ?? null;
+    appState.snapshot_hash = data.snapshot_hash || "";
     isProjectDirty = false;
-    showToast(`✅ Proyecto guardado con éxito. Folio: ${data.quote_id} (${data.company})`);
+    showToast(`✅ Guardado v${appState._revision}. Folio: ${data.quote_id} (${data.company})`);
   } catch (err) {
     showToast(`Error al guardar proyecto: ${err.message}`);
   }
@@ -3223,6 +3398,7 @@ function renderSavedProjectsList(projects) {
         <div style="flex:1;min-width:0;">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
             <span style="font-family:var(--font-heading);font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || 'S/F')}</span>
+            <span style="background:#EFF6FF;color:#1D4ED8;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">v${p.revision || 1}</span>
             <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || 'Sin cliente')}</span>
             ${p.has_diagram ? '<span style="background:#ECFDF5;color:#059669;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">🖼️ Con Diagrama</span>' : ''}
             <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
@@ -3254,6 +3430,8 @@ async function loadSavedProject(id) {
       clearTransientProjectInputs();
       appState = data.project.payload;
       appState._id = data.project.id;
+      appState._revision = data.project.revision || appState.revision || 1;
+      appState._generation = data.project.generation ?? null;
       ensureProjectIdentity();
       openSubCostRows = {};
       populateUIFromState();
@@ -3286,14 +3464,51 @@ async function deleteSavedProject(id, event) {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  populateUIFromState();
+  const urlParams = new URLSearchParams(window.location.search);
+  const handoffRaw = urlParams.get("from_dell") === "1" ? localStorage.getItem("mtnet_dell_handoff_proposal") : null;
+  if (handoffRaw) {
+    try {
+      const imported = JSON.parse(handoffRaw);
+      localStorage.removeItem("mtnet_dell_handoff_proposal");
+      const baseState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
+      appState = {
+        ...baseState,
+        project_uid: generateProjectUid(),
+        project_version: 1,
+        metadata: { ...baseState.metadata, ...(imported.metadata || {}) },
+        items: Array.isArray(imported.items) ? imported.items : [],
+        annexes: {
+          ...baseState.annexes,
+          ...(imported.annexes || {}),
+          excel_notes: { ...(baseState.annexes?.excel_notes || {}), ...(imported.annexes?.excel_notes || {}) },
+          word_details: { ...(baseState.annexes?.word_details || {}), ...(imported.annexes?.word_details || {}) },
+          pptx_slides: { ...(baseState.annexes?.pptx_slides || {}), ...(imported.annexes?.pptx_slides || {}) },
+        },
+      };
+      populateUIFromState();
+      if (appState.annexes?.architecture_image) {
+        applyDiagramImage(appState.annexes.architecture_image);
+        setDiagramBadges("✓ Diagrama Dell Importado", "#10B981");
+      }
+      recalculateAndRender();
+      isProjectDirty = true;
+      window.history.replaceState({}, "", "/datacenter");
+      showToast("✅ Contexto y arquitectura Dell transferidos. Sube tu cotización de Partner Direct / mayorista para actualizar precios.");
+    } catch (e) {
+      populateUIFromState();
+    }
+  } else {
+    populateUIFromState();
+  }
   if (window.__mtnetAuthPromise && typeof window.__mtnetAuthPromise.then === "function") {
-    window.__mtnetAuthPromise.then(() => refreshAiStatus());
+    window.__mtnetAuthPromise.then(() => { refreshAiStatus(); fetchLiveDof(true); });
   } else {
     refreshAiStatus();
+    fetchLiveDof(true);
   }
   window.addEventListener("mtnet-auth-ready", () => {
     refreshAiStatus();
+    fetchLiveDof(true);
   });
   isProjectDirty = false;
   document.addEventListener("input", (ev) => {

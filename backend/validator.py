@@ -199,13 +199,14 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
                 })
                 break
 
-    # Advertencias comerciales (Por definir / faltantes)
+    # Reglas comerciales obligatorias para emitir a cliente (en borrador se permiten pendientes)
     deliv = str(meta.get("delivery_weeks") or xl.get("delivery_time") or "").strip()
-    if not deliv or deliv.lower() in ("por definir", "to be confirmed"):
-        warnings.append({
+    if not deliv or deliv.lower() in ("por definir", "to be confirmed", "pendiente", "tbd"):
+        blocking.append({
             "section": "Condiciones Comerciales",
             "code": "TBD_DELIVERY",
-            "message": "El tiempo de entrega aparece como «Por definir».",
+            "message": "El tiempo de entrega está pendiente («Por definir»); no se puede emitir al cliente como oferta firme.",
+            "evidence": deliv or "vacío",
         })
 
     pay_vals = [
@@ -213,11 +214,35 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         str(xl.get("payment_terms_2") or "").strip(),
         str(xl.get("payment_terms_3") or "").strip(),
     ]
-    if all(not p or p.lower() in ("por definir", "to be confirmed") for p in pay_vals):
-        warnings.append({
+    if all(not p or p.lower() in ("por definir", "to be confirmed", "pendiente", "tbd") for p in pay_vals):
+        blocking.append({
             "section": "Excel · Condiciones de Pago",
             "code": "TBD_PAYMENT_TERMS",
-            "message": "Los hitos de facturación/pago están pendientes («Por definir»).",
+            "message": "Los hitos de facturación/pago están pendientes («Por definir»); define los términos antes de emitir al cliente.",
+            "evidence": "Condiciones de pago indefinidas",
+        })
+
+    cc = calc.get("currency_control") or payload.get("currency_control") or {}
+    if cc.get("is_official_dof") is False and not bool(cc.get("manual_rate_approved", False)):
+        blocking.append({
+            "section": "Control Cambiario (DOF)",
+            "code": "UNCONFIRMED_DOF_RATE",
+            "message": f"El tipo de cambio proviene de referencia no oficial ({cc.get('dof_source', 'referencia local')}). Actualiza el DOF oficial o aprueba manualmente el tipo de cambio antes de emitir.",
+            "evidence": str(cc.get("dof_rate") or ""),
+        })
+
+    design_meta = payload.get("design_meta") or {}
+    if design_meta.get("used_demo_fallback"):
+        blocking.append({
+            "section": "Ingeniería Cableado (SCS)",
+            "code": "SCS_DEMO_NODES",
+            "message": "El estudio usa nodos demo/estimación sin plano ni medidas reales confirmadas.",
+        })
+    if design_meta.get("has_unverified_models"):
+        blocking.append({
+            "section": "Ingeniería CCTV",
+            "code": "CCTV_UNVERIFIED_MODELS",
+            "message": "Existen cámaras sin ficha técnica verificada marcadas como «sin validar»; confirma los modelos antes de emitir al cliente.",
         })
 
     if not str(annexes.get("word_details", {}).get("alcance_tecnico") or "").strip():

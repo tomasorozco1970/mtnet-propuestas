@@ -96,10 +96,15 @@ def text_model() -> str:
     return _cfg("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
 
 
+def architect_model() -> str:
+    """Modelo para decisiones arquitectónicas y auditoría crítica (respalda con GEMINI_TEXT_MODEL para cuidar tokens)."""
+    return _cfg("GEMINI_ARCHITECT_MODEL") or text_model()
+
+
 def image_models() -> List[str]:
     raw = _cfg(
         "GEMINI_IMAGE_MODEL",
-        "nano-banana-pro-preview,gemini-nano-banana-2.1,gemini-3-pro-image-preview,gemini-3.1-flash-image-preview",
+        "gemini-nano-banana-3,gemini-nano-banana-2.1,gemini-3-pro-image,gemini-3.1-flash-lite-image",
     )
     return [m.strip() for m in raw.split(",") if m.strip()]
 
@@ -181,7 +186,7 @@ def _grounding_sources(data: Dict[str, Any]) -> List[Dict[str, str]]:
         uri = web.get("uri")
         if uri and uri not in seen:
             seen.add(uri)
-            out.append({"title": web.get("title", uri), "uri": uri})
+            out.append({"title": web.get("title", uri), "uri": uri, "url": uri})
     return out[:12]
 
 
@@ -692,12 +697,120 @@ def _image_from_response(data: Dict[str, Any]) -> Optional[bytes]:
     return found
 
 
+INTERACTIONS_API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+
+def _image_from_interactions_response(data: Dict[str, Any]) -> Optional[bytes]:
+    found = None
+    for step in data.get("steps") or []:
+        if not isinstance(step, dict) or step.get("type") != "model_output":
+            continue
+        for item in step.get("content") or []:
+            if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
+                mime = str(item.get("mime_type") or "").lower()
+                if "svg" in mime and found is not None:
+                    continue
+                found = base64.b64decode(item["data"])
+    if found:
+        return found
+    for item in data.get("outputs") or []:
+        if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
+            found = base64.b64decode(item["data"])
+    return found
+
+
+def _post_interactions_image(
+    model: str,
+    prompt: str,
+    ref_parts: List[Dict[str, Any]],
+    aspect_ratio: str = "16:9",
+    image_size: str = "2K",
+    timeout: int = 240,
+) -> Optional[bytes]:
+    """Llama a la API oficial Interactions (v1beta) para Nano Banana 3 / 2.1 (sin max_output_tokens)."""
+    if requests is None:
+        raise AIDiagramError("Falta la librería 'requests' (pip install requests).", "NO_REQUESTS")
+    key = get_api_key()
+    if not key:
+        raise AIDiagramError("No hay API key de Gemini configurada.", "NO_API_KEY")
+
+    input_blocks: List[Dict[str, Any]] = [{"type": "text", "text": prompt}]
+    for rp in ref_parts or []:
+        inl = rp.get("inline_data") or rp.get("inlineData") or {}
+        if inl.get("data"):
+            input_blocks.append({
+                "type": "image",
+                "mime_type": inl.get("mime_type") or inl.get("mimeType") or "image/png",
+                "data": inl["data"],
+            })
+
+    body: Dict[str, Any] = {
+        "model": model,
+        "input": input_blocks if len(input_blocks) > 1 else prompt,
+        "response_modalities": ["text", "image"],
+        "generation_config": {"thinking_level": "medium"},
+        "response_format": {
+            "type": "image",
+            "mime_type": "image/png",
+            "aspect_ratio": aspect_ratio,
+            "image_size": image_size,
+        },
+        "store": False,
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key,
+        "Api-Revision": "2026-05-20",
+    }
+
+    last_err = ""
+    for attempt in range(2):
+        try:
+            resp = requests.post(INTERACTIONS_API_URL, headers=headers, json=body, timeout=(15, timeout))
+        except requests.exceptions.RequestException as exc:
+            last_err = _redact(str(exc))
+            if attempt == 0:
+                time.sleep(2)
+                continue
+            raise AIDiagramError(f"No se pudo conectar con Gemini Interactions: {last_err}", "NETWORK")
+        if resp.status_code == 200:
+            return _image_from_interactions_response(resp.json())
+        try:
+            detail = resp.json().get("error", {}).get("message", resp.text[:300])
+        except Exception:
+            detail = resp.text[:300]
+        last_err = _redact(f"HTTP {resp.status_code}: {detail}")
+        if resp.status_code in (429, 500, 502, 503, 504) and attempt == 0:
+            time.sleep(3)
+            continue
+        code = {400: "BAD_REQUEST", 401: "BAD_KEY", 403: "FORBIDDEN", 404: "MODEL_NOT_FOUND", 429: "QUOTA"}.get(
+            resp.status_code, "API_ERROR"
+        )
+        raise AIDiagramError(f"Gemini Interactions ({model}) respondió {last_err}", code)
+    raise AIDiagramError(last_err or "Error desconocido de Gemini Interactions", "API_ERROR")
+
+
 def generate_image(prompt: str, ref_parts: List[Dict[str, Any]]) -> Tuple[bytes, str]:
     last_error: Optional[AIDiagramError] = None
     for model in image_models():
+        # 1. Para Nano Banana 3 / Nano Banana 2.1, preferir Interactions API v1beta (PNG 2K 16:9 nativo)
+        if "nano-banana" in model:
+            try:
+                img_ix = _post_interactions_image(model, prompt, ref_parts, aspect_ratio="16:9", image_size="2K", timeout=240)
+                if img_ix:
+                    return img_ix, model
+            except AIDiagramError as exc:
+                last_error = exc
+                if exc.code in ("QUOTA", "FORBIDDEN", "BAD_KEY"):
+                    # Si Nano Banana 3 (solo Paid Tier) rechaza por cuota/plan, probar siguiente modelo (ej. 2.1)
+                    if "nano-banana-3" in model:
+                        continue
+                # En BAD_REQUEST o fallo de Interactions, intentar también vía generateContent abajo
+
+        # 2. Ruta generateContent (compatible con Nano Banana 3/2.1, gemini-3-pro-image y 3.1-flash-lite-image)
         cfg_variants: List[Dict[str, Any]] = []
         base_cfg = {"responseModalities": ["TEXT", "IMAGE"]}
-        if "gemini-3" in model:
+        if "gemini-3" in model or "nano-banana" in model:
             cfg_variants.append({**base_cfg, "imageConfig": {"aspectRatio": "16:9", "imageSize": "2K"}})
         cfg_variants.append({**base_cfg, "imageConfig": {"aspectRatio": "16:9"}})
         cfg_variants.append(base_cfg)
@@ -724,7 +837,7 @@ def generate_image(prompt: str, ref_parts: List[Dict[str, Any]]) -> Tuple[bytes,
             break
     if last_error and last_error.code == "QUOTA":
         raise AIDiagramError(
-            "Tu API Key de Google AI Studio está en el Plan Gratuito (Free Tier), el cual tiene límite 0 para modelos de imagen (Nano Banana / Gemini Image). "
+            "Tu API Key de Google AI Studio está en el Plan Gratuito (Free Tier), el cual tiene límite 0 para modelos de imagen (Nano Banana 3 / Gemini Image). "
             "Para generar imágenes con IA, activa la facturación ('Pay-as-you-go') en tu consola de Google AI Studio (https://aistudio.google.com/). "
             "Mientras tanto, puedes cargar tu diagrama directamente con el botón 'Subir Imagen'.",
             code="QUOTA_FREE_TIER",

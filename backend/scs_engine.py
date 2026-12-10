@@ -643,6 +643,35 @@ DEFAULT_SCS_CATALOG: List[Dict[str, Any]] = [
 ]
 
 
+def get_effective_scs_catalog() -> List[Dict[str, Any]]:
+    """Retorna DEFAULT_SCS_CATALOG enriquecido con metadatos de fichas verificadas en SQLite."""
+    try:
+        from engineering_agents import get_cached_datasheets
+        cache = get_cached_datasheets("scs")
+    except Exception:
+        cache = {}
+
+    out: List[Dict[str, Any]] = []
+    for item in DEFAULT_SCS_CATALOG:
+        copy_it = dict(item)
+        pn = str(copy_it.get("part_number") or "").strip().upper()
+        c = cache.get(pn)
+        if c:
+            specs = c.get("specs") or {}
+            copy_it["datasheet_verified"] = bool(c.get("is_fresh")) and c.get("lifecycle_status") == "active"
+            copy_it["lifecycle_status"] = c.get("lifecycle_status") or "active"
+            copy_it["replacement_sku"] = c.get("replacement_sku") or ""
+            copy_it["verified_at"] = c.get("verified_at") or ""
+            copy_it["source_url"] = c.get("source_url") or ""
+            if specs.get("cable_od_mm"):
+                copy_it["cable_od_mm"] = float(specs["cable_od_mm"])
+        else:
+            copy_it["datasheet_verified"] = False
+            copy_it["lifecycle_status"] = "unverified"
+        out.append(copy_it)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Lector y Rasterizador de Planos (PDF / DXF / Imagen) para Canvas 2D
 # ---------------------------------------------------------------------------
@@ -1423,6 +1452,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
                 "x": float(c.get("x", 120)),
                 "y": float(c.get("y", 140)),
                 "existing": bool(c.get("existing", False)),
+                "uplink_cabinet_id": str(c.get("uplink_cabinet_id") or "").strip(),
+                "backbone_medium": str(c.get("backbone_medium") or "Fibra OM4 MPO-12").strip(),
             })
     else:
         cabinets.append({
@@ -1650,10 +1681,49 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
     if legacy_demo_used and unique_tray_meters < 15.0:
         unique_tray_meters = max(24.0, len(nodes) * 5.5)
 
+    # 2B. Interconexión Backbone MDF ↔ IDF / TE (Fibra Óptica entre gabinetes)
+    backbone_links: List[Dict[str, Any]] = []
+    total_backbone_m = 0.0
+    if len(cabinets) >= 2:
+        primary_mdf = next((c for c in cabinets if str(c.get("role") or "").upper() == "MDF"), cabinets[0])
+        for cab in cabinets:
+            if cab["id"] == primary_mdf["id"]:
+                continue
+            target_up = cab_by_id.get(cab.get("uplink_cabinet_id") or "")
+            if not target_up or target_up["id"] == cab["id"]:
+                target_up = primary_mdf
+            start_pt = (target_up["x"], target_up["y"])
+            end_pt = (cab["x"], cab["y"])
+            bb_path = route_orthogonal_path(start_pt, end_pt, obstacles, scale_px_per_meter=scale_px_per_m)
+            bb_horiz_m = calculate_path_length_meters(bb_path, scale_px_per_m)
+            bb_vert_slack_m = round((vertical_drop_per_run * 2.0) + 6.0, 2)
+            bb_total_m = round(bb_horiz_m + bb_vert_slack_m, 2)
+            total_backbone_m += bb_total_m
+            medium = str(cab.get("backbone_medium") or "Fibra OM4 MPO-12").strip()
+            if bb_horiz_m > 90.0 and "cobre" in medium.lower():
+                medium = "Fibra OM4 MPO-12 (>90m)"
+            backbone_links.append({
+                "from_id": target_up["id"],
+                "from_name": target_up["name"],
+                "to_id": cab["id"],
+                "to_name": cab["name"],
+                "to_role": cab["role"],
+                "medium": medium,
+                "horizontal_m": round(bb_horiz_m, 2),
+                "vertical_slack_m": bb_vert_slack_m,
+                "total_m": bb_total_m,
+                "trunks_30m": max(1, math.ceil(bb_total_m / 30.0)),
+                "path": [[round(pt[0], 1), round(pt[1], 1)] for pt in bb_path],
+            })
+
     # 3. Recomendación preliminar de espacio en U por Gabinete (NUNCA fuerza partidas al BOM)
     raw_fiber_flag = params.get("include_fiber", False)
-    include_fiber = raw_fiber_flag if isinstance(raw_fiber_flag, bool) else str(raw_fiber_flag).strip().lower() in ("true", "1", "yes", "si", "sí")
-    fiber_links_count = int(params.get("fiber_links_count", 0 if not include_fiber else 2) or 0)
+    include_fiber_param = raw_fiber_flag if isinstance(raw_fiber_flag, bool) else str(raw_fiber_flag).strip().lower() in ("true", "1", "yes", "si", "sí")
+    include_fiber = include_fiber_param or (len(backbone_links) > 0)
+    param_fiber_count = int(params.get("fiber_links_count", 0 if not include_fiber_param else 2) or 0)
+    backbone_trunks_needed = sum(int(bl.get("trunks_30m") or 1) for bl in backbone_links)
+    fiber_links_count = max(param_fiber_count, len(backbone_links))
+    fiber_trunks_qty = max(fiber_links_count, backbone_trunks_needed) if include_fiber else 0
 
     cabinet_recommendations: List[Dict[str, Any]] = []
     for cab in cabinets:
@@ -1684,7 +1754,20 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         })
 
     # 4. Dimensionamiento de Escalerilla (ANSI/TIA-569)
-    cable_od_mm = 6.0 if "6A" not in cable_category else 7.8
+    is_6a = "6A" in cable_category
+    expected_cable_sku = (
+        ("9C6P4-E4" if is_6a else "9C6M4-E2") if preferred_brand == "Siemon"
+        else (("760107268" if is_6a else "760004465") if preferred_brand == "CommScope"
+              else ("PUFP6X04BU-UG" if is_6a else "PUR6004BU-UY"))
+    )
+    try:
+        from engineering_agents import get_cached_datasheets
+        scs_cache = get_cached_datasheets("scs")
+    except Exception:
+        scs_cache = {}
+    cached_cable = scs_cache.get(expected_cable_sku.upper()) or {}
+    cached_od = (cached_cable.get("specs") or {}).get("cable_od_mm")
+    cable_od_mm = float(cached_od) if cached_od else (6.0 if not is_6a else 7.8)
     cable_area_mm2 = (math.pi * (cable_od_mm ** 2)) / 4.0
     total_bundle_area_mm2 = total_ports * cable_area_mm2
     required_tray_area_mm2 = total_bundle_area_mm2 / 0.40
@@ -1817,6 +1900,26 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
 
     bom_items: List[Dict[str, Any]] = []
 
+    _SCS_BRAND_PORTALS: Dict[str, str] = {
+        "panduit": "https://www.panduit.com/en/search.html?q={q}",
+        "commscope": "https://www.commscope.com/search/?q={q}",
+        "siemon": "https://www.siemon.com/en/home/support/search-results?q={q}",
+        "charofil": "https://www.charofil.com/",
+        "cablofil": "https://www.legrand.us/cablofil",
+        "b-line": "https://www.eaton.com/us/en-us/products/support-systems/b-line-cable-tray.html",
+        "belden": "https://www.belden.com/search?q={q}",
+    }
+
+    def _scs_doc_url(brand: str, sku: str, cached_url: str = "") -> str:
+        if cached_url:
+            return cached_url
+        b_low = str(brand or "").strip().lower()
+        q = str(sku or "").strip().replace(" ", "%20")
+        for key, tmpl in _SCS_BRAND_PORTALS.items():
+            if key in b_low:
+                return tmpl.format(q=q) if "{q}" in tmpl else tmpl
+        return ""
+
     def _add_bom_item(
         cat: str,
         brand: str,
@@ -1830,6 +1933,8 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
         notes: str = "",
         calc_basis: str = "",
     ):
+        ds_info = scs_cache.get(str(sku or "").strip().upper()) or {}
+        verified_url = str(ds_info.get("source_url") or "").strip()
         bom_items.append({
             "section": 1,
             "code": f"SCS.{len(bom_items)+1:02d}",
@@ -1846,6 +1951,11 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "cost_source": "pending" if pending or not sku or sku.startswith("PEND-") else "catalog_estimate",
             "notes": notes,
             "calc_basis": calc_basis or notes or "Cálculo directo por ingeniería SCS",
+            "datasheet_verified": bool(ds_info.get("is_fresh")) and ds_info.get("lifecycle_status") == "active",
+            "lifecycle_status": ds_info.get("lifecycle_status") or "unverified",
+            "replacement_sku": ds_info.get("replacement_sku") or "",
+            "source_url": verified_url,
+            "doc_url": _scs_doc_url(brand, sku, verified_url),
         })
 
     # A. Cable Horizontal
@@ -1954,13 +2064,36 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             jumper_desc = "Jumper dúplex de fibra óptica LC-LC Panduit OM4, 2.0 m."
             jumper_cost = 17.50
 
-        _add_bom_item("Backbone Fibra MPO", fiber_brand, mpo_trunk_sku, mpo_trunk_desc, fiber_links_count, "tramo 30m", mpo_trunk_cost, "Material", notes="Enlace troncal MPO de alta velocidad para interconexión de Racks / Data Center.", calc_basis=f"{fiber_links_count} enlace(s) backbone solicitados")
-        _add_bom_item("Cassettes MPO", fiber_brand, mpo_cass_sku, mpo_cass_desc, fiber_links_count * 2, "pza", mpo_cass_cost, "Material", notes="Transición de alta densidad MPO-12 a 6 LC Dúplex.", calc_basis=f"2 cassettes por enlace (extremo origen + destino × {fiber_links_count}) = {fiber_links_count * 2}")
-        _add_bom_item("Distribuidores Fibra 1U", fiber_brand, mpo_panel_sku, mpo_panel_desc, max(1, fiber_links_count), "pza", mpo_panel_cost, "Material", notes="Distribuidor óptico deslizable de 1U de rack.", calc_basis=f"{max(1, fiber_links_count)} distribuidor(es) 1U")
+        _add_bom_item("Backbone Fibra MPO", fiber_brand, mpo_trunk_sku, mpo_trunk_desc, fiber_trunks_qty, "tramo 30m", mpo_trunk_cost, "Material", notes="Enlace troncal MPO de alta velocidad para interconexión MDF ↔ IDF / Data Center.", calc_basis=(f"{len(backbone_links)} enlace(s) MDF↔IDF ({round(total_backbone_m, 1)} m totales) = {fiber_trunks_qty} tramo(s) 30m" if backbone_links else f"{fiber_links_count} enlace(s) backbone solicitados"))
+        _add_bom_item("Cassettes MPO", fiber_brand, mpo_cass_sku, mpo_cass_desc, fiber_links_count * 2, "pza", mpo_cass_cost, "Material", notes="Transición de alta densidad MPO-12 a 6 LC Dúplex.", calc_basis=f"2 cassettes por enlace (extremo MDF + IDF × {fiber_links_count}) = {fiber_links_count * 2}")
+        _add_bom_item("Distribuidores Fibra 1U", fiber_brand, mpo_panel_sku, mpo_panel_desc, max(len(cabinets) if backbone_links else 1, fiber_links_count), "pza", mpo_panel_cost, "Material", notes="Distribuidor óptico deslizable de 1U de rack.", calc_basis=(f"1 distribuidor 1U por gabinete MDF/IDF ({len(cabinets)})" if backbone_links else f"{max(1, fiber_links_count)} distribuidor(es) 1U"))
         _add_bom_item("Patch Cords Fibra LC", fiber_brand, jumper_sku, jumper_desc, fiber_links_count * 4, "pza", jumper_cost, "Material", notes="Jumpers LC-LC para conexión de transceivers SFP+.", calc_basis=f"4 jumpers LC-LC por enlace MPO × {fiber_links_count} = {fiber_links_count * 4}")
         _add_bom_item("Mano de Obra Fibra MPO", "MTnet Services", "MO-FO-MPO", f"Tendido de troncales MPO, peinado, microscopía digital y certificación reflectométrica OTDR Fluke Networks de {fiber_links_count} enlaces.", fiber_links_count, "enlace", 65.00, "Inst. Specialized", notes="Certificación Tier 1 y Tier 2 con Fluke Networks.", calc_basis=f"1 certificación Tier 1/2 por enlace backbone ({fiber_links_count})")
 
     pending_items = [it for it in bom_items if it.get("status") not in ("DEFINIDO", "COTIZADO")]
+
+    official_links: List[Dict[str, Any]] = []
+    seen_pns: set[str] = set()
+    for it in bom_items:
+        pn = str(it.get("part_number") or "").strip()
+        brand = str(it.get("vendor") or "").strip()
+        if not pn or "mtnet" in brand.lower() or pn.upper() in seen_pns:
+            continue
+        doc_url = str(it.get("doc_url") or "").strip()
+        if not doc_url:
+            continue
+        seen_pns.add(pn.upper())
+        official_links.append({
+            "part_number": pn,
+            "brand": brand,
+            "category": it.get("category") or "",
+            "description": it.get("description") or "",
+            "doc_url": doc_url,
+            "verified": bool(it.get("datasheet_verified")),
+            "lifecycle_status": it.get("lifecycle_status") or "unverified",
+            "replacement_sku": it.get("replacement_sku") or "",
+            "source_type": "Verificado en Web (OEM)" if it.get("datasheet_verified") else "Portal Técnico OEM",
+        })
 
     return {
         "status": "ok",
@@ -1989,12 +2122,16 @@ def compute_scs_design(project_data: Dict[str, Any]) -> Dict[str, Any]:
             "trunk_mode": trunk_mode,
             "exceeds_90m_nodes": exceeds_90m_nodes,
             "obstacle_warning_nodes": obstacle_warning_nodes,
+            "backbone_links_count": len(backbone_links),
+            "backbone_total_meters": round(total_backbone_m, 2),
         },
         "routed_nodes": routed_nodes,
+        "backbone_links": backbone_links,
         "unique_tray_segments": unique_tray_segments,
         "cabinet_recommendations": cabinet_recommendations,
         "bom_items": bom_items,
         "pending_items": pending_items,
+        "official_links": official_links,
     }
 
 
@@ -2426,6 +2563,117 @@ def convert_scs_bom_to_mtnet_proposal(
             "excel_notes": excel_notes,
             "word_details": word_details,
             "pptx_details": pptx_details,
+            "commercial_terms": user_annexes.get("commercial_terms") or "",
         },
         "scs_summary": summary,
+    }
+
+
+def propose_scs_refinement(project_data: Dict[str, Any], instruction: str) -> Dict[str, Any]:
+    """
+    Analiza una instrucción de refinamiento sobre Cableado Estructurado (SCS) y devuelve
+    un parche estructurado + diff de BOM, metraje de cable/charola y backbone MDF<->IDF
+    SIN modificar el diseño activo hasta aprobación explícita del ingeniero.
+    """
+    instr = str(instruction or "").strip()
+    if not instr:
+        raise ValueError("Indica qué ajuste quieres previsualizar en Cableado Estructurado.")
+
+    base_design = compute_scs_design(project_data)
+    candidate_data = json.loads(json.dumps(project_data, ensure_ascii=False))
+    params = dict(candidate_data.get("params") or {})
+    low = instr.lower()
+    ops: List[Dict[str, Any]] = []
+
+    if "cat6a" in low or "cat 6a" in low:
+        params["category"] = "Cat6A"
+        ops.append({"field": "category", "action": "Cambiar categoría horizontal a Cat 6A"})
+    elif "cat6" in low or "cat 6" in low:
+        params["category"] = "Cat6"
+        ops.append({"field": "category", "action": "Cambiar categoría horizontal a Cat 6"})
+
+    for brand_opt in ("Panduit", "Siemon", "CommScope"):
+        if brand_opt.lower() in low:
+            params["preferred_brand"] = brand_opt
+            ops.append({"field": "preferred_brand", "action": f"Cambiar marca conectividad a {brand_opt}"})
+            break
+
+    for tray_opt in ("Charofil", "Cablofil", "B-Line"):
+        if tray_opt.lower() in low:
+            params["tray_brand"] = tray_opt
+            ops.append({"field": "tray_brand", "action": f"Cambiar marca de escalerilla a {tray_opt}"})
+            break
+
+    if "om4" in low:
+        params["backbone_fiber_type"] = "OM4"
+        params["include_fiber_backbone"] = True
+        ops.append({"field": "backbone_fiber_type", "action": "Backbone óptico a Fibra OM4 Multimodo"})
+    elif "os2" in low or "monomodo" in low:
+        params["backbone_fiber_type"] = "OS2"
+        params["include_fiber_backbone"] = True
+        ops.append({"field": "backbone_fiber_type", "action": "Backbone óptico a Fibra OS2 Monomodo"})
+
+    m_width = re.search(r"charola\s*(?:de\s*)?(\d{2,3})\s*mm", low)
+    if m_width:
+        w = max(50, min(600, int(m_width.group(1))))
+        params["tray_width_mm"] = w
+        ops.append({"field": "tray_width_mm", "action": f"Ancho de escalerilla -> {w} mm"})
+
+    m_drop = re.search(r"bajada\s*(?:de\s*)?(\d+(?:\.\d+)?)\s*m", low)
+    if m_drop:
+        d_m = max(1.0, float(m_drop.group(1)))
+        params["drop_height_m"] = d_m
+        ops.append({"field": "drop_height_m", "action": f"Altura de bajada por nodo -> {d_m} m"})
+
+    # Mover nodos hacia un IDF específico si el ingeniero lo solicita (ej. "mover nodos a IDF-02")
+    m_move = re.search(r"(?:mover|asignar|reasignar)\s+(?:los\s+)?nodos?\s+(?:a|hacia)\s+(idf[-\w]*|mdf[-\w]*|te[-\w]*)", low)
+    if m_move:
+        target_cab = m_move.group(1).upper()
+        cabs = candidate_data.get("cabinets") or []
+        match_cab = next((c for c in cabs if str(c.get("id") or c.get("label") or "").upper() == target_cab), None)
+        if match_cab:
+            cid = match_cab.get("id") or match_cab.get("label")
+            for n in (candidate_data.get("nodes") or []):
+                n["cabinet_id"] = cid
+            ops.append({"field": "nodes.cabinet_id", "action": f"Reasignar nodos hacia gabinete {cid}"})
+
+    candidate_data["params"] = params
+    preview_design = compute_scs_design(candidate_data)
+
+    old_bom = {str(b.get("part_number") or b.get("description")): b for b in (base_design.get("bom_items") or [])}
+    new_bom = {str(b.get("part_number") or b.get("description")): b for b in (preview_design.get("bom_items") or [])}
+    bom_diff: List[Dict[str, Any]] = []
+    for k in sorted(set(old_bom.keys()) | set(new_bom.keys())):
+        o = old_bom.get(k)
+        n = new_bom.get(k)
+        oq = float((o or {}).get("qty") or 0)
+        nq = float((n or {}).get("qty") or 0)
+        if abs(oq - nq) > 0.001:
+            bom_diff.append({
+                "sku": k,
+                "description": (n or o or {}).get("description") or k,
+                "old_qty": oq,
+                "new_qty": nq,
+                "change_type": "AGREGADO" if oq == 0 else ("ELIMINADO" if nq == 0 else "MODIFICADO"),
+                "detail": f"{oq} → {nq}",
+            })
+
+    old_sum = base_design.get("summary") or {}
+    new_sum = preview_design.get("summary") or {}
+    return {
+        "status": "ok",
+        "requires_approval": True,
+        "instruction": instr,
+        "operations": ops or [{"field": "params", "action": "Sin cambios paramétricos detectados (escribe Cat6A, Panduit, OM4, OS2, charola 300mm, etc.)"}],
+        "bom_diff": bom_diff,
+        "metrics_delta": {
+            "tray_m_before": old_sum.get("tray_meters", 0),
+            "tray_m_after": new_sum.get("tray_meters", 0),
+            "boxes_before": old_sum.get("cable_boxes_305m", 0),
+            "boxes_after": new_sum.get("cable_boxes_305m", 0),
+            "backbone_before": old_sum.get("backbone_links_count", 0),
+            "backbone_after": new_sum.get("backbone_links_count", 0),
+        },
+        "candidate_project_data": candidate_data,
+        "preview_design": preview_design,
     }

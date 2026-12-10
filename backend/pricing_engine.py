@@ -27,6 +27,55 @@ DEFAULT_GP_BY_CATEGORY: Dict[str, float] = {
     "Additional Expenses": 0.20,
 }
 
+DEFAULT_COMMERCIAL_TERMS_ES = "\n".join([
+    "• Términos de pago y facturación (Crédito {CREDITO} días): {HITOS_PAGO}",
+    "• Impuestos y vigencia: Los precios están expresados en {MONEDA} y no incluyen el 16% de IVA. Los precios podrán cambiar después de la fecha de caducidad ({CADUCIDAD}) o si las partidas son adquiridas por separado.",
+    "• Algunos productos son vendidos sin posibilidad de cancelación o devolución. En caso de que MTnet acepte una cancelación o devolución de un pedido de productos, se hará un cargo del 15% sobre el monto total de los productos cancelados o devueltos. Cualquier recomendación de producto ofrecida por MTnet es brindada como cortesía, sin ninguna garantía con respecto a su precisión o a la idoneidad para su propósito.",
+    "• MTnet transfiere y adjudica todas las garantías transferibles obtenidas de los fabricantes de los productos, así como cualquier indemnidad de propiedad intelectual del fabricante de dichos productos. MTnet no confiere ninguna garantía más allá de la proporcionada por dicha transferencia y adjudicación.",
+    "• El tiempo de entrega que se indica es estimado, el plazo de entrega se confirmará una vez que MTnet acepte por escrito su orden de compra. A menos que se indique lo contrario, todos los servicios se realizarán en el horario de 8:00 a.m. - 5:00 p.m. hora local, de lunes a viernes, excluyendo los días festivos oficiales.",
+    "• Al ordenar los productos o servicios incluidos en esta cotización, está aceptando que las condiciones anteriores aplican a su compra, y que ningún otro término o condición (incluyendo cualquier término o condición incluido en su orden de compra) aplicará a los mismos.",
+    "• Todos los pedidos están sujetos a la aprobación y aceptación de MTnet.",
+])
+
+DEFAULT_COMMERCIAL_TERMS_EN = "\n".join([
+    "• Payment & billing terms (Net {CREDITO} days): {HITOS_PAGO}",
+    "• Taxes & validity: All prices are expressed in {MONEDA} and exclude 16% VAT (IVA). Prices are subject to change after the expiration date ({CADUCIDAD}) or if items are purchased separately.",
+    "• Certain products are sold on a non-cancelable, non-returnable basis. Should MTnet accept a cancellation or return of a product order, a 15% restocking fee will apply to the total amount of the canceled or returned products. Any product recommendation offered by MTnet is provided as a courtesy, without any warranty regarding accuracy or fitness for a particular purpose.",
+    "• MTnet transfers and assigns all transferable warranties obtained from the product manufacturers, as well as any manufacturer intellectual property indemnities. MTnet grants no warranties beyond those provided by such transfer and assignment.",
+    "• Indicated delivery lead times are estimates; exact delivery dates will be confirmed once MTnet accepts your purchase order in writing. Unless otherwise stated, all services will be performed Monday through Friday, 8:00 a.m. - 5:00 p.m. local time, excluding official holidays.",
+    "• By ordering the products or services included in this quotation, you agree that the foregoing terms and conditions apply to your purchase, and that no other terms or conditions (including any terms or conditions on your purchase order) shall apply.",
+    "• All orders are subject to approval and acceptance by MTnet.",
+])
+
+
+def resolve_commercial_terms_lines(
+    raw_terms: Optional[str],
+    credit_days: Any,
+    payment_terms: str,
+    currency: str,
+    expires_date: str,
+    is_en: bool = False,
+) -> List[str]:
+    """Resuelve variables dinámicas ({CREDITO}, {HITOS_PAGO}, {MONEDA}, {CADUCIDAD}) y retorna líneas limpias."""
+    template = str(raw_terms or "").strip()
+    if not template:
+        template = DEFAULT_COMMERCIAL_TERMS_EN if is_en else DEFAULT_COMMERCIAL_TERMS_ES
+    elif not is_en and template == DEFAULT_COMMERCIAL_TERMS_EN:
+        template = DEFAULT_COMMERCIAL_TERMS_ES
+    elif is_en and template == DEFAULT_COMMERCIAL_TERMS_ES:
+        template = DEFAULT_COMMERCIAL_TERMS_EN
+
+    resolved = (
+        template
+        .replace("{CREDITO}", str(credit_days if credit_days is not None else 30))
+        .replace("{HITOS_PAGO}", str(payment_terms or ("To be confirmed" if is_en else "Por definir")))
+        .replace("{MONEDA}", str(currency or "USD"))
+        .replace("{CADUCIDAD}", str(expires_date or ""))
+    )
+    lines = [ln.strip() for ln in resolved.splitlines() if ln.strip()]
+    return lines
+
+
 # Datos iniciales reales extraídos de SCJ2926-A01.xlsm
 DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
     "metadata": {
@@ -98,6 +147,7 @@ DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
             "alcance_tecnico": "",
             "entregables": "",
         },
+        "commercial_terms": DEFAULT_COMMERCIAL_TERMS_ES,
         "pptx_details": {
             "cover_title": "PROPUESTA TÉCNICA Y ECONÓMICA",
             "cover_subtitle": "Arquitectura, equipamiento y servicios profesionales MTnet",
@@ -317,20 +367,22 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         # Soporte de sumatoria de sub-costos (como P30 = 30262.44 + 3092.27)
         sub_costs_mxn = item.get("sub_costs_mxn") or []
         sub_costs_usd = item.get("sub_costs_usd") or []
-        if len(sub_costs_mxn) > 1:
+        explicit_mxn = _finite_float(item.get("base_cost_mxn", 0.0), 0.0)
+        if len(sub_costs_mxn) > 1 or (len(sub_costs_mxn) == 1 and explicit_mxn == 0.0):
             base_mxn = sum(_finite_float(sc.get("amount", 0.0), 0.0) for sc in sub_costs_mxn)
             mxn_parts = [f"{_finite_float(sc.get('amount', 0.0), 0.0):.2f}" for sc in sub_costs_mxn if _finite_float(sc.get("amount", 0.0), 0.0) != 0]
-            base_cost_mxn_formula = "=" + "+".join(mxn_parts) if len(mxn_parts) > 1 else None
+            base_cost_mxn_formula = ("=" + "+".join(mxn_parts)) if len(mxn_parts) > 1 else None
         else:
-            base_mxn = _finite_float(item.get("base_cost_mxn", 0.0), 0.0)
+            base_mxn = explicit_mxn
             base_cost_mxn_formula = item.get("base_cost_mxn_formula")
 
-        if len(sub_costs_usd) > 1:
+        explicit_usd = _finite_float(item.get("base_cost_usd", 0.0), 0.0)
+        if len(sub_costs_usd) > 1 or (len(sub_costs_usd) == 1 and explicit_usd == 0.0):
             base_usd = sum(_finite_float(sc.get("amount", 0.0), 0.0) for sc in sub_costs_usd)
-            usd_parts = [f"{_finite_float(sc.get('amount', 0.0), 0.0):.2f}" for sc in sub_costs_usd if _finite_float(sc.get('amount', 0.0), 0.0) != 0]
-            base_cost_usd_formula = "=" + "+".join(usd_parts) if len(usd_parts) > 1 else None
+            usd_parts = [f"{_finite_float(sc.get('amount', 0.0), 0.0):.2f}" for sc in sub_costs_usd if _finite_float(sc.get("amount", 0.0), 0.0) != 0]
+            base_cost_usd_formula = ("=" + "+".join(usd_parts)) if len(usd_parts) > 1 else None
         else:
-            base_usd = _finite_float(item.get("base_cost_usd", 0.0), 0.0)
+            base_usd = explicit_usd
             base_cost_usd_formula = item.get("base_cost_usd_formula")
 
         gp_var = _finite_float(item.get("gp_var", 0.0), 0.0)

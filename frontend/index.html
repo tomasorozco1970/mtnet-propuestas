@@ -172,6 +172,61 @@
             </div>
           </div>
 
+          <!-- ASISTENTE DE INTELIGENCIA ARTIFICIAL (VOZ / CHAT) Y CONTEXTO DEL PROYECTO -->
+          <div class="card">
+            <div class="card-header blue-header">
+              <div class="card-title">🎙️ Asistente de Inteligencia Artificial (Voz / Chat) y Contexto del Proyecto</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="ai-deduce-status" style="display:none;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;">⏳ Ejecutando con IA...</span>
+                <button type="button" id="btn-ai-deduce-auto" class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.22);font-weight:700;" onclick="autoDeduceAnnexes(false)">
+                  ✨ Deducir y Prellenar Automáticamente desde las Partidas
+                </button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="chat-assistant-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+                  <strong style="font-size:12.8px;color:var(--mt-deep-blue);">
+                    🗣️ Platícame a viva voz o escribe de qué trata el proyecto (la IA detectará el Cliente/Proyecto y redactará formalmente Excel, Word y Presentación):
+                  </strong>
+                  <div style="display:flex;gap:6px;">
+                    <span id="ai-deduce-status-inline" style="display:none;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;">⏳ Procesando...</span>
+                    <button type="button" id="btn-voice-mic" class="btn btn-voice btn-xs" onclick="toggleVoiceDictation()">
+                      🎙️ Hablar / Dictar a Viva Voz
+                    </button>
+                    <button type="button" id="btn-ai-deduce-4" class="btn btn-primary btn-xs" onclick="autoDeduceAnnexes(true)">
+                      🚀 Redactar con IA y Llenar las 4 Salidas
+                    </button>
+                  </div>
+                </div>
+                <textarea id="chat-voice-input" class="form-control" rows="2" placeholder="Haz clic en '🎙️ Hablar / Dictar a Viva Voz' o escribe aquí (ej. 'Suministro de equipos para renovación tecnológica de oficinas, entrega en 4 semanas, armados por paquete de 3 unidades...')"></textarea>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:6px;">
+                <div class="form-group">
+                  <label>O Subir Documento de Anexo Técnico (.pdf, .docx, .pptx, .xlsx, .xls, .txt, .md)</label>
+                  <div style="display:flex;gap:8px;">
+                    <input type="file" id="annex-file-input" class="form-control" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.csv,.txt,.md" />
+                    <select id="annex-target-scope" class="form-control" style="width:185px;">
+                      <option value="all">Aplicar a los 3 formatos</option>
+                      <option value="excel">Solo Notas para Excel</option>
+                      <option value="word">Solo Detalle para Word</option>
+                      <option value="pptx">Solo Detalle Presentación</option>
+                    </select>
+                    <button class="btn btn-secondary" onclick="uploadAnnexFile()">Procesar Anexo</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Pegar Fragmento de Anexo Técnico</label>
+                  <div style="display:flex;gap:8px;align-items:flex-start;">
+                    <textarea id="annex-raw-input" class="form-control" rows="2" placeholder="Pega aquí alcances, notas técnicas o requerimientos del anexo..."></textarea>
+                    <button class="btn btn-secondary" onclick="processAnnexText()">Extraer a Secciones</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- TABLA 1 COMPACTA: PARTIDAS DE LA COTIZACIÓN CON BOTÓN DE SUBIR COTIZACIÓN DE PROVEEDOR -->
           <div class="card">
             <div class="card-header blue-header">
@@ -226,7 +281,7 @@
                     <th id="th-col-vendor" style="width:54px;">Marca</th>
                     <th id="th-col-desc" style="width:190px;">Descripción / Especificaciones</th>
                     <th id="th-col-sku" style="width:70px;">Núm. Parte</th>
-                    <th id="th-col-qty" style="width:42px;text-align:center;">Cant.</th>
+                    <th id="th-col-qty" style="width:96px;min-width:96px;text-align:center;">Cant.</th>
                     <th id="th-col-unit" style="width:40px;text-align:center;">Unid.</th>
                     <th id="th-col-price" style="width:86px;text-align:right;">P. Unit. (USD)</th>
                     <th id="th-col-amount" style="width:94px;text-align:right;">Monto (USD)</th>
@@ -462,6 +517,9 @@
                 </div>
                 <div class="gp-val" id="sum-gp-pct">20.0%</div>
               </div>
+              <button type="button" id="btn-exec-approval" onclick="openExecApprovalModal()" style="width:100%;margin-top:8px;padding:7px 10px;border-radius:8px;border:1px solid #002781;background:#EFF6FF;color:#002781;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;" title="Genera un resumen ejecutivo corto con gráficas del proyecto">
+                📊 Resumen Ejecutivo
+              </button>
             </div>
           </div>
 
@@ -583,7 +641,7 @@
                   <strong id="lbl-tc-mxn-dlls" style="font-family:var(--font-heading);color:var(--mt-success);">$18.0439</strong>
                 </div>
                 <div style="font-size:10.5px;color:var(--mt-slate);text-align:right;padding:2px 4px;" id="lbl-dof-source">
-                  Actualizado: 18.5400 FIX · <span id="lbl-active-direction">Activa N12</span>
+                  <span id="lbl-dof-source-text">Actualizado: 18.5400 FIX</span> · <span id="lbl-active-direction">Activa N12</span>
                 </div>
               </div>
             </div>
@@ -597,59 +655,6 @@
          TAB 2: FUENTE 3 — ASISTENTE DE VOZ/CHAT CON IA + AUTO-DEDUCCIÓN + ANEXOS
          ==================================================================== -->
     <section id="tab-anexos" class="tab-panel">
-      <div class="card">
-        <div class="card-header blue-header">
-          <div class="card-title">🎙️ Asistente de Inteligencia Artificial (Voz / Chat) y Auto-Deducción Técnica</div>
-          <button class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.22);font-weight:700;" onclick="autoDeduceAnnexes(false)">
-            ✨ Deducir y Prellenar Automáticamente desde las Partidas
-          </button>
-        </div>
-        <div class="card-body">
-
-          <!-- OPCIÓN 1: ASISTENTE DE CHAT Y DICTADO A VIVA VOZ CON REDACCIÓN EJECUTIVA IA -->
-          <div class="chat-assistant-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
-              <strong style="font-size:12.8px;color:var(--mt-deep-blue);">
-                🗣️ Platícame a viva voz o escribe de qué trata el proyecto (la IA detectará el Cliente/Proyecto y redactará formalmente Excel, Word y Presentación):
-              </strong>
-              <div style="display:flex;gap:6px;">
-                <button type="button" id="btn-voice-mic" class="btn btn-voice btn-xs" onclick="toggleVoiceDictation()">
-                  🎙️ Hablar / Dictar a Viva Voz
-                </button>
-                <button type="button" class="btn btn-primary btn-xs" onclick="autoDeduceAnnexes(true)">
-                  🚀 Redactar con IA y Llenar las 3 Salidas
-                </button>
-              </div>
-            </div>
-            <textarea id="chat-voice-input" class="form-control" rows="2" placeholder="Haz clic en '🎙️ Hablar / Dictar a Viva Voz' o escribe aquí (ej. 'Suministro de equipos para renovación tecnológica de oficinas, entrega en 4 semanas, armados por paquete de 3 unidades...')"></textarea>
-            <div id="chat-assistant-reply" class="chat-reply-bubble"></div>
-          </div>
-
-          <!-- OPCIÓN 2: SUBIR ARCHIVO DE ANEXO TÉCNICO -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:6px;">
-            <div class="form-group">
-              <label>O Subir Documento de Anexo Técnico (.pdf, .docx, .pptx, .xlsx, .xls, .txt, .md)</label>
-              <div style="display:flex;gap:8px;">
-                <input type="file" id="annex-file-input" class="form-control" accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.csv,.txt,.md" />
-                <select id="annex-target-scope" class="form-control" style="width:185px;">
-                  <option value="all">Aplicar a los 3 formatos</option>
-                  <option value="excel">Solo Notas para Excel</option>
-                  <option value="word">Solo Detalle para Word</option>
-                  <option value="pptx">Solo Detalle Presentación</option>
-                </select>
-                <button class="btn btn-secondary" onclick="uploadAnnexFile()">Procesar Anexo</button>
-              </div>
-            </div>
-            <div class="form-group">
-              <label>Pegar Fragmento de Anexo Técnico</label>
-              <div style="display:flex;gap:8px;align-items:flex-start;">
-                <textarea id="annex-raw-input" class="form-control" rows="2" placeholder="Pega aquí alcances, notas técnicas o requerimientos del anexo..."></textarea>
-                <button class="btn btn-secondary" onclick="processAnnexText()">Extraer a Secciones</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
 
       <!-- 3 PANELES DEDICADOS DE DETALLE POR SALIDA -->
       <div class="annex-grid-3">
@@ -688,7 +693,7 @@
         <div class="card">
           <div class="card-header">
             <div class="card-title">📄 Destino 2: Detalle para el Word</div>
-            <span class="badge-tag badge-word">Hoja Membretada Inter Tight 10pt</span>
+            <span class="badge-tag badge-word">Hoja Membretada Helvetica Neue / Inter Tight</span>
           </div>
           <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
             <div class="form-group">
@@ -881,7 +886,7 @@
             <span class="badge-tag badge-word">Opción de Salida 2</span>
             <h3 style="font-family:var(--font-heading);font-size:18px;margin:6px 0;">Propuesta en Word Membretado (.docx)</h3>
             <p style="font-size:12.5px;color:var(--mt-slate);">
-              Generado sobre la hoja membretada oficial de MTnet (conservando logo vectorial en encabezado y sedes en pie de página), tipografía <strong>Inter Tight Light</strong> (10 pt, <code>#162139</code>), antecedentes, alcance y tabla económica.
+              Generado sobre la hoja membretada oficial de MTnet (conservando logo vectorial en encabezado y sedes en pie de página), títulos en <strong>Helvetica Neue</strong>, cuerpo en <strong>Inter Tight Light</strong> (<code>#162139</code>), antecedentes, alcance, tabla económica y términos comerciales.
             </p>
           </div>
           <div style="display:flex;gap:8px;">
@@ -984,6 +989,24 @@
       </div>
     </section>
 
+    <!-- ====================================================================
+         BLOQUE INFERIOR PERSISTENTE: TÉRMINOS Y CONDICIONES COMERCIALES (WORD)
+         ==================================================================== -->
+    <section class="card" id="commercial-terms-card" style="margin-top:16px;border:1px solid #CBD5E1;box-shadow:0 2px 10px rgba(15,23,42,0.05);">
+      <div class="card-header" style="background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <div class="card-title" style="color:var(--mt-deep-blue);font-size:13.5px;">📜 Términos y Condiciones Comerciales (Word · Default MTnet Editable)</div>
+          <div style="font-size:11px;color:#64748B;">Se incluyen automáticamente al final de la propuesta en Word. Variables dinámicas opcionales: <code>{CREDITO}</code>, <code>{HITOS_PAGO}</code>, <code>{MONEDA}</code>, <code>{CADUCIDAD}</code>.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-xs" onclick="resetDefaultCommercialTerms()" title="Restablecer las cláusulas comerciales estándar de MTnet">
+          ↺ Restaurar Default
+        </button>
+      </div>
+      <div class="card-body" style="padding:12px 16px;">
+        <textarea id="commercial-terms-editor" class="form-control" rows="8" style="font-size:12px;line-height:1.5;color:#162139;" oninput="syncCommercialTermsFromUI()"></textarea>
+      </div>
+    </section>
+
   </main>
 
   <!-- MODAL DE AYUDA Y README OFICIAL MTNET (MANUAL INTEGRAL DE TODA LA APLICACIÓN) -->
@@ -1048,7 +1071,7 @@
           <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:14px;">
             <div style="font-weight:700;color:#1E40AF;margin-bottom:6px;font-size:13px;">🏷️ Nomenclatura Oficial del Folio de Cotización:</div>
             <p style="margin:0 0 10px;font-size:11.5px;color:#1E3A8A;">
-              El folio se calcula automáticamente combinando: <strong>[2 letras Cliente] + [1 letra Mes] + [2 dígitos Día] + [2 dígitos Año] - [1 letra Versión] + [2 dígitos Revisión]</strong>.
+              El folio se calcula <strong>en automático al capturar o cambiar la Empresa / Cliente</strong> combinando: <strong>[2 letras Cliente] + [1 letra Mes] + [2 dígitos Día] + [2 dígitos Año] - [1 letra Versión] + [2 dígitos Revisión]</strong> (conservando la versión/revisión si ya usaste <code>+Rev</code> o <code>+Ver</code>).
             </p>
             <div style="background:#FFFFFF;border:1px solid #93C5FD;border-radius:6px;padding:10px;text-align:center;font-family:var(--font-heading);font-size:17px;font-weight:700;color:#1E40AF;letter-spacing:1px;margin-bottom:10px;">
               [CLI][MES][DÍA][AÑO] - [VER][REV] &nbsp; ➔ &nbsp; <span style="color:#059669;">GEK1826-A01</span>
@@ -1101,15 +1124,27 @@
               </p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
-              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">💵 Moneda, DOF y Cobertura Cambiaria:</div>
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">💵 Moneda, DOF Automático y Cobertura Cambiaria:</div>
               <p style="margin:0;font-size:11.5px;color:#475569;">
-                Permite cotizar en <strong>USD</strong> o <strong>MXN</strong> con Tipo de Cambio oficial del DOF ($18.54). Aplica fórmula corporativa de cobertura: <code>DOF * (1 + 0.015 * Meses)</code>. Las partidas ingresadas en dólares se convierten a pesos y viceversa en tiempo real.
+                Al abrir el Cotizador se actualiza automáticamente el T.C. oficial del DOF. Permite cotizar en <strong>USD</strong> o <strong>MXN</strong> aplicando cobertura cambiaria corporativa y conversión bidireccional de partidas en tiempo real.
               </p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
-              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">📥 Analizador IA de Cotizaciones de Proveedores:</div>
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">🎙️ Asistente IA (4 Salidas) &amp; Captura Libre de Cantidad:</div>
               <p style="margin:0;font-size:11.5px;color:#475569;">
-                Importa cotizaciones en <strong>PDF, Excel, CSV o Word</strong> de Dell, HPE, Cisco o mayoristas. Detecta moneda origen, agrupa descripciones de componentes (CPUs, RAM, GPUs, discos) y sintetiza partidas con sus SKUs correctos sin duplicar ruido.
+                Justo debajo de <em>Datos Generales</em>, dicta o escribe el contexto y presiona <strong>🚀 Redactar con IA y Llenar las 4 Salidas</strong> (o <em>✨ Deducir y Prellenar</em>): verás el indicador <strong>⏳ Procesando...</strong> → <strong>✅ Finalizado (4 salidas)</strong> mientras genera Excel, Word, PPTX y el Resumen Ejecutivo. En la tabla de partidas, la columna <strong>Cant. (96px)</strong> permite escribir libremente cantidades grandes (ej. <code>12500</code>) y confirmar con <code>Enter</code>.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">📊 Resumen Ejecutivo Interno (Dirección):</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Debajo de <strong>GP Global (K11)</strong>, el botón <strong>📊 Resumen Ejecutivo</strong> genera una hoja membretada oficial MTnet con marca de agua roja <strong>CONFIDENCIAL · USO INTERNO</strong>, KPIs (<strong>Costo Total</strong>, <strong>Subtotal Venta</strong>, <strong>Utilidad Bruta</strong> y <strong>Gastos Adicionales</strong>), descripción ejecutiva auto-ajustable de la 4ª salida IA, gráficas de distribución y exportación a WhatsApp/Correo o PDF sin recortes.
+              </p>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
+              <div style="font-weight:700;color:var(--mt-deep-blue);margin-bottom:4px;">📥 Analizador IA &amp; Puente desde Dell Architect:</div>
+              <p style="margin:0;font-size:11.5px;color:#475569;">
+                Importa cotizaciones en <strong>PDF, Excel, CSV o Word</strong> de Dell, HPE, Cisco o mayoristas. Además recibe automáticamente el contexto técnico, BOM base, anexos y Render 3D enviados desde <strong>Dell Architect</strong> (<code>/datacenter?from_dell=1</code>) para asignar aquí costos reales y márgenes GP.
               </p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
@@ -1145,7 +1180,7 @@
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
               <div style="font-weight:700;color:#059669;margin-bottom:4px;">🧠 Deductor Omnicanal de Anexos:</div>
               <p style="margin:0;font-size:11.5px;color:#475569;">
-                La IA analiza de forma conjunta: <strong>1)</strong> el dictado por voz, <strong>2)</strong> los cuadros de texto que ya hayas llenado, <strong>3)</strong> el anexo técnico en PDF/Word subido y <strong>4)</strong> las partidas cotizadas, generando automáticamente los textos de Excel, Word y PPTX.
+                La IA analiza de forma conjunta: <strong>1)</strong> el dictado por voz, <strong>2)</strong> los cuadros de texto que ya hayas llenado, <strong>3)</strong> el anexo técnico en PDF/Word subido y <strong>4)</strong> las partidas cotizadas, generando automáticamente las <strong>4 salidas</strong>: Excel, Word, PPTX y Resumen Ejecutivo interno.
               </p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:12px;">
@@ -1163,7 +1198,7 @@
           </div>
 
           <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:10px;font-size:11.5px;color:#14532D;">
-            <strong>Módulos Redactados:</strong> <strong>Notas de Excel</strong> (Tiempo de entrega, supuestos y 3 hitos de pago: 40% anticipo, 40% contra entrega, 20% finiquito) · <strong>Detalle para Word</strong> (Antecedentes, Alcance técnico y Justificación en callout box) · <strong>Presentación PPTX</strong> (Situación actual, solución propuesta y pilares de arquitectura).
+            <strong>4 Salidas Redactadas:</strong> <strong>1) Notas de Excel</strong> (Tiempo de entrega, supuestos y hitos de pago) · <strong>2) Detalle para Word</strong> (Antecedentes, Alcance técnico y Justificación) · <strong>3) Presentación PPTX</strong> (Situación actual, solución y pilares) · <strong>4) Resumen Ejecutivo</strong> (Propósito y alcance del proyecto para el equipo y Dirección).
           </div>
         </div>
 
@@ -1261,7 +1296,7 @@
             </div>
             <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
               <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">5</span>
-              <span><strong>Redactar Anexos Técnicos:</strong> Dicta por voz o pega el anexo. La IA deducirá notas, antecedentes y justificación en tono formal afirmativo MTnet.</span>
+              <span><strong>Redactar 4 Salidas con IA:</strong> En el Asistente IA debajo de Datos Generales, dicta o escribe el contexto y presiona <em>"🚀 Redactar con IA y Llenar las 4 Salidas"</em> (verás <code>⏳ Procesando...</code> y <code>✅ Finalizado</code>).</span>
             </div>
             <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
               <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">6</span>
@@ -1269,6 +1304,10 @@
             </div>
             <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
               <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">7</span>
+              <span><strong>Revisar Resumen Ejecutivo Interno (Opcional):</strong> Presiona <strong>📊 Resumen Ejecutivo</strong> debajo de GP Global para copiar o imprimir en PDF el resumen confidencial con gráficas para Dirección.</span>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E0F2FE;border-radius:6px;padding:8px 12px;display:flex;align-items:center;gap:10px;">
+              <span style="font-weight:800;background:#0284C7;color:#FFFFFF;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">8</span>
               <span><strong>Guardar y Descargar:</strong> Guarda en base de datos con <em>"💾 Guardar Proyecto"</em> y descarga tus tres entregables listos para el cliente.</span>
             </div>
           </div>
@@ -1321,7 +1360,8 @@
 
   <div id="toast" class="toast-banner"></div>
 
-  <script src="/assets/auth.js?v=20261203_v5" onerror="this.src='auth.js?v=20261203_v5'"></script>
-  <script src="/assets/app.js?v=20261203_v21" onerror="this.src='app.js?v=20261203_v21'"></script>
+  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
+  <script src="/assets/app.js?v=20261210_v32" onerror="this.src='app.js?v=20261210_v32'"></script>
+  <script src="/assets/exec_approval.js?v=20261210_v8" onerror="this.src='exec_approval.js?v=20261210_v8'"></script>
 </body>
 </html>

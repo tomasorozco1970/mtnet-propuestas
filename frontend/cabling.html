@@ -289,9 +289,9 @@
             <!-- PANEL MODO CON PLANO -->
             <div id="panel-mode-plan" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:12px;">
               <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-                <input type="file" id="scs-plan-file" accept=".pdf,.dxf,.dwg,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="handlePlanUpload(event)">
+                <input type="file" id="scs-plan-file" accept=".pdf,.dxf,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="handlePlanUpload(event)">
                 <button type="button" class="btn btn-outline" onclick="document.getElementById('scs-plan-file').click()" style="padding:8px 14px;font-size:12px;display:inline-flex;align-items:center;gap:6px;background:#FFFFFF;">
-                  <span>📁</span> Subir Plano (PDF / DXF / PNG / JPG)
+                  <span>📁</span> Subir Plano (PDF / DXF / PNG / JPG — convierte DWG a DXF o PDF)
                 </button>
                 <div id="pdf-page-controls" style="display:none;align-items:center;gap:6px;font-size:11.5px;">
                   <span>Página:</span>
@@ -417,9 +417,9 @@
 
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
               <button class="btn btn-primary" id="btn-generate-narrative" onclick="generateTechnicalNarrative()" style="padding:9px 20px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg, #0284C7, #0369A1);">
-                <span>⚡ Generar / Mejorar Narrativa Técnica Oficial (Word y PPTX)</span>
+                <span>⚡ Redactar con IA y Llenar las 4 Salidas (Excel, Word, PPTX y Resumen Ejecutivo)</span>
               </button>
-              <span id="narrative-status-pill" style="font-size:11.5px;color:#059669;font-weight:600;display:none;">✓ Narrativa técnica sincronizada con Word y PPTX</span>
+              <span id="narrative-status-pill" style="display:none;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;">⏳ Procesando...</span>
             </div>
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px;padding-top:10px;border-top:1px dashed #CBD5E1;">
@@ -581,9 +581,11 @@
             <button type="button" class="tool-btn" id="tool-obstacle" onclick="setTool('obstacle')">🧱 Columna / Muro</button>
             <button type="button" class="tool-btn" id="tool-tray" onclick="setTool('tray')" title="Dibuja pasillo/columna vertebral de escalerilla a 90° en los corredores del plano">🛤️ Trazar Escalerilla</button>
             <button type="button" class="tool-btn" id="tool-edit_tray" onclick="setTool('edit_tray')">✂️ Ajustar Tramos</button>
+            <button type="button" class="tool-btn" id="btn-scs-delete-sel" onclick="deleteSelectedCanvasItem()" disabled style="color:#DC2626;border-color:#FCA5A5;background:#FEF2F2;opacity:0.45;" title="Eliminar el nodo, gabinete, columna o escalerilla seleccionada (o presiona Supr)">🗑️ Borrar Selección</button>
           </div>
 
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span id="scs-scale-badge" style="padding:3px 9px;border-radius:12px;font-size:11px;font-weight:700;background:#FEF3C7;color:#92400E;">Sin calibrar</span>
             <!-- CONTROLES DE ZOOM DEL PLANO -->
             <div style="display:inline-flex;align-items:center;gap:3px;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:6px;padding:2px 6px;">
               <button type="button" class="btn btn-secondary btn-xs" onclick="zoomCanvasBy(0.8)" title="Alejar (-)" style="padding:2px 7px;font-weight:700;">➖</button>
@@ -594,6 +596,12 @@
             <button type="button" id="btn-finish-tray" class="btn btn-secondary btn-xs" onclick="finishActiveTray()" style="display:none;padding:6px 10px;background:#EFF6FF;border-color:#3B82F6;color:#1D4ED8;font-weight:700;">✓ Terminar Escalerilla</button>
             <button type="button" id="btn-clear-manual-tray" class="btn btn-outline btn-xs" onclick="clearManualTrays()" style="display:none;padding:6px 9px;font-size:11px;">🧹 Auto-Troncal</button>
             <button type="button" class="btn btn-outline btn-xs" onclick="clearPlanItems()" style="padding:6px 10px;font-size:11.5px;">🗑️ Limpiar Nodos</button>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:4px 8px;cursor:pointer;" title="Verifica vigencia y diámetro real de cables/jacks en hojas técnicas antes de calcular el BOM">
+              <input type="checkbox" id="scs-verify-before-design"> 🔍 Verificar fichas antes
+            </label>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="openScsAgentsModal()" style="padding:7px 12px;font-size:11.5px;font-weight:700;background:#0F172A;color:#FFFFFF;border-color:#334155;">
+              🤖 Consorcio Multiagente
+            </button>
             <button type="button" class="btn btn-primary btn-xs" onclick="calculateRoutingAndBOM()" style="padding:7px 14px;font-size:12px;font-weight:700;background:linear-gradient(135deg, #059669, #0D9488);">
               ⚡ Ejecutar Agentes y Cerrar BOM
             </button>
@@ -624,6 +632,11 @@
             <span id="live-canvas-metrics" style="color:var(--mt-deep-blue);font-weight:700;background:#EFF6FF;padding:3px 8px;border-radius:5px;border:1px solid #BFDBFE;">
               0 nodos · 0 puertos · Charola: 0.0 m
             </span>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:4px;">
+          <div id="scs-tool-hint" style="flex:1;min-width:260px;font-size:11.5px;color:#0369A1;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:6px 10px;">
+            👆 Haz clic en cualquier <strong>nodo</strong>, <strong>gabinete</strong>, <strong>columna</strong> o <strong>escalerilla</strong> para moverlo, editarlo o borrarlo (<kbd>Supr</kbd> o 🗑️ Borrar Selección).
           </div>
         </div>
       </div>
@@ -677,6 +690,7 @@
           <span class="agent-pill">👷 Agente 1: Cobre TIA-568</span>
           <span class="agent-pill">📐 Agente 2: Canalizaciones TIA-569</span>
           <span class="agent-pill" style="background:#FEF3C7;color:#B45309;border-color:#FCD34D;">⚡ Agente 3: Fibra MPO Data Center</span>
+          <button type="button" class="btn btn-secondary btn-xs" onclick="openScsAgentsModal(true)" style="padding:4px 10px;font-size:11px;font-weight:700;background:#0F172A;color:#FFFFFF;border-color:#334155;">🤖 Ver Consorcio &amp; Fichas</button>
         </div>
 
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -827,7 +841,7 @@
                     <th id="th-col-vendor" style="width:65px;">Marca</th>
                     <th id="th-col-desc" style="width:210px;">Descripción / Especificaciones</th>
                     <th id="th-col-sku" style="width:80px;">Núm. Parte</th>
-                    <th id="th-col-qty" style="width:42px;text-align:center;">Cant.</th>
+                    <th id="th-col-qty" style="width:96px;min-width:96px;text-align:center;">Cant.</th>
                     <th id="th-col-unit" style="width:40px;text-align:center;">Unid.</th>
                     <th id="th-col-price" style="width:84px;text-align:right;">P. Unit. (USD)</th>
                     <th id="th-col-amount" style="width:92px;text-align:right;">Monto (USD)</th>
@@ -861,6 +875,17 @@
             </summary>
             <div id="bom-traceability-body" style="padding:12px 14px;font-size:11.5px;color:#334155;">
               Ejecuta el cálculo en el Paso 2 para ver exactamente los enlaces, distancias horizontales/verticales y tramos de charola compartida que alimentaron el BOM.
+            </div>
+          </details>
+
+          <!-- 3C. FICHAS TÉCNICAS OFICIALES DE LA SOLUCIÓN -->
+          <details id="scs-official-links-details" class="card" style="margin-bottom:0;border:1px solid #BFDBFE;background:#FFFFFF;" open>
+            <summary style="cursor:pointer;padding:10px 14px;background:#EFF6FF;font-family:var(--font-heading);font-weight:700;font-size:12.5px;color:var(--mt-deep-blue);display:flex;justify-content:space-between;align-items:center;">
+              <span>📚 Fichas Técnicas Oficiales de la Solución (Cableado, Conectividad y Canalización)</span>
+              <span id="scs-links-summary-pill" style="font-size:11px;font-weight:700;color:#1E40AF;">Pendiente</span>
+            </summary>
+            <div id="scs-official-links-body" style="padding:12px 14px;font-size:11.5px;color:#334155;">
+              Ejecuta el cálculo en el Paso 2 o presiona «Verificar Fichas» para visualizar los enlaces oficiales de los SKUs cotizados.
             </div>
           </details>
 
@@ -1073,6 +1098,9 @@
                 </div>
                 <div class="gp-val" id="sum-gp-pct" style="font-size:17px;">0.0%</div>
               </div>
+              <button type="button" id="btn-exec-approval" onclick="openExecApprovalModal()" style="width:100%;margin-top:7px;padding:6px 8px;border-radius:7px;border:1px solid #002781;background:#EFF6FF;color:#002781;font-size:11.2px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;" title="Genera un resumen ejecutivo corto con gráficas del proyecto">
+                📊 Resumen Ejecutivo
+              </button>
             </div>
           </div>
 
@@ -1339,6 +1367,24 @@
       </div>
     </section>
 
+    <!-- ====================================================================
+         BLOQUE INFERIOR PERSISTENTE: TÉRMINOS Y CONDICIONES COMERCIALES (WORD)
+         ==================================================================== -->
+    <section class="card" id="commercial-terms-card" style="margin-top:16px;border:1px solid #CBD5E1;box-shadow:0 2px 10px rgba(15,23,42,0.05);">
+      <div class="card-header" style="background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <div class="card-title" style="color:var(--mt-deep-blue);font-size:13.5px;">📜 Términos y Condiciones Comerciales (Word · Default MTnet Editable)</div>
+          <div style="font-size:11px;color:#64748B;">Se incluyen automáticamente al final de la propuesta en Word. Variables dinámicas opcionales: <code>{CREDITO}</code>, <code>{HITOS_PAGO}</code>, <code>{MONEDA}</code>, <code>{CADUCIDAD}</code>.</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-xs" onclick="resetDefaultCommercialTerms()" title="Restablecer las cláusulas comerciales estándar de MTnet">
+          ↺ Restaurar Default
+        </button>
+      </div>
+      <div class="card-body" style="padding:12px 16px;">
+        <textarea id="commercial-terms-editor" class="form-control" rows="8" style="width:100%;font-size:12px;line-height:1.5;color:#162139;box-sizing:border-box;" oninput="syncCommercialTermsFromUI()"></textarea>
+      </div>
+    </section>
+
   </main>
 
   <!-- MODAL DE REVISIÓN DE COTIZACIONES DE MAYORISTA (ANTES DE SOBRESCRIBIR BOM) -->
@@ -1433,7 +1479,7 @@
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:10px;margin-bottom:12px;">
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:11px;">
               <strong style="color:var(--mt-blue);">✨ Nuevo</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Reinicia plano, nodos, BOM y textos previos para comenzar un estudio limpio sin perder tipo de cambio ni reglas GP.</p>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Reinicia plano, nodos, BOM y textos previos para comenzar un estudio limpio manteniendo el <strong>T.C. DOF automático</strong> (actualizado al abrir la app) y reglas GP.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:11px;">
               <strong style="color:#059669;">💾 Guardar / 📂 Abrir</strong>
@@ -1471,16 +1517,16 @@
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:10px;margin-bottom:10px;">
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>✋ Manita, Zoom (+ / − / Rueda) &amp; Editar</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Haz zoom con la rueda del mouse o botones <strong>+ / −</strong>, usa <strong>✋ Manita</strong> (o <code>Espacio + arrastrar</code>) para desplazarte por planos PDF/CAD grandes y arrastra elementos con <strong>👆 Mover / Editar</strong>.</p>
+              <strong>✋ Manita, Seleccionar/Borrar &amp; Zoom</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Haz zoom con la rueda o <strong>+ / −</strong>, desplázate con <strong>✋ Manita</strong>, arrastra con <strong>👆 Mover / Editar</strong> o selecciona cualquier nodo, gabinete, columna o tramo de escalerilla para eliminarlo con <strong>🗑️ / <code>Supr</code></strong>.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>🛤️ Trazar Escalerilla Troncal + Ramales 90°</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Dibuja la trayectoria ortogonal por pasillos (con <strong>doble clic</strong> cierras el tramo) o deja el cálculo <strong>Spine Automático</strong>: la escalerilla corre por el pasillo y cada nodo se deriva en escuadra a 90°.</p>
+              <strong>🛤️ Trazar Escalerilla &amp; Backbone MDF↔IDF</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Dibuja trayectoria ortogonal o deja el Spine automático. Al ubicar <strong>MDF + IDF/TE</strong>, se conecta automáticamente el <strong>backbone de fibra óptica OM4/OS2/MPO</strong> entre gabinetes con cálculo métrico.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
-              <strong>📏 Calibrar Escala (2 pts)</strong>
-              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Marca el Punto A y Punto B de una medida conocida en tu plano e ingresa los metros reales para habilitar el cierre exacto del BOM.</p>
+              <strong>📏 Escalar Unificado (2 pts)</strong>
+              <p style="margin:4px 0 0;font-size:11.5px;color:#475569;">Marca Punto A y Punto B con vista previa en vivo en metros (mismo estándar que CCTV) para habilitar el cierre exacto del BOM.</p>
             </div>
             <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
               <strong>🗄️ Poner MDF / IDF / TE</strong>
@@ -1509,9 +1555,10 @@
             💰 4. Paso 3: Cotizador (Misma Vista TI), Mayoristas con Revisión y Trazabilidad BOM
           </div>
           <ul style="margin:0;padding-left:18px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
-            <li><strong>Distribución de 2 Columnas Igual a TI &amp; Switch de Marca:</strong> A la izquierda ves Datos Generales, Cotizaciones, Partidas y Viáticos; a la derecha quedan fijos Resumen Financiero (J1:K11), Márgenes GP, Tarifas y T.C. DOF. Arriba conmutas marcas entre <strong>Panduit / Siemon / CommScope</strong> y <strong>Charofil / Cablofil</strong>.</li>
+            <li><strong>Distribución de 2 Columnas Igual a TI &amp; Switch de Marca:</strong> A la izquierda ves Datos Generales, Cotizaciones, Partidas y Viáticos; a la derecha quedan fijos Resumen Financiero (J1:K11), Márgenes GP, Tarifas y T.C. DOF automático. Arriba conmutas marcas entre <strong>Panduit / Siemon / CommScope</strong> y <strong>Charofil / Cablofil</strong>.</li>
             <li><strong>Subir Archivos o Pegar Texto con Vista Previa:</strong> Sube archivos (<code>.pdf</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.docx</code>) o pega texto de correo/WhatsApp. Antes de tocar tu BOM ni guardar nada en histórico, se abre una <strong>tabla de revisión</strong> con <em>SKU, unidad, moneda, vigencia y variación de costo</em> para que selecciones qué aplicar.</li>
-            <li><strong>Auditoría de Ingeniería (<code>📐 Origen</code> + Desglose por Enlace y Tramo):</strong> Cada partida explica de qué metraje y fórmula salió, y debajo puedes abrir el desglose enlace por enlace (con variación <code>Δ</code> al ajustar escalerillas) y tramo único de charola.</li>
+            <li><strong>Folio Automático, Captura Libre de Cantidad y Resumen Ejecutivo:</strong> Al cambiar la <em>Empresa / Cliente</em>, el folio se recalcula en automático manteniendo la revisión. La columna <strong>Cant. (96px)</strong> permite escribir cifras grandes libremente y confirmar con <code>Enter</code>. Debajo de <strong>GP Global (K11)</strong>, el botón <strong>📊 Resumen Ejecutivo</strong> genera el reporte interno membretado con marca de agua <strong>CONFIDENCIAL · USO INTERNO</strong>, <em>Gastos Adicionales</em> y gráficas.</li>
+            <li><strong>Auditoría de Ingeniería (<code>📐 Origen</code> + Backbone MDF↔IDF + Fichas Oficiales):</strong> Cada partida explica su fórmula de origen, puedes revisar el desglose por enlace horizontal, los enlaces troncales <strong>MDF ↔ IDF</strong> de fibra óptica y las ligas directas en el panel <strong>📚 Fichas Técnicas Oficiales</strong> alimentado por la BD Vectorial.</li>
           </ul>
         </div>
 
@@ -1528,12 +1575,13 @@
 
         <div id="cabling-sec-6" style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;padding:16px;">
           <div style="font-family:var(--font-heading);font-weight:700;font-size:14.5px;color:#166534;margin-bottom:8px;">
-            🤖 6. Qué calcula cada Agente de Ingeniería SCS
+            🤖 6. Qué ejecuta el Consorcio Multiagente SCS y la BD Vectorial
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:10px;font-size:11.5px;color:#14532D;">
-            <div><strong>👷 Agente 1 · Cobre TIA-568:</strong> Cajas de cable 305 m, jacks RJ45, placas frontales, patch cords, paneles de parcheo y remate/certificación.</div>
-            <div><strong>📐 Agente 2 · Canalizaciones TIA-569:</strong> Escalerilla de malla por tramos de 3 m, trapecios de suspensión, kits de unión, curvas T/90°, bajantes y aterrizaje.</div>
-            <div><strong>⚡ Agente 3 · Fibra MPO Data Center:</strong> Troncales pre-conectorizadas OM4/OS2, casetes MPO-LC y distribuidores ópticos cuando se habilita backbone.</div>
+            <div><strong>👷 Agente 1 · Catálogo &amp; Cobre TIA-568:</strong> Verifica SKUs oficiales (caché 30 días en GCS) y calcula cable 305 m, jacks, placas, patch cords y paneles.</div>
+            <div><strong>📐 Agente 2 · Normativa TIA-569 / 607:</strong> Valida relleno 40%/50% con OD real, escalerilla de 3 m, trapecios, uniones, curvas, bajantes y puesta a tierra.</div>
+            <div><strong>⚡ Agente 3 · Fibra Backbone MDF↔IDF:</strong> Traza enlaces ópticos OM4/OS2/MPO entre MDF e IDFs/TEs, distribuidores y casetes.</div>
+            <div><strong>🧠 Agente 4 · Director + BD Vectorial:</strong> Audita riesgos de norma (enlaces &gt;90 m), actualiza estándares TIA/BICSI e indexa PDFs oficiales en la base vectorial semántica.</div>
           </div>
         </div>
       </div>
@@ -1544,7 +1592,81 @@
     </div>
   </div>
 
-  <script src="/assets/auth.js?v=20261203_v5" onerror="this.src='auth.js?v=20261203_v5'"></script>
-  <script src="/assets/cabling.js?v=20261204_v24"></script>
+  <!-- MODAL: CONSORCIO MULTIAGENTE Y VERIFICADOR DE FICHAS TÉCNICAS SCS -->
+  <div id="modal-scs-agents" style="display:none;position:fixed;inset:0;background:rgba(10,17,40,0.72);backdrop-filter:blur(4px);z-index:9998;align-items:center;justify-content:center;padding:20px;">
+    <div style="background:#FFFFFF;border-radius:14px;max-width:980px;width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.35);">
+      <div style="background:#0A1128;color:#FFFFFF;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div>
+          <h3 style="margin:0;font-family:var(--font-heading);font-size:16px;">🤖 Consorcio Multiagente &amp; Verificador de Fichas Técnicas SCS</h3>
+          <div style="font-size:11.5px;color:#94A3B8;margin-top:2px;">ANSI/TIA-568.2-D · TIA-569-E · TIA-607-D · Caché + BD Vectorial Semántica + Gemini Search</div>
+        </div>
+        <button type="button" onclick="closeScsAgentsModal()" style="border:none;background:rgba(255,255,255,0.14);color:#FFFFFF;border-radius:6px;padding:6px 10px;font-weight:700;cursor:pointer;">✕</button>
+      </div>
+      <div style="padding:16px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" onclick="runScsDatasheetCheck(false)" class="btn btn-secondary btn-xs" style="padding:7px 12px;font-weight:700;background:#EFF6FF;color:#1E40AF;border-color:#93C5FD;">🔍 Verificar Fichas (Caché/Web)</button>
+            <button type="button" onclick="runScsDatasheetCheck(true)" class="btn btn-secondary btn-xs" style="padding:7px 12px;font-weight:700;">🔄 Forzar Actualización Web</button>
+            <button type="button" onclick="refreshScsStandardsVectors()" class="btn btn-secondary btn-xs" style="padding:7px 12px;font-weight:700;background:#ECFDF5;color:#065F46;border-color:#6EE7B7;">📚 Actualizar Estándares (TIA/BICSI)</button>
+            <button type="button" onclick="runScsMultiAgentReview(false)" class="btn btn-primary btn-xs" style="padding:7px 14px;font-weight:700;background:#059669;border-color:#059669;">⚡ Ejecutar Consorcio Multiagente</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span id="scs-vector-stats-badge" style="font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;background:#ECFDF5;color:#065F46;">🧠 BD Vectorial: —</span>
+            <span id="scs-agent-verdict-badge" style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:6px;background:#F1F5F9;color:#334155;">En espera</span>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F8FAFC;border:1px dashed #93C5FD;border-radius:8px;padding:7px 10px;">
+          <span style="font-size:11px;font-weight:700;color:#1E3A8A;">🧠 Subir PDF/Manual oficial SCS a BD Vectorial:</span>
+          <input type="file" id="scs-vector-doc-file" accept=".pdf,.txt,.md,.html,.htm" style="flex:1;min-width:170px;font-size:11px;">
+          <button type="button" onclick="uploadScsVectorDoc()" class="btn btn-secondary btn-xs" style="padding:5px 10px;font-weight:700;background:#0F172A;color:#FFFFFF;border-color:#0F172A;">📥 Indexar a BD Vectorial</button>
+          <span id="scs-vector-upload-status" style="font-size:11px;color:#475569;"></span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+          <div id="scs-card-catalog" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">📦 Agente 1: Catálogo &amp; Fichas</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+          <div id="scs-card-standards" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">📐 Agente 2: Normativa TIA-568/569</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+          <div id="scs-card-commercial" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">💰 Agente 3: Costos &amp; Distribuidores</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+          <div id="scs-card-chief" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">📑 Director Técnico SCS</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+        </div>
+
+        <div id="scs-agent-terminal" style="background:#0F172A;color:#E2E8F0;font-family:monospace;font-size:11.5px;border-radius:8px;padding:12px;max-height:190px;overflow-y:auto;line-height:1.5;">
+          <div style="color:#94A3B8;">Consola lista. Presiona "Verificar Fichas" o "Ejecutar Consorcio Multiagente".</div>
+        </div>
+
+        <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="scs-refinement-input" placeholder="Refinamiento previo al BOM (ej. 'Cat6A', 'Siemon', 'OM4', 'charola 300mm', 'mover nodos a IDF-02')..." style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;">
+            <button type="button" onclick="proposeScsRefinement()" class="btn btn-secondary btn-xs" style="padding:7px 12px;font-weight:700;background:#0F172A;color:#FFFFFF;border-color:#0F172A;">🔍 Previsualizar Cambios</button>
+            <button type="button" id="btn-scs-undo" onclick="undoScsRefinement()" disabled class="btn btn-secondary btn-xs" style="padding:7px 10px;font-weight:700;">↩ Deshacer</button>
+          </div>
+          <div id="scs-refinement-diff-box" style="display:none;margin-top:8px;background:#FFFBEB;border:1px solid #F59E0B;border-radius:6px;padding:9px;font-size:11.5px;"></div>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:700;color:#0A1128;margin-bottom:6px;">📋 Estado de Hojas Técnicas (SKUs Activos del Proyecto)</div>
+          <div id="scs-datasheet-table-wrap" style="max-height:200px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:8px;font-size:11.5px;">
+            <div style="padding:10px;color:#64748B;">Sin verificación ejecutada en esta sesión aún.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
+  <script src="/assets/cabling.js?v=20261210_v37"></script>
+  <script src="/assets/exec_approval.js?v=20261210_v8" onerror="this.src='exec_approval.js?v=20261210_v8'"></script>
 </body>
 </html>

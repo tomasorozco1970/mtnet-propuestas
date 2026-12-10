@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MTnet CCTV Studio — Ingeniería Automática DORI, Almacenamiento y Motor Financiero MTnet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261208_v3" onerror="this.href='styles.css?v=20261208_v3'">
+  <style>
+    .cctv-step-nav {
+      display: flex;
+      background: #FFFFFF;
+      border-bottom: 1px solid #CBD5E1;
+      padding: 0 24px;
+      gap: 10px;
+      overflow-x: auto;
+      align-items: center;
+    }
+    .cctv-step-btn {
+      padding: 13px 16px;
+      font-family: var(--font-heading);
+      font-size: 13px;
+      font-weight: 700;
+      color: #64748B;
+      background: none;
+      border: none;
+      border-bottom: 3px solid transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .cctv-step-btn.active { color: #0284C7; border-bottom-color: #0284C7; }
+    .cctv-step-btn span.num {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: #E2E8F0; color: #475569;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+    }
+    .cctv-step-btn.active span.num { background: #0284C7; color: #FFFFFF; }
+    .cctv-layout-2col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 375px;
+      gap: 14px;
+      align-items: start;
+    }
+    .fin-layout-2col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 335px;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 1180px) {
+      .cctv-layout-2col, .fin-layout-2col { grid-template-columns: 1fr; }
+    }
+    .canvas-container {
+      position: relative;
+      background: #0B132B;
+      border: 1px solid #CBD5E1;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: inset 0 2px 8px rgba(0,0,0,0.4);
+    }
+    #cctv-canvas { display: block; cursor: crosshair; background: #0F172A; }
+    .tool-btn {
+      background: #F1F5F9; color: #1E293B; border: 1px solid #CBD5E1;
+      border-radius: 6px; padding: 6px 10px; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: all 0.15s ease;
+    }
+    .tool-btn:hover { background: #E2E8F0; }
+    .tool-btn.active { background: #0284C7; color: #FFFFFF; border-color: #0284C7; box-shadow: 0 2px 6px rgba(2,132,199,0.28); }
+    .brand-pill {
+      background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1;
+      border-radius: 6px; padding: 6px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .brand-pill.active { background: #0284C7; color: #FFFFFF; border-color: #0284C7; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+    .kpi-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px; padding: 9px 11px; }
+    .kpi-label { font-size: 10.5px; font-weight: 700; color: #64748B; text-transform: uppercase; }
+    .kpi-val { font-family: var(--font-heading); font-size: 17px; font-weight: 700; color: #0F172A; margin-top: 2px; }
+    .badge-ok { background: #DCFCE7; color: #166534; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .badge-warn { background: #FEF3C7; color: #92400E; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .badge-muted { background: #E2E8F0; color: #475569; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7);
+      z-index: 9999; display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-card {
+      background: #FFFFFF; border-radius: 12px; max-width: 720px; width: 100%;
+      max-height: 90vh; overflow-y: auto; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+    }
+  </style>
+</head>
+<body style="background:#F1F5F9;min-height:100vh;display:flex;flex-direction:column;margin:0;">
+
+  <!-- BARRA SUPERIOR -->
+  <header style="background:var(--mt-deep-blue);color:#FFFFFF;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);flex-wrap:wrap;gap:10px;">
+    <div style="display:flex;align-items:center;gap:14px;">
+      <a href="/portal" style="text-decoration:none;background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.2);padding:6px 12px;border-radius:6px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+        <span>🏠</span> Portada
+      </a>
+      <div style="width:1px;height:22px;background:rgba(255,255,255,0.2);"></div>
+      <div>
+        <div style="font-family:var(--font-heading);font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
+          <span>📹</span> MTnet CCTV Studio
+          <span style="font-size:11px;background:#0284C7;color:#FFFFFF;padding:2px 8px;border-radius:12px;font-weight:600;">Experto IEC 62676-4 · Genetec · Axis · Dell</span>
+        </div>
+        <div style="font-size:11px;color:#94A3B8;">Marca tus áreas en plano o croquis → Ingeniería Automática DORI, Almacenamiento RAID y Matriz SCJ2926-A01</div>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button type="button" onclick="openCustomModelModal()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 11px;font-size:11.5px;font-weight:700;cursor:pointer;">📷 Modelos Propios</button>
+      <button type="button" onclick="confirmNewCctvProject()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">✨ Nuevo</button>
+      <button type="button" onclick="openSavedCctvProjects()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">📂 Abrir</button>
+      <button type="button" onclick="saveCurrentCctvProject()" style="background:#0284C7;color:#FFFFFF;border:1px solid #38BDF8;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">💾 Guardar</button>
+      <a href="/cabling" style="text-decoration:none;background:rgba(16,185,129,0.25);color:#6EE7B7;border:1px solid rgba(16,185,129,0.4);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;">🔌 Cableado</a>
+      <a href="/datacenter" style="text-decoration:none;background:linear-gradient(135deg, #0057FE, #0284C7);color:#FFFFFF;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;">🏢 Cotizador TI</a>
+    </div>
+  </header>
+
+  <!-- NAVEGACIÓN 4 PASOS -->
+  <nav class="cctv-step-nav">
+    <button class="cctv-step-btn active" onclick="goToCctvStep(1)" id="cctv-step-btn-1">
+      <span class="num">1</span> Paso 1: Requerimientos, Retención &amp; Plano/Croquis
+    </button>
+    <button class="cctv-step-btn" onclick="goToCctvStep(2)" id="cctv-step-btn-2">
+      <span class="num">2</span> Paso 2: Marcar Áreas &amp; Ingeniería Automática
+    </button>
+    <button class="cctv-step-btn" onclick="goToCctvStep(3)" id="cctv-step-btn-3">
+      <span class="num">3</span> Paso 3: Almacenamiento, Descuentos &amp; Cotizador MTnet
+    </button>
+    <button class="cctv-step-btn" onclick="goToCctvStep(4)" id="cctv-step-btn-4">
+      <span class="num">4</span> Paso 4: Plano Formal, Render 3D &amp; Entregables
+    </button>
+  </nav>
+
+  <main style="padding:16px 20px;flex:1;max-width:1620px;margin:0 auto;width:calc(100% - 40px);box-sizing:border-box;">
+
+    <!-- ==================== PASO 1: CUESTIONARIO DE INGENIERÍA & PLANO ==================== -->
+    <section id="cctv-step-1">
+      <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:18px;margin-bottom:18px;">
+        <!-- Cuestionario Consultivo -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:16px;color:var(--mt-deep-blue);margin:0 0 6px;">🧠 Paso 1 · ¿Qué necesita el cliente? (Cuestionario de Ingeniería)</h3>
+          <p style="font-size:12px;color:#64748B;margin:0 0 14px;">Con estos datos el sistema recomendará automáticamente los modelos de cámara, lentes, conectividad y almacenamiento.</p>
+
+          <!-- Escenario -->
+          <div style="margin-bottom:14px;">
+            <label style="font-size:11.5px;font-weight:700;color:#334155;display:block;margin-bottom:6px;">1. ¿Es planta nueva o ampliación sobre un CCTV que ya tienen?</label>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="btn-mode-new-plant" class="brand-pill active" onclick="setProjectMode('new_plant')" style="flex:1;padding:9px;">🏭 Planta Nueva (Estándar Axis + Genetec + Dell)</button>
+              <button type="button" id="btn-mode-expansion" class="brand-pill" onclick="setProjectMode('expansion')" style="flex:1;padding:9px;">🔄 Ampliación sobre CCTV Existente</button>
+            </div>
+            <div id="mode-hint-box" style="font-size:11.5px;color:#0369A1;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:7px;padding:8px 10px;margin-top:8px;">
+              🏭 <strong>Planta Nueva:</strong> Proponemos cámaras Axis, plataforma Genetec Security Center base + licencias, servidor Dell PowerEdge / Streamvault y red PoE+ / fibra según distancias.
+            </div>
+          </div>
+
+          <!-- Marcas y Plataforma -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px;">
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#334155;">2. Marca de Cámaras a proponer / existente:</label>
+              <select id="pref-camera-brand" onchange="onCameraBrandOrVmsChange()" style="width:100%;padding:8px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px;box-sizing:border-box;">
+                <option value="Axis" selected>Axis Communications (Estándar Enterprise)</option>
+                <option value="Avigilon">Avigilon (Motorola Solutions)</option>
+                <option value="Dahua">Dahua WizMind / WizSense</option>
+                <option value="Hanwha Vision">Hanwha Vision (Wisenet)</option>
+                <option value="Bosch">Bosch Security Systems</option>
+                <option value="Hikvision">Hikvision DarkFighter / AcuSense</option>
+                <option value="Otro">Otro (Escribir marca y buscar hojas técnicas)</option>
+              </select>
+              <div id="box-camera-brand-custom" style="display:none;margin-top:6px;">
+                <input type="text" id="pref-camera-brand-custom" placeholder="Marca personalizada (ej. Pelco, Uniview, i-PRO, Vivotek)..." oninput="syncStoragePrefsFromStep1()" style="width:100%;padding:7px 9px;border:1.5px solid #0284C7;border-radius:6px;font-size:12px;background:#F0F9FF;box-sizing:border-box;">
+              </div>
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:700;color:#334155;">3. Plataforma VMS:</label>
+              <select id="pref-vms-platform" onchange="onCameraBrandOrVmsChange()" style="width:100%;padding:8px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12.5px;box-sizing:border-box;">
+                <option value="genetec" selected>Genetec Security Center (Omnicast)</option>
+                <option value="axis_acs">VMS de Axis — Axis Camera Station Pro</option>
+                <option value="avigilon_unity">VMS de Avigilon — Unity Video (ACC)</option>
+                <option value="dahua_dss">VMS de Dahua — DSS Pro</option>
+                <option value="hanwha_wave">Hanwha Wisenet WAVE</option>
+                <option value="milestone_xprotect">Milestone XProtect</option>
+                <option value="otro">Otro VMS (Escribir plataforma y buscar solución)</option>
+              </select>
+              <div id="box-vms-custom" style="display:none;margin-top:6px;">
+                <input type="text" id="pref-vms-custom" placeholder="VMS personalizado (ej. Bosch BVMS, NX Witness, Luxriot, Verkada)..." oninput="syncStoragePrefsFromStep1()" style="width:100%;padding:7px 9px;border:1.5px solid #0284C7;border-radius:6px;font-size:12px;background:#F0F9FF;box-sizing:border-box;">
+              </div>
+              <select id="pref-vms-mode" onchange="syncStoragePrefsFromStep1()" style="width:100%;padding:6px 9px;border:1px solid #CBD5E1;border-radius:6px;font-size:11.5px;margin-top:6px;box-sizing:border-box;background:#F8FAFC;">
+                <option value="new" selected>VMS Nuevo (Licencia Base + Canales)</option>
+                <option value="existing">VMS ya instalado (Solo licencias de cámara)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Búsqueda Web de Hojas Técnicas -->
+          <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:9px 11px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#1E3A8A;cursor:pointer;">
+                <input type="checkbox" id="chk-research-web"> 🌐 Buscar hojas técnicas y arquitectura VMS en web al diseñar
+              </label>
+              <button type="button" id="btn-web-research" onclick="triggerWebBrandResearch()" style="background:#0369A1;color:#FFFFFF;border:none;border-radius:6px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">
+                🔎 Investigar Fichas Técnicas en Web
+              </button>
+            </div>
+            <div id="web-research-status" style="display:none;margin-top:7px;font-size:11px;color:#0F172A;background:#FFFFFF;border:1px solid #DBEAFE;border-radius:6px;padding:7px 9px;"></div>
+          </div>
+
+          <!-- Retención y Almacenamiento -->
+          <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:12px;margin-bottom:14px;">
+            <label style="font-size:12px;font-weight:700;color:#0F172A;display:block;margin-bottom:8px;">4. ¿Cuánto tiempo quieren guardar los videos y en qué almacenamiento?</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:8px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Días de Retención:</label>
+                <input type="number" id="pref-retention-days" value="30" min="1" max="365" oninput="syncStoragePrefsFromStep1()" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;font-weight:700;box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Cuadros / seg (FPS):</label>
+                <select id="pref-fps" onchange="syncStoragePrefsFromStep1()" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="10">10 FPS (Ahorro)</option>
+                  <option value="15" selected>15 FPS (Estándar)</option>
+                  <option value="20">20 FPS</option>
+                  <option value="30">30 FPS (Tiempo real)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Grabación diaria:</label>
+                <select id="pref-rec-pct" onchange="syncStoragePrefsFromStep1()" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="100" selected>100% Continua (24/7)</option>
+                  <option value="50">50% Por Movimiento</option>
+                  <option value="35">35% Horario Laboral</option>
+                </select>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Almacenamiento:</label>
+                <select id="pref-storage-platform" onchange="syncStoragePrefsFromStep1()" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="auto_new" selected>Automático (Según VMS y capacidad TB)</option>
+                  <option value="dell_new">Servidores Dell PowerEdge</option>
+                  <option value="genetec_new">Genetec Streamvault Appliance</option>
+                  <option value="expand_disks">Crecer Almacenamiento Existente (Discos)</option>
+                  <option value="none_existing">Usar Almacenamiento Existente (Sin HW)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Arreglo RAID:</label>
+                <select id="pref-raid" onchange="syncStoragePrefsFromStep1()" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="RAID 6" selected>RAID 6 (Recomendado Enterprise)</option>
+                  <option value="RAID 5">RAID 5</option>
+                  <option value="RAID 10">RAID 10</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Datos de la Cuenta -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <label style="font-size:11px;font-weight:700;color:#475569;">Cliente / Empresa:</label>
+              <input type="text" id="cctv-company" placeholder="Ej. Planta Industrial Bajío" oninput="syncCctvMetaToAppState()" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:700;color:#475569;">Nombre del Proyecto:</label>
+              <input type="text" id="cctv-project" placeholder="Ej. Sistema CCTV Perimetral y Nave" oninput="syncCctvMetaToAppState()" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:700;color:#475569;">Moneda:</label>
+              <select id="cctv-currency" onchange="onCurrencyOrDofChange(this.value)" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                <option value="USD" selected>USD (Dólares)</option>
+                <option value="MXN">MXN (Pesos)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px;font-weight:700;color:#475569;">Idioma Salida:</label>
+              <select id="cctv-language" onchange="syncCctvMetaToAppState()" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                <option value="Español" selected>Español</option>
+                <option value="English">English</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Plano o Croquis Escaneado -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;border-left:4px solid #0284C7;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <h3 style="font-family:var(--font-heading);font-size:16px;color:var(--mt-deep-blue);margin:0 0 8px;">🗺️ Plano Arquitectónico o Croquis Escaneado</h3>
+            <p style="font-size:12px;color:#64748B;margin:0 0 12px;">
+              Sube el plano del cliente (<code>PDF / DXF</code>) o la foto/escaneo del dibujo a mano de tu recorrido (<code>PNG / JPG</code>). En el Paso 2 calibras 2 puntos reales en metros y marcas qué áreas quieres cubrir.
+            </p>
+            <div style="display:flex;gap:8px;margin-bottom:12px;">
+              <button type="button" id="cctv-btn-plan" class="brand-pill active" onclick="setCctvSurveyMode('plan')" style="flex:1;padding:8px;">📐 Subir Plano / Croquis</button>
+              <button type="button" id="cctv-btn-manual" class="brand-pill" onclick="setCctvSurveyMode('manual')" style="flex:1;padding:8px;">📏 Área Manual (metros)</button>
+            </div>
+            <div id="cctv-panel-plan" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:14px;">
+              <input type="file" id="cctv-plan-file" accept=".pdf,.dxf,.dwg,.png,.jpg,.jpeg,.webp" style="display:none;" onchange="handleCctvPlanUpload(event)">
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="tool-btn active" onclick="document.getElementById('cctv-plan-file').click()" style="padding:9px 16px;">📁 Subir Plano o Foto de Croquis</button>
+                <select id="cctv-pdf-page" style="display:none;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;" onchange="changeCctvPdfPage(this.value)"></select>
+              </div>
+              <div id="cctv-plan-status" style="margin-top:10px;font-size:12px;color:#B45309;font-weight:700;">⚠️ Sin plano cargado aún (en Paso 2 calibrarás 2 puntos reales o puedes usar Área Manual).</div>
+            </div>
+            <div id="cctv-panel-manual" style="display:none;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:8px;padding:14px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                <div>
+                  <label style="font-size:11px;font-weight:700;color:#0369A1;">Ancho total del sitio (m):</label>
+                  <input type="number" id="cctv-manual-w" value="40" min="2" step="1" style="width:100%;padding:7px;border:1px solid #7DD3FC;border-radius:6px;box-sizing:border-box;">
+                </div>
+                <div>
+                  <label style="font-size:11px;font-weight:700;color:#0369A1;">Largo / Fondo (m):</label>
+                  <input type="number" id="cctv-manual-l" value="25" min="2" step="1" style="width:100%;padding:7px;border:1px solid #7DD3FC;border-radius:6px;box-sizing:border-box;">
+                </div>
+              </div>
+              <button type="button" class="tool-btn active" onclick="applyCctvManualDims()">✓ Fijar Escala Real</button>
+            </div>
+
+            <div style="margin-top:16px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:12px;font-size:11.8px;color:#166534;line-height:1.5;">
+              <strong>✅ Cómo trabaja el Experto CCTV MTnet:</strong>
+              <ul style="margin:6px 0 0 18px;padding:0;">
+                <li>Aplica densidades <strong>IEC 62676-4 (DORI)</strong>: 250 px/m en accesos, 125 px/m en pasillos, 62.5 px/m en naves y 25 px/m en perímetros.</li>
+                <li>Evita ángulos cenitales (&le; 13° tilt en accesos) y recorta conos contra muros para detectar zonas ciegas.</li>
+                <li>Elige automáticamente <strong>UTP (&le;90m)</strong>, <strong>Fibra + SFP</strong>, <strong>Fibra Energizada + Gabinete</strong>, <strong>Radio PtP</strong> o <strong>Celda Solar</strong>.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+            <button type="button" onclick="goToCctvStep(2)" style="background:#0284C7;color:#FFFFFF;border:none;border-radius:8px;padding:12px 22px;font-family:var(--font-heading);font-weight:700;font-size:13.5px;cursor:pointer;">Ir a Paso 2: Marcar Áreas a Cubrir ➔</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 2: MARCAR ÁREAS & INGENIERÍA AUTOMÁTICA ==================== -->
+    <section id="cctv-step-2" style="display:none;">
+      <div class="cctv-layout-2col">
+        <!-- Lienzo Principal -->
+        <div style="background:#FFFFFF;border-radius:10px;padding:12px;border:1px solid #CBD5E1;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #E2E8F0;">
+            <button type="button" class="tool-btn active" id="tool-zone" onclick="setCctvTool('zone')">📐 Marcar Área a Cubrir</button>
+            <button type="button" class="tool-btn" id="tool-wall" onclick="setCctvTool('wall')">🧱 Muro / Obstáculo</button>
+            <button type="button" class="tool-btn" id="tool-idf" onclick="setCctvTool('idf')">🔌 IDF / Rack</button>
+            <button type="button" class="tool-btn" id="tool-route" onclick="setCctvTool('route')">🛤️ Escalerilla / Tubería</button>
+            <button type="button" class="tool-btn" id="tool-calibrate" onclick="setCctvTool('calibrate')">📏 Calibrar Escala (2 pts)</button>
+            <div style="width:1px;height:20px;background:#CBD5E1;"></div>
+            <button type="button" class="tool-btn" id="tool-select" onclick="setCctvTool('select')">👆 Mover / Ajustar</button>
+            <button type="button" class="tool-btn" id="tool-aim" onclick="setCctvTool('aim')">🎯 Centrar / Apuntar</button>
+            <button type="button" class="tool-btn" id="tool-camera" onclick="setCctvTool('camera')">📷 Añadir Cámara</button>
+            <button type="button" class="tool-btn" id="btn-cctv-delete-sel" onclick="deleteSelectedCctvItem()" disabled style="color:#DC2626;border-color:#FCA5A5;background:#FEF2F2;opacity:0.45;" title="Eliminar el elemento seleccionado en el plano (o presiona Supr)">🗑️ Borrar Selección</button>
+            <div style="margin-left:auto;display:flex;gap:5px;align-items:center;">
+              <span id="cctv-scale-badge" class="badge-warn">Sin calibrar</span>
+              <button type="button" class="tool-btn" onclick="zoomCctvCanvas(1.2)" title="Acercar">🔍+</button>
+              <button type="button" class="tool-btn" onclick="zoomCctvCanvas(1/1.2)" title="Alejar">🔍-</button>
+              <button type="button" class="tool-btn" onclick="resetCctvZoom()" title="Restablecer vista">⟲</button>
+            </div>
+          </div>
+
+          <!-- Opciones del Área a Marcar + Botón de Auto-Ingeniería -->
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px;background:#F8FAFC;padding:8px 10px;border-radius:8px;border:1px solid #E2E8F0;">
+            <span style="font-weight:700;color:#0F172A;">Objetivo del Área:</span>
+            <select id="zone-type-select" style="padding:5px 8px;border:1px solid #CBD5E1;border-radius:6px;font-size:11.5px;font-weight:700;">
+              <option value="access_id">🚪 Acceso Peatonal (Identificación ≥250 px/m)</option>
+              <option value="lpr">🚗 Acceso Vehicular / Placas LPR</option>
+              <option value="corridor">🏭 Pasillo / Andén (Reconocimiento ≥125 px/m)</option>
+              <option value="open_area" selected>🏢 Sala / Nave Abierta (Observación ≥62.5 px/m)</option>
+              <option value="perimeter">🛡️ Perímetro / Barda Exterior</option>
+              <option value="yard_ptz">🅿️ Patio Amplio / Estacionamiento (PTZ)</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;" title="Desmarca si no hay energía eléctrica cerca del área">
+              <input type="checkbox" id="zone-has-power" checked> ⚡ Hay Luz
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;" title="Desmarca si no hay ductería para cableado/fibra">
+              <input type="checkbox" id="zone-has-duct" checked> 🔌 Hay Ductería
+            </label>
+
+            <div id="wrap-manual-cam-role" style="display:inline-flex;align-items:center;gap:5px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:3px 7px;">
+              <span style="font-size:11px;font-weight:700;color:#1E40AF;">📷 Tipo Manual:</span>
+              <select id="manual-cam-role" style="padding:3px 6px;border:1px solid #93C5FD;border-radius:5px;font-size:11px;font-weight:700;background:#FFFFFF;">
+                <option value="follow_zone" selected>Según Objetivo del Área</option>
+                <option value="access_id">Domo Varifocal (Acceso / Pasillo)</option>
+                <option value="lpr">Bullet Varifocal / LPR</option>
+                <option value="perimeter_bullet">Bullet Exterior Perímetro</option>
+                <option value="fisheye">Ojo de Pescado 360° (Fisheye)</option>
+                <option value="yard_ptz">PTZ Largo Alcance (360°)</option>
+              </select>
+            </div>
+
+            <div id="wrap-route-type" style="display:none;align-items:center;gap:5px;background:#FEF3C7;border:1px solid #FDE68A;border-radius:6px;padding:3px 7px;">
+              <span style="font-size:11px;font-weight:700;color:#92400E;">🛤️ Canalización:</span>
+              <select id="route-type-select" style="padding:3px 6px;border:1px solid #F59E0B;border-radius:5px;font-size:11px;font-weight:700;background:#FFFFFF;">
+                <option value="tray" selected>Escalerilla / Charola Portacables</option>
+                <option value="conduit">Tubería Conduit Galvanizada</option>
+              </select>
+            </div>
+
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:4px 8px;cursor:pointer;" title="Verifica y actualiza fichas técnicas OEM en caché antes de diseñar">
+              <input type="checkbox" id="cctv-verify-before-design"> 🔍 Verificar fichas antes
+            </label>
+            <button type="button" onclick="openCctvAgentsModal()" style="background:#0F172A;color:#FFFFFF;border:1px solid #334155;border-radius:7px;padding:7px 12px;font-family:var(--font-heading);font-weight:700;font-size:12px;cursor:pointer;">
+              🤖 Consorcio Multiagente
+            </button>
+            <button type="button" onclick="runAutoEngineering()" style="margin-left:auto;background:linear-gradient(135deg,#059669,#0284C7);color:#FFFFFF;border:none;border-radius:7px;padding:7px 14px;font-family:var(--font-heading);font-weight:700;font-size:12.5px;cursor:pointer;box-shadow:0 2px 8px rgba(2,132,199,0.28);">
+              🧠 Diseñar Ingeniería Automática
+            </button>
+          </div>
+
+          <div id="cctv-tool-hint" style="font-size:11.5px;color:#0369A1;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:6px 10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span id="cctv-hint-text">📐 Arrastra un rectángulo sobre cada área que quieres vigilar (elige arriba si es Acceso, LPR, Pasillo, Nave o Perímetro) y luego presiona <strong>🧠 Diseñar Ingeniería Automática</strong>.</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <label style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;"><input type="checkbox" id="layer-zones" checked onchange="drawCctvCanvas()"> Áreas</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;"><input type="checkbox" id="layer-dori" checked onchange="drawCctvCanvas()"> DORI</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;"><input type="checkbox" id="layer-ir" checked onchange="drawCctvCanvas()"> IR</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;"><input type="checkbox" id="layer-links" checked onchange="drawCctvCanvas()"> Enlaces</label>
+            </div>
+          </div>
+
+          <div class="canvas-container">
+            <canvas id="cctv-canvas" width="1080" height="630"></canvas>
+          </div>
+        </div>
+
+        <!-- Panel Derecho: Áreas Marcadas, Dictamen de Ingeniería e Inspector -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <!-- Áreas Marcadas -->
+          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:12px;border:1px solid #CBD5E1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <h4 style="font-family:var(--font-heading);font-size:13.5px;margin:0;">📐 Áreas a Cubrir (<span id="cctv-zone-count">0</span>)</h4>
+              <button type="button" onclick="clearCctvZones()" style="font-size:11px;color:#DC2626;background:none;border:none;cursor:pointer;font-weight:700;">Limpiar áreas</button>
+            </div>
+            <div id="cctv-zone-list" style="max-height:130px;overflow-y:auto;font-size:11.5px;display:flex;flex-direction:column;gap:4px;"></div>
+            <button type="button" id="btn-generate-from-zones" onclick="runAutoEngineering()" style="display:none;margin-top:8px;width:100%;background:linear-gradient(135deg,#059669,#0284C7);color:#FFFFFF;border:none;border-radius:7px;padding:8px 10px;font-family:var(--font-heading);font-weight:700;font-size:12px;cursor:pointer;">
+              🧠 Generar cámaras para estas área(s) ➔
+            </button>
+          </div>
+
+          <!-- Dictamen y Cámaras Recomendadas -->
+          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:12px;border:1px solid #CBD5E1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <h4 style="font-family:var(--font-heading);font-size:13.5px;margin:0;">🧠 Ingeniería Recomendada (<span id="cctv-cam-count">0</span> cáms · <span id="cctv-idf-count">0</span> IDFs)</h4>
+              <button type="button" onclick="clearCctvCanvasItems()" style="font-size:11px;color:#DC2626;background:none;border:none;cursor:pointer;font-weight:700;">Limpiar todo</button>
+            </div>
+            <div id="cctv-engineering-note" style="font-size:11px;color:#065F46;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:6px;padding:6px 8px;margin-bottom:6px;display:none;"></div>
+            <div id="cctv-blindspot-box" style="font-size:11px;color:#991B1B;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;padding:7px 8px;margin-bottom:6px;display:none;"></div>
+            <div id="cctv-cam-list" style="max-height:185px;overflow-y:auto;font-size:11px;display:flex;flex-direction:column;gap:5px;"></div>
+          </div>
+
+          <!-- Rutas de Escalerilla / Tubería Trazadas -->
+          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:12px;border:1px solid #CBD5E1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <h4 style="font-family:var(--font-heading);font-size:13px;margin:0;">🛤️ Escalerilla / Tubería (<span id="cctv-route-meters">0 m</span>)</h4>
+              <button type="button" onclick="clearCctvRoutes()" style="font-size:11px;color:#DC2626;background:none;border:none;cursor:pointer;font-weight:700;">Limpiar rutas</button>
+            </div>
+            <div id="cctv-route-list" style="max-height:110px;overflow-y:auto;font-size:11px;display:flex;flex-direction:column;gap:4px;"></div>
+          </div>
+
+          <!-- Inspector Manual de Ajuste Fino / Selección Universal -->
+          <div class="card" style="background:#FFFFFF;border-radius:10px;padding:12px;border:1px solid #CBD5E1;">
+            <h4 style="font-family:var(--font-heading);font-size:13.5px;margin:0 0 8px;color:var(--mt-deep-blue);">🎯 Elemento Seleccionado / Ajuste Fino</h4>
+            <div id="cctv-inspector-empty" style="font-size:11.5px;color:#64748B;">
+              Con <strong>👆 Mover / Ajustar</strong> haz clic en cualquier cámara, IDF, muro, ruta o área del plano para moverlo, editarlo o borrarlo (también con <kbd>Supr</kbd>).
+            </div>
+            <div id="cctv-generic-inspector" style="display:none;flex-direction:column;gap:8px;font-size:11.5px;"></div>
+            <div id="cctv-inspector-body" style="display:none;flex-direction:column;gap:7px;font-size:11.5px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <div><label style="font-size:10.5px;font-weight:700;">Etiqueta:</label><input type="text" id="insp-label" oninput="updateSelectedCam('label', this.value)" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></div>
+                <div><label style="font-size:10.5px;font-weight:700;">Altura (m):</label><input type="number" id="insp-height" step="0.2" min="1.5" max="25" oninput="updateSelectedCam('height_m', parseFloat(this.value))" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></div>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                  <label style="font-size:10.5px;font-weight:700;">Modelo:</label>
+                  <button type="button" onclick="openEditSelectedModelModal()" style="font-size:10.5px;font-weight:700;color:#0369A1;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px;cursor:pointer;">✏️ Editar / Nuevo Modelo</button>
+                </div>
+                <select id="insp-model" onchange="changeSelectedCamModel(this.value)" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></select>
+              </div>
+              <div>
+                <label style="font-size:10.5px;font-weight:700;">Conectividad / Energía:</label>
+                <select id="insp-link-type" onchange="updateSelectedCam('link_type', this.value)" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;">
+                  <option value="utp">UTP Cat6 a IDF</option>
+                  <option value="fiber">Fibra Óptica + Transceivers SFP</option>
+                  <option value="powered_fiber">Fibra Energizada + Gabinete NEMA c/ Switch</option>
+                  <option value="radio">Enlace de Radio PtP</option>
+                  <option value="solar">Kit Celda Solar + Gabinete + Radio</option>
+                  <option value="existing_network">Red PoE Existente</option>
+                </select>
+              </div>
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;gap:4px;">
+                  <label style="font-size:10.5px;font-weight:700;">Orientación: <span id="insp-pan-val">0°</span></label>
+                  <div style="display:flex;gap:3px;">
+                    <button type="button" onclick="rotateSelectedCam(-45)" title="Girar 45° izquierda" style="padding:1px 5px;font-size:10px;border:1px solid #CBD5E1;border-radius:4px;background:#F8FAFC;cursor:pointer;font-weight:700;">↺45°</button>
+                    <button type="button" onclick="rotateSelectedCam(180)" title="Voltear 180°" style="padding:1px 5px;font-size:10px;border:1px solid #CBD5E1;border-radius:4px;background:#F8FAFC;cursor:pointer;font-weight:700;">⇄180°</button>
+                    <button type="button" onclick="rotateSelectedCam(45)" title="Girar 45° derecha" style="padding:1px 5px;font-size:10px;border:1px solid #CBD5E1;border-radius:4px;background:#F8FAFC;cursor:pointer;font-weight:700;">↻45°</button>
+                  </div>
+                </div>
+                <input type="range" id="insp-pan" min="0" max="359" oninput="updateSelectedCam('pan_deg', parseFloat(this.value))" style="width:100%;">
+              </div>
+              <div><label style="font-size:10.5px;font-weight:700;"><span id="insp-hfov-label">HFOV Varifocal</span>: <span id="insp-hfov-val">90°</span></label><input type="range" id="insp-hfov" min="2" max="360" step="0.5" oninput="updateSelectedCam('hfov_deg', parseFloat(this.value))" style="width:100%;"></div>
+              <div id="insp-dori-box" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:6px;font-size:11px;"></div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="tool-btn active" onclick="setCctvTool('aim')" style="flex:1;justify-content:center;">🎯 Centrar</button>
+                <button type="button" class="tool-btn" onclick="deleteSelectedCctvItem()" style="color:#DC2626;border-color:#FCA5A5;background:#FEF2F2;">🗑️ Borrar</button>
+              </div>
+            </div>
+            <button type="button" onclick="runCctvCalculationAndGoStep3()" style="margin-top:10px;width:100%;background:#0284C7;color:#FFFFFF;border:none;border-radius:8px;padding:10px;font-family:var(--font-heading);font-weight:700;font-size:13px;cursor:pointer;">⚡ Calcular Almacenamiento &amp; Cotizador Financiero ➔</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 3: ALMACENAMIENTO + LISTAS + COTIZADOR FINANCIERO EXACTO MTNET ==================== -->
+    <section id="cctv-step-3" style="display:none;">
+      <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:14px;margin-bottom:14px;">
+        <!-- Almacenamiento & VMS -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:14px;border:1px solid #CBD5E1;margin-bottom:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h3 style="font-family:var(--font-heading);font-size:14px;color:var(--mt-deep-blue);margin:0;">💾 Dimensionamiento de Almacenamiento &amp; <span id="stor-vms-title">Plataforma VMS</span></h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" onclick="openCctvAgentsModal(true)" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:6px;padding:6px 11px;font-weight:700;font-size:11.5px;cursor:pointer;">🤖 Consorcio Multiagente</button>
+              <button type="button" onclick="runCctvCalculation()" style="background:#0284C7;color:#FFFFFF;border:none;border-radius:6px;padding:6px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">⚡ Recalcular BOM desde Plano</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px;font-size:11.5px;">
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">Retención (días):</label><input type="number" id="stor-days" value="30" min="1" max="365" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></div>
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">FPS:</label><select id="stor-fps" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"><option value="10">10 FPS</option><option value="15" selected>15 FPS</option><option value="20">20 FPS</option><option value="30">30 FPS</option></select></div>
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">Códec:</label><select id="stor-codec" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"><option value="H.265+ / Smart" selected>H.265+ / Zipstream</option><option value="H.265">H.265</option><option value="H.264">H.264</option></select></div>
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">% Grabación:</label><input type="number" id="stor-rec-pct" value="100" min="10" max="100" step="5" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></div>
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">RAID:</label><select id="stor-raid" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"><option value="RAID 6" selected>RAID 6</option><option value="RAID 5">RAID 5</option><option value="RAID 10">RAID 10</option></select></div>
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">Almacenamiento:</label><select id="stor-mode" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"><option value="new_server" selected>Servidor Nuevo</option><option value="expand_storage">Crecer Existente (Discos)</option><option value="none_existing">Usar Existente (0 HW)</option></select></div>
+            <div><label style="font-size:10.5px;font-weight:700;color:#475569;">Marca Servidor:</label><select id="stor-platform" style="width:100%;padding:5px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"><option value="dell" selected>Dell PowerEdge</option><option value="genetec">Genetec Streamvault</option><option value="auto">Auto (Streamvault/Dell)</option></select></div>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;font-size:11px;">
+            <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="stor-existing-vms"> Ya cuentan con VMS Base</label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="stor-sma" checked> <span id="stor-sma-label">Soporte / SMA VMS 1 Año</span></label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="stor-failover"> Failover</label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-weight:700;"><input type="checkbox" id="stor-conduit" checked> Incluir Canalización Conduit</label>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-box"><div class="kpi-label">Cámaras</div><div class="kpi-val" id="kpi-cams">0</div></div>
+            <div class="kpi-box"><div class="kpi-label">Ancho Banda</div><div class="kpi-val" id="kpi-mbps">0 Mbps</div></div>
+            <div class="kpi-box"><div class="kpi-label">Neto / Bruto</div><div class="kpi-val" id="kpi-net-tb" style="font-size:14px;">0 / 0 TB</div></div>
+            <div class="kpi-box"><div class="kpi-label">PoE Total</div><div class="kpi-val" id="kpi-poe">0 W</div></div>
+            <div class="kpi-box"><div class="kpi-label">Servidor / Exp.</div><div class="kpi-val" id="kpi-server" style="font-size:12.5px;">—</div></div>
+          </div>
+        </div>
+
+        <!-- Listas de Precios Fijas y Descuentos Contractuales -->
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:14px;border:1px solid #CBD5E1;margin-bottom:0;">
+          <h3 style="font-family:var(--font-heading);font-size:14px;color:var(--mt-deep-blue);margin:0 0 8px;">🏷️ Listas de Precios Fijas &amp; Descuentos Contractuales</h3>
+          <div style="display:grid;grid-template-columns:1fr 90px auto;gap:6px;margin-bottom:6px;">
+            <input type="text" id="pl-brand" placeholder="Marca lista (ej. Axis, Genetec)" style="padding:5px 7px;border:1px solid #CBD5E1;border-radius:5px;font-size:11.5px;">
+            <select id="pl-currency" style="padding:5px;border:1px solid #CBD5E1;border-radius:5px;font-size:11.5px;"><option value="USD">USD</option><option value="MXN">MXN</option></select>
+            <button type="button" onclick="uploadPriceList()" style="background:#059669;color:#FFFFFF;border:none;border-radius:5px;padding:5px 10px;font-weight:700;font-size:11.5px;cursor:pointer;">⬆️ Subir Lista</button>
+          </div>
+          <input type="file" id="pl-file" accept=".xlsx,.xlsm,.csv,.pdf" style="font-size:11px;margin-bottom:4px;width:100%;">
+          <div id="pl-upload-result" style="font-size:11px;margin-bottom:6px;"></div>
+          <div id="pl-list-container" style="max-height:60px;overflow-y:auto;font-size:11px;margin-bottom:8px;"></div>
+
+          <div style="border-top:1px dashed #CBD5E1;padding-top:8px;">
+            <div style="display:grid;grid-template-columns:95px 1fr 75px auto;gap:5px;margin-bottom:6px;">
+              <select id="disc-type" style="padding:5px;border:1px solid #CBD5E1;border-radius:5px;font-size:11px;"><option value="brand">Por Marca</option><option value="sku">Por SKU</option></select>
+              <input type="text" id="disc-target" placeholder="Marca o SKU (ej. Axis)" style="padding:5px;border:1px solid #CBD5E1;border-radius:5px;font-size:11px;">
+              <input type="number" id="disc-pct" placeholder="% Desc" min="0" max="95" step="0.5" style="padding:5px;border:1px solid #CBD5E1;border-radius:5px;font-size:11px;">
+              <button type="button" onclick="saveDiscountRule()" style="background:#0284C7;color:#FFFFFF;border:none;border-radius:5px;padding:5px 10px;font-weight:700;font-size:11px;cursor:pointer;">+ Desc.</button>
+            </div>
+            <div id="disc-rules-container" style="max-height:70px;overflow-y:auto;font-size:11px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DISTRIBUCIÓN EXACTA DE 2 COLUMNAS COMO CABLEADO & DATACENTER -->
+      <div class="fin-layout-2col">
+        <div style="display:flex;flex-direction:column;gap:12px;min-width:0;">
+          <!-- 1. DATOS GENERALES -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header"><div class="card-title">📋 Datos Generales de la Propuesta (SCJ2926-A01)</div></div>
+            <div class="card-body">
+              <div class="form-grid-4">
+                <div class="form-group">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+                    <label style="margin:0;">Folio Cotización (H12)</label>
+                    <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoCalculateQuoteId(true)">⚡ Auto</span>
+                  </div>
+                  <div style="display:flex;gap:4px;">
+                    <input type="text" id="meta-quote-id" class="form-control" value="CCTV-A01" oninput="syncStateFromUI()" style="font-weight:700;" />
+                    <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('minor')">+Rev</button>
+                    <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('major')">+Ver</button>
+                  </div>
+                </div>
+                <div class="form-group"><label>Empresa / Cliente (C12)</label><input type="text" id="meta-company" class="form-control" value="" oninput="handleCompanyChange()" /></div>
+                <div class="form-group"><label>Proyecto (C16)</label><input type="text" id="meta-project" class="form-control" value="" oninput="syncStateFromUI()" /></div>
+                <div class="form-group"><label>Alcance (C17)</label><input type="text" id="meta-scope" class="form-control" value="Suministro, instalación, configuración VMS y puesta en marcha" oninput="syncStateFromUI()" /></div>
+                <div class="form-group"><label>⏱️ Tiempo de Entrega</label><input type="text" id="meta-delivery-weeks" class="form-control" value="4 a 6 semanas" oninput="syncStateFromUI()" /></div>
+                <div class="form-group"><label>Validez Oferta (Días - N4)</label><input type="number" id="meta-validity" class="form-control" value="15" oninput="syncStateFromUI()" /></div>
+                <div class="form-group"><label>Plazo Crédito (Días - N5)</label><input type="number" id="meta-credit" class="form-control" value="30" oninput="syncStateFromUI()" /></div>
+                <div class="form-group"><label>Ejecutivo (H14)</label><input type="text" id="meta-author" class="form-control" value="Tomas Orozco" oninput="syncStateFromUI()" /></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1B. ASISTENTE IA Y CONTEXTO DEL PROYECTO (4 SALIDAS) -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header blue-header" style="padding:8px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div class="card-title" style="font-size:12.5px;">🎙️ Asistente IA y Contexto del Proyecto (4 Salidas)</div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span id="cctv-ai-deduce-status" style="display:none;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;">⏳ Procesando...</span>
+                <button type="button" id="btn-cctv-deduce-4" class="btn btn-outline-light btn-xs" style="background:rgba(255,255,255,0.22);font-weight:700;" onclick="generateCctvTechnicalNarrative()">
+                  🚀 Redactar con IA y Llenar las 4 Salidas
+                </button>
+              </div>
+            </div>
+            <div class="card-body" style="padding:10px 14px;">
+              <textarea id="cctv-voice-prompt" class="form-control" rows="2" placeholder="Describe el proyecto CCTV (cámaras, cobertura DORI, grabación VMS, retención, canalización) para redactar Excel, Word, PPTX y Resumen Ejecutivo..."></textarea>
+            </div>
+          </div>
+
+          <!-- 2. IMPORTAR COTIZACIÓN PUNTUAL DE MAYORISTA -->
+          <div class="card" style="margin-bottom:0;background:#F0F6FF;border:1px solid #93C5FD;border-left:4px solid var(--mt-blue);">
+            <div class="card-header" style="background:#E0EDFE;padding:8px 14px;">
+              <div class="card-title" style="font-size:12.5px;color:var(--mt-deep-blue);">📥 Importar Cotización Puntual de Proveedor (PDF, Excel, CSV, Word o Texto)</div>
+            </div>
+            <div class="card-body" style="padding:10px 14px;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;">
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="file" id="supplier-quote-file" class="form-control" style="background:#FFFFFF;" accept=".pdf,.xlsx,.xlsm,.csv,.docx,.txt" />
+                <button type="button" class="btn btn-primary btn-xs" onclick="importPunctualQuoteFile()">+ Importar</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <textarea id="supplier-quote-text" class="form-control" rows="1" placeholder="O pega líneas SKU + precio de proveedor..." style="background:#FFFFFF;font-size:11.5px;"></textarea>
+                <button type="button" class="btn btn-secondary btn-xs" onclick="importPunctualQuoteText()">+ Pegar</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. TABLA DE PARTIDAS -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header blue-header">
+              <div class="card-title">🧮 Partidas de la Cotización (Costo Base USD/MXN, Sub-costos ∑, Descuentos y GP)</div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button class="btn btn-outline-light btn-xs" onclick="addNewCctvItem()">+ Agregar Partida</button>
+                <button class="btn btn-outline-light btn-xs" onclick="clearAllCctvItems()">Limpiar</button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="mt-table">
+                <thead>
+                  <tr>
+                    <th style="width:32px;text-align:center;">#</th>
+                    <th style="width:72px;">Marca</th>
+                    <th style="width:205px;">Descripción / Trazabilidad</th>
+                    <th style="width:88px;">Núm. Parte</th>
+                    <th style="width:96px;min-width:96px;text-align:center;">Cant.</th>
+                    <th style="width:45px;text-align:center;">Unid.</th>
+                    <th id="th-price-hdr" style="width:84px;text-align:right;">P. Unit.</th>
+                    <th id="th-amount-hdr" style="width:90px;text-align:right;">Monto</th>
+                    <th class="cost-col-hdr" style="width:94px;">Tipo Costo (J)</th>
+                    <th class="cost-col-hdr" style="width:96px;text-align:right;">Costo USD + ∑</th>
+                    <th class="cost-col-hdr" style="width:96px;text-align:right;">Costo MXN + ∑</th>
+                    <th class="cost-col-hdr" style="width:54px;text-align:right;">GP (K)</th>
+                    <th class="cost-col-hdr" style="width:24px;"></th>
+                  </tr>
+                </thead>
+                <tbody id="items-tbody"></tbody>
+              </table>
+            </div>
+            <div class="subtotal-bar">
+              <div><span id="lbl-subtotal-bar-title">Subtotal (USD)</span> <span style="font-size:11.5px;font-weight:400;opacity:0.88;margin-left:8px;">(Precios antes de 16% de IVA)</span></div>
+              <div id="lbl-subtotal-bar-amount">$0.00</div>
+            </div>
+          </div>
+
+          <!-- 3B. FICHAS TÉCNICAS OFICIALES DE LA SOLUCIÓN -->
+          <details id="cctv-official-links-details" class="card" style="margin-bottom:0;border:1px solid #BFDBFE;background:#FFFFFF;" open>
+            <summary style="cursor:pointer;padding:10px 14px;background:#EFF6FF;font-family:var(--font-heading);font-weight:700;font-size:12.5px;color:var(--mt-deep-blue);display:flex;justify-content:space-between;align-items:center;">
+              <span>📚 Fichas Técnicas Oficiales de la Solución (Cámaras, VMS, Almacenamiento y Conectividad)</span>
+              <span id="cctv-links-summary-pill" style="font-size:11px;font-weight:700;color:#1E40AF;">Pendiente</span>
+            </summary>
+            <div id="cctv-official-links-body" style="padding:12px 14px;font-size:11.5px;color:#334155;">
+              Calcula el BOM en el Paso 2 o presiona «Verificar Fichas» para ver los enlaces a hojas técnicas oficiales de los equipos cotizados.
+            </div>
+          </details>
+
+          <!-- 4. CONSTRUCTOR DE VIÁTICOS Y EXTRAS -->
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header deep-blue-header">
+              <div class="card-title">✈️ Constructor de Viáticos, Mano de Obra / Ing. y Gastos Adicionales (S1:T14)</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <label style="font-size:11.5px;background:rgba(255,255,255,0.16);padding:3px 9px;border-radius:6px;display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600;"><input type="checkbox" id="chk-reflect-travel-top" onchange="toggleReflectTravelInTop()" /> Reflejar en Resumen (K2:K8)</label>
+                <button class="btn btn-outline-light btn-xs" onclick="addTravelRow()">+ Agregar Renglón</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--mt-surface-alt);padding:7px 11px;border-radius:8px;margin-bottom:8px;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <div style="display:flex;align-items:center;gap:5px;"><label style="font-size:11.5px;font-weight:700;">👥 Personas:</label><input type="number" min="0" id="trv-global-personas" class="form-control" style="width:52px;padding:3px 6px;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" /></div>
+                  <div style="display:flex;align-items:center;gap:5px;"><label style="font-size:11.5px;font-weight:700;">📅 Días:</label><input type="number" min="0" id="trv-global-dias" class="form-control" style="width:52px;padding:3px 6px;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" /></div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($52)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($78)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('Gasto Adicional')">+ Extra / Flete / Elevador</button>
+                </div>
+              </div>
+              <div class="table-responsive">
+                <table class="mt-table">
+                  <thead>
+                    <tr><th>Concepto</th><th>Detalle</th><th>Categoría</th><th style="text-align:right;">Costo Unit.</th><th>Mon.</th><th>Pers/Cant</th><th>Días/Hrs</th><th>Multiplicador</th><th style="text-align:right;">Total MXN</th><th style="text-align:right;">Costo Prop.</th><th style="text-align:right;">Venta c/GP</th><th></th></tr>
+                  </thead>
+                  <tbody id="travel-rows-tbody"></tbody>
+                </table>
+              </div>
+              <div style="margin-top:9px;padding:9px 12px;background:#F8FAFC;border:1px solid var(--mt-border);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <div style="display:flex;gap:14px;font-size:11.5px;">
+                  <div>Total Viáticos/Extras: <strong id="lbl-total-viaticos">$0.00 MXN</strong></div>
+                  <div>Costo Prop.: <strong id="lbl-viaticos-prop-cost">$0.00</strong></div>
+                  <div>Venta c/GP: <strong id="lbl-viaticos-prop-sale" style="color:var(--mt-blue);">$0.00</strong></div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <select id="sel-target-item-for-extras" class="form-control" style="width:155px;padding:3px 6px;font-size:11.5px;"></select>
+                  <button class="btn btn-secondary btn-xs" onclick="sumExtrasIntoSelectedItem()">➕ Sumar a Partida</button>
+                  <button class="btn btn-primary btn-xs" onclick="pushTravelRowsToMainItems()">⬆ Crear Partida Nueva</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- COLUMNA DERECHA STICKY -->
+        <div class="right-col-stack" style="position:sticky;top:12px;display:flex;flex-direction:column;gap:12px;">
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header" style="padding:6px 12px;"><div class="card-title" style="font-size:12.5px;">📈 Resumen Financiero (J1:K11)</div><span class="badge-tag badge-excel" id="badge-curr-summary">USD</span></div>
+            <div class="card-body" style="padding:10px 12px;">
+              <div style="display:flex;flex-direction:column;gap:3px;">
+                <div style="display:flex;justify-content:space-between;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;"><span>Material (K2 = T35)</span><strong id="sum-mat">$0.00</strong></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:8px;"><div><div style="font-weight:600;font-size:11px;">MT Service (K3)</div><div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-serv">Partidas: $0.00</div></div><input type="text" id="man-cat-serv" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00" onfocus="unformatCatInput(this, 'MT Service')" onblur="commitCatInput(this, 'MT Service')" /></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:8px;"><div><div style="font-weight:600;font-size:11px;">Inst. Specialized (K4)</div><div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-spec">Partidas: $0.00</div></div><input type="text" id="man-cat-spec" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00" onfocus="unformatCatInput(this, 'Inst. Specialized')" onblur="commitCatInput(this, 'Inst. Specialized')" /></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:8px;"><div><div style="font-weight:600;font-size:11px;">Inst. Conduit (K5)</div><div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-cond">Partidas: $0.00</div></div><input type="text" id="man-cat-cond" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00" onfocus="unformatCatInput(this, 'Inst. Conduit')" onblur="commitCatInput(this, 'Inst. Conduit')" /></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:8px;"><div><div style="font-weight:600;font-size:11px;">Inst. SCS (K6)</div><div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-scs">Partidas: $0.00</div></div><input type="text" id="man-cat-scs" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00" onfocus="unformatCatInput(this, 'Inst. SCS')" onblur="commitCatInput(this, 'Inst. SCS')" /></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;gap:8px;"><div><div style="font-weight:600;font-size:11px;">Travel Expenses (K7)</div><div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-trav">Partidas: $0.00</div></div><input type="text" id="man-cat-trav" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00" onfocus="unformatCatInput(this, 'Travel Expenses')" onblur="commitCatInput(this, 'Travel Expenses')" /></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px;background:#EFF6FF;border:1px dashed #93C5FD;border-radius:5px;font-size:11.5px;gap:8px;"><div><div style="color:var(--mt-deep-blue);font-weight:700;font-size:11px;">+ Gastos Adic.</div><div style="font-size:9.5px;color:var(--mt-slate);" id="sub-lbl-add">Fletes, extras</div></div><input type="text" id="man-cat-add" class="kpi-cat-input" style="width:78px;padding:2px 5px;font-size:11.5px;text-align:right;" value="$0.00" onfocus="unformatCatInput(this, 'Additional Expenses')" onblur="commitCatInput(this, 'Additional Expenses')" /></div>
+              </div>
+              <div style="margin-top:6px;border-top:1px solid var(--mt-border);padding-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11.2px;">
+                <div style="display:flex;justify-content:space-between;font-weight:700;"><span>Costo Total (K8)</span><strong id="sum-total-cost" style="color:var(--mt-corp-blue);">$0.00</strong></div>
+                <div style="display:flex;justify-content:space-between;font-weight:700;background:var(--mt-surface-alt);padding:2px 4px;border-left:3px solid var(--mt-blue);"><span>Subtotal Venta (K9)</span><span id="sum-sale">$0.00</span></div>
+                <div style="display:flex;justify-content:space-between;font-weight:700;color:#0F766E;background:rgba(13,148,136,0.08);padding:2px 4px;border-left:3px solid #0D9488;"><span>Utilidad Bruta (K10)</span><span id="sum-profit">$0.00</span></div>
+                <div style="display:flex;justify-content:space-between;color:var(--mt-slate);font-size:10.5px;"><span>IVA (16% inf.)</span><span id="sum-iva">$0.00</span></div>
+                <div style="display:flex;justify-content:space-between;font-weight:700;"><span>Total c/IVA</span><span id="sum-total-iva">$0.00</span></div>
+              </div>
+              <div class="kpi-gp-banner" style="margin-top:6px;padding:6px 10px;"><div><div class="gp-title" style="font-size:12px;">GP Global (K11)</div><div style="font-size:9.5px;opacity:0.85;">Profit / Sale</div></div><div class="gp-val" id="sum-gp-pct" style="font-size:17px;">0.0%</div></div>
+              <button type="button" id="btn-exec-approval" onclick="openExecApprovalModal()" style="width:100%;margin-top:7px;padding:6px 8px;border-radius:7px;border:1px solid #002781;background:#EFF6FF;color:#002781;font-size:11.2px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;" title="Genera un resumen ejecutivo corto con gráficas del proyecto">
+                📊 Resumen Ejecutivo
+              </button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header" style="padding:6px 12px;"><div class="card-title" style="font-size:12.5px;">⚙️ Márgenes GP por Producto (J14:K21)</div></div>
+            <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px;font-size:11.5px;">
+              <div style="display:flex;justify-content:space-between;"><span>Materials GP (K15)</span><div><input type="number" id="gp-mat" value="20" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>MT Serv. GP (K16)</span><div><input type="number" id="gp-serv" value="40" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>Specialized Inst. GP (K17)</span><div><input type="number" id="gp-spec" value="25" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>Conduit Inst. GP (K18)</span><div><input type="number" id="gp-cond" value="25" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>SCS Inst. GP (K19)</span><div><input type="number" id="gp-scs" value="50" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>Travel Expenses GP (K20)</span><div><input type="number" id="gp-trav" value="30" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>Gastos Adic. GP</span><div><input type="number" id="gp-add" value="20" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;"> %</div></div>
+              <div style="display:flex;justify-content:space-between;color:var(--mt-danger);font-weight:700;"><span>Desc. General (K21)</span><div><input type="number" id="gp-disc" value="0" oninput="syncStateFromUI()" style="width:48px;text-align:right;font-weight:700;color:var(--mt-danger);"> %</div></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header" style="padding:6px 12px;"><div class="card-title" style="font-size:12.5px;">🛠️ Tarifas Ing. MTnet (S1:T3)</div></div>
+            <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:11.5px;">
+              <div style="display:flex;justify-content:space-between;"><span>MT Service Cost (T2)</span><div><input type="number" id="rate-mt-serv" value="52" oninput="syncStateFromUI()" style="width:52px;text-align:right;font-weight:700;"> USD</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>MT Service Cloud (T3)</span><div><input type="number" id="rate-mt-cloud" value="78" oninput="syncStateFromUI()" style="width:52px;text-align:right;font-weight:700;"> USD</div></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-header blue-header" style="padding:6px 12px;"><div class="card-title" style="font-size:12.5px;">💱 Tipo de Cambio DOF (M7:N12)</div><button class="btn btn-outline-light btn-xs" onclick="fetchLiveDof()">↻ DOF Hoy</button></div>
+            <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:11.5px;">
+              <div style="display:flex;justify-content:space-between;"><span>T.Cambio DOF (N9)</span><input type="number" step="0.0001" id="ctrl-dof-rate" value="18.54" oninput="onCurrencyOrDofChange()" style="width:72px;text-align:right;font-weight:700;"></div>
+              <div style="display:flex;justify-content:space-between;"><span>Protección (Días)</span><div><input type="number" id="ctrl-prot-days" value="90" oninput="onProtectionDaysChange()" style="width:50px;text-align:right;font-weight:700;"> d</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>Proyectado (N10)</span><div><input type="number" step="0.25" id="ctrl-proj-months" value="3" oninput="onProjectedMonthsChange()" style="width:50px;text-align:right;font-weight:700;"> mes</div></div>
+              <div style="background:#F8FAFC;border:1px solid var(--mt-border);border-radius:6px;padding:6px 8px;font-size:11px;">
+                <div style="display:flex;justify-content:space-between;"><span>DLLS → MXN (N11) <small id="lbl-pct-dlls-mxn"></small></span><strong id="lbl-tc-dlls-mxn" style="color:var(--mt-blue);">$19.1671</strong></div>
+                <div style="display:flex;justify-content:space-between;"><span>MXN → DLLS (N12) <small id="lbl-pct-mxn-dlls"></small></span><strong id="lbl-tc-mxn-dlls" style="color:var(--mt-success);">$18.0439</strong></div>
+                <div style="font-size:9.5px;color:var(--mt-slate);margin-top:2px;" id="lbl-dof-source">DOF Base: 18.5400</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;">
+        <button class="btn btn-outline" onclick="goToCctvStep(2)">⬅ Volver al Plano</button>
+        <button class="btn btn-primary" onclick="goToCctvStep(4)" style="padding:10px 22px;font-size:13px;font-weight:700;">Ir a Paso 4: Plano Formal, Render 3D &amp; Entregables ➔</button>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 4: PLANO FORMAL, RENDER 3D & ENTREGABLES ==================== -->
+    <section id="cctv-step-4" style="display:none;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px;">
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:18px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:15px;margin:0 0 8px;">🗺️ Plano Formal de Cobertura DORI para Validación del Cliente</h3>
+          <p style="font-size:12px;color:#64748B;margin:0 0 10px;">Muestra áreas marcadas, cámaras recomendadas, cobertura DORI real y se inserta en Word y PowerPoint.</p>
+          <img id="preview-2d-blueprint" alt="Plano 2D CCTV" style="width:100%;max-height:300px;object-fit:contain;background:#0F172A;border-radius:8px;border:1px solid #CBD5E1;">
+          <div style="margin-top:10px;display:flex;gap:10px;align-items:center;">
+            <button type="button" class="tool-btn" onclick="captureCctvBlueprintSnapshot()">📸 Actualizar Captura 2D</button>
+            <label style="font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px;"><input type="radio" name="export-img-choice" value="blueprint" checked> Insertar Plano 2D en Word/PPTX</label>
+          </div>
+        </div>
+
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:18px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:15px;margin:0 0 8px;">✨ Render 3D Hiperrealista de Arquitectura CCTV</h3>
+          <p style="font-size:12px;color:#64748B;margin:0 0 10px;">Genera con Gemini Imagen una ilustración 3D fotorrealista de tu arquitectura CCTV completa.</p>
+          <div id="cctv-ai-status-bar" style="font-size:12px;color:#0369A1;margin-bottom:8px;"></div>
+          <img id="preview-3d-render" alt="Render 3D CCTV" style="width:100%;max-height:300px;object-fit:contain;background:#0F172A;border-radius:8px;border:1px solid #CBD5E1;display:none;">
+          <div id="preview-3d-placeholder" style="height:220px;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#64748B;font-size:12.5px;">Aún no se ha generado render 3D hiperrealista.</div>
+          <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button type="button" id="btn-gen-3d-cctv" onclick="generateCctvHyperrealisticRender()" style="background:linear-gradient(135deg,#7C3AED,#0284C7);color:#FFFFFF;border:none;border-radius:7px;padding:8px 14px;font-weight:700;font-size:12.5px;cursor:pointer;">✨ Generar Imagen Hiperrealista 3D</button>
+            <label style="font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px;"><input type="radio" name="export-img-choice" value="render3d"> Insertar Render 3D en Word/PPTX</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+        <h3 style="font-family:var(--font-heading);font-size:16px;margin:0 0 10px;">📦 Exportación Oficial MTnet (Fórmulas Vivas SCJ2926-A01)</h3>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+          <button type="button" onclick="downloadCctvDeliverable('excel')" style="background:#059669;color:#FFFFFF;border:none;border-radius:8px;padding:12px 18px;font-weight:700;font-size:13px;cursor:pointer;">📊 Descargar Excel (.xlsm)</button>
+          <button type="button" onclick="downloadCctvDeliverable('word')" style="background:#0057FE;color:#FFFFFF;border:none;border-radius:8px;padding:12px 18px;font-weight:700;font-size:13px;cursor:pointer;">📄 Descargar Word (.docx)</button>
+          <button type="button" onclick="downloadCctvDeliverable('pptx')" style="background:#EA580C;color:#FFFFFF;border:none;border-radius:8px;padding:12px 18px;font-weight:700;font-size:13px;cursor:pointer;">📽️ Descargar PowerPoint (.pptx)</button>
+          <button type="button" onclick="downloadCctvDeliverable('all')" style="background:#0A1128;color:#FFFFFF;border:none;border-radius:8px;padding:12px 18px;font-weight:700;font-size:13px;cursor:pointer;">📦 Paquete Completo (.zip)</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL OPCIONAL: MODELOS PROPIOS -->
+  <div id="modal-add-model" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="font-family:var(--font-heading);font-size:17px;margin:0;">📷 Agregar / Actualizar Modelo de Cámara</h3>
+        <button type="button" onclick="closeCustomModelModal()" style="border:none;background:#F1F5F9;padding:6px 10px;border-radius:6px;cursor:pointer;font-weight:700;">✕</button>
+      </div>
+      <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:7px;padding:8px 10px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11.5px;color:#1E3A8A;">Escribe SKU y marca para llenar resolución, mm, HFOV, IR y PoE desde la ficha técnica web:</span>
+        <button type="button" id="btn-research-single-model" onclick="researchSingleModelOnline()" style="background:#0369A1;color:#FFFFFF;border:none;border-radius:6px;padding:5px 11px;font-size:11.5px;font-weight:700;cursor:pointer;">🔎 Buscar Ficha en Web (SKU)</button>
+      </div>
+      <div id="modal-model-web-status" style="display:none;font-size:11px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:6px 9px;margin-bottom:10px;"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;font-size:12px;margin-bottom:12px;">
+        <div><label style="font-weight:700;">Modelo / SKU *:</label><input type="text" id="new-cam-model" placeholder="Ej. AXIS P3268-LVE" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Marca *:</label><input type="text" id="new-cam-brand" value="Axis" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Factor de Forma:</label><select id="new-cam-form" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"><option value="dome">Domo</option><option value="bullet">Bullet</option><option value="turret">Turret</option><option value="ptz">PTZ (360°)</option><option value="fisheye">Fisheye 360°</option></select></div>
+        <div><label style="font-weight:700;">Resolución:</label><select id="new-cam-res" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"><option value="2.1|1920|1080">2 MP (1080p)</option><option value="4.0|2560|1440">4 MP</option><option value="5.0|2592|1944" selected>5 MP</option><option value="8.3|3840|2160">8 MP / 4K</option><option value="12.0|4000|3000">12 MP</option></select></div>
+        <div><label style="font-weight:700;">Focal Mín (mm):</label><input type="number" id="new-cam-fmin" value="2.8" step="0.1" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Focal Máx (mm):</label><input type="number" id="new-cam-fmax" value="12.0" step="0.1" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">HFOV Mín° (Telefoto):</label><input type="number" id="new-cam-hmin" value="32" step="0.5" min="1" max="360" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">HFOV Máx° (Angular):</label><input type="number" id="new-cam-hmax" value="102" step="0.5" min="1" max="360" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Alcance IR (m):</label><input type="number" id="new-cam-ir" value="40" step="1" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Precio Lista (USD):</label><input type="number" id="new-cam-price" value="650" step="1" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Consumo PoE (W):</label><input type="number" id="new-cam-poe" value="12.95" step="0.5" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+        <div><label style="font-weight:700;">Altura Sugerida (m):</label><input type="number" id="new-cam-height" value="3.2" step="0.2" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-bottom:14px;">
+        <button type="button" onclick="saveNewCameraModel()" style="background:#059669;color:#FFFFFF;border:none;border-radius:7px;padding:8px 16px;font-weight:700;cursor:pointer;">💾 Guardar / Actualizar Modelo</button>
+      </div>
+      <div id="custom-models-mini-list" style="max-height:180px;overflow-y:auto;font-size:11.5px;border-top:1px solid #E2E8F0;padding-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROYECTOS GUARDADOS -->
+  <div id="modal-saved-cctv" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 style="font-family:var(--font-heading);font-size:17px;margin:0;">📂 Proyectos CCTV Guardados</h3>
+        <button type="button" onclick="document.getElementById('modal-saved-cctv').style.display='none'" style="border:none;background:#F1F5F9;padding:6px 10px;border-radius:6px;cursor:pointer;font-weight:700;">✕</button>
+      </div>
+      <div id="saved-cctv-list" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONSORCIO MULTIAGENTE Y VERIFICADOR DE FICHAS TÉCNICAS CCTV -->
+  <div id="modal-cctv-agents" class="modal-backdrop">
+    <div class="modal-card" style="max-width:980px;padding:0;overflow:hidden;">
+      <div style="background:#0A1128;color:#FFFFFF;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div>
+          <h3 style="font-family:var(--font-heading);font-size:16px;margin:0;">🤖 Consorcio Multiagente &amp; Verificador de Fichas Técnicas CCTV</h3>
+          <div style="font-size:11.5px;color:#94A3B8;margin-top:2px;">IEC/EN 62676-4 (DORI) · TIA-568 · IEEE 802.3at/bt · Caché + BD Vectorial Semántica + Gemini Search</div>
+        </div>
+        <button type="button" onclick="closeCctvAgentsModal()" style="border:none;background:rgba(255,255,255,0.14);color:#FFFFFF;padding:6px 10px;border-radius:6px;cursor:pointer;font-weight:700;">✕</button>
+      </div>
+      <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px;max-height:78vh;overflow-y:auto;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" onclick="runCctvDatasheetCheck(false)" style="background:#EFF6FF;color:#1E40AF;border:1px solid #93C5FD;border-radius:6px;padding:7px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">🔍 Verificar Fichas (Caché/Web)</button>
+            <button type="button" onclick="runCctvDatasheetCheck(true)" style="background:#F8FAFC;color:#334155;border:1px solid #CBD5E1;border-radius:6px;padding:7px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">🔄 Forzar Actualización Web</button>
+            <button type="button" onclick="refreshCctvStandardsVectors()" style="background:#ECFDF5;color:#065F46;border:1px solid #6EE7B7;border-radius:6px;padding:7px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">📚 Actualizar Estándares (IEC/PoE/LPR)</button>
+            <button type="button" onclick="runCctvMultiAgentReview(false)" style="background:#0284C7;color:#FFFFFF;border:none;border-radius:6px;padding:7px 14px;font-weight:700;font-size:11.5px;cursor:pointer;">⚡ Ejecutar Consorcio Multiagente</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span id="cctv-vector-stats-badge" style="font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;background:#ECFDF5;color:#065F46;">🧠 BD Vectorial: —</span>
+            <span id="cctv-agent-verdict-badge" style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:6px;background:#F1F5F9;color:#334155;">En espera</span>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F8FAFC;border:1px dashed #93C5FD;border-radius:8px;padding:7px 10px;">
+          <span style="font-size:11px;font-weight:700;color:#1E3A8A;">🧠 Subir PDF/Guía oficial CCTV a BD Vectorial:</span>
+          <input type="file" id="cctv-vector-doc-file" accept=".pdf,.txt,.md,.html,.htm" style="flex:1;min-width:170px;font-size:11px;">
+          <button type="button" onclick="uploadCctvVectorDoc()" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:6px;padding:5px 10px;font-weight:700;font-size:11px;cursor:pointer;">📥 Indexar a BD Vectorial</button>
+          <span id="cctv-vector-upload-status" style="font-size:11px;color:#475569;"></span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+          <div id="cctv-card-datasheets" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">📄 Agente 1: Hojas Técnicas OEM</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+          <div id="cctv-card-optics" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">🎯 Agente 2: Óptica &amp; DORI</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+          <div id="cctv-card-infra" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">⚡ Agente 3: Conectividad, PoE &amp; RAID</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+          <div id="cctv-card-chief" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;">📑 Director Técnico CCTV</div>
+            <div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div>
+          </div>
+        </div>
+
+        <div id="cctv-agent-terminal" style="background:#0F172A;color:#E2E8F0;font-family:monospace;font-size:11.5px;border-radius:8px;padding:12px;max-height:190px;overflow-y:auto;line-height:1.5;">
+          <div style="color:#94A3B8;">Consola lista. Presiona "Verificar Fichas" o "Ejecutar Consorcio Multiagente".</div>
+        </div>
+
+        <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:10px;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="cctv-refinement-input" placeholder="Refinamiento previo a aplicar (ej. '60 días', 'RAID 10', 'servidor Dell', '15 fps')..." style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;">
+            <button type="button" onclick="proposeCctvRefinement()" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:6px;padding:7px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">🔍 Previsualizar Cambios</button>
+            <button type="button" id="btn-cctv-undo" onclick="undoCctvRefinement()" disabled style="background:#F1F5F9;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:7px 10px;font-weight:700;font-size:11.5px;cursor:pointer;">↩ Deshacer</button>
+          </div>
+          <div id="cctv-refinement-diff-box" style="display:none;margin-top:8px;background:#FFFBEB;border:1px solid #F59E0B;border-radius:6px;padding:9px;font-size:11.5px;"></div>
+        </div>
+
+        <div>
+          <div style="font-size:12px;font-weight:700;color:#0A1128;margin-bottom:6px;">📋 Estado de Hojas Técnicas (Modelos del Proyecto)</div>
+          <div id="cctv-datasheet-table-wrap" style="max-height:200px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:8px;font-size:11.5px;">
+            <div style="padding:10px;color:#64748B;">Sin verificación ejecutada en esta sesión aún.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/cctv.js?v=20261210_v16" onerror="this.src='cctv.js?v=20261210_v16'"></script>
+  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
+  <script src="/assets/exec_approval.js?v=20261210_v8" onerror="this.src='exec_approval.js?v=20261210_v8'"></script>
+</body>
+</html>

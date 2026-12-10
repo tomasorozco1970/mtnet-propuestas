@@ -117,12 +117,12 @@
     }
 
     .cards-container {
-      max-width: 1320px;
+      max-width: 1420px;
       margin: 20px auto 60px;
       padding: 0 24px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-      gap: 24px;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 22px;
     }
 
     .portal-card {
@@ -420,6 +420,29 @@
       box-shadow: 0 6px 22px rgba(139, 92, 246, 0.5);
     }
 
+    .cctv .card-icon {
+      background: rgba(2, 132, 199, 0.2);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: #38BDF8;
+    }
+    .cctv .card-tag {
+      background: rgba(14, 165, 233, 0.16);
+      color: #38BDF8;
+    }
+    .cctv .features-list li span.bullet {
+      background: rgba(14, 165, 233, 0.25);
+      color: #38BDF8;
+    }
+    .cctv .btn-enter {
+      background: linear-gradient(135deg, #0284C7, #0369A1);
+      color: #FFFFFF;
+      box-shadow: 0 4px 16px rgba(2, 132, 199, 0.35);
+    }
+    .cctv .btn-enter:hover {
+      background: linear-gradient(135deg, #0369A1, #075985);
+      box-shadow: 0 6px 22px rgba(2, 132, 199, 0.5);
+    }
+
     .portal-footer {
       margin-top: auto;
       padding: 24px;
@@ -461,11 +484,11 @@
   <!-- HERO BANNER -->
   <section class="hero-section">
     <div class="hero-badge">
-      <span>🚀</span> Tres Motores Especializados · Ecosistema MTnet Engineering Suite
+      <span>🚀</span> Cinco Motores Especializados · Ecosistema MTnet Engineering Suite
     </div>
     <h2 class="hero-title">Selecciona el Módulo de Trabajo</h2>
     <p class="hero-subtitle">
-      Cotiza soluciones de infraestructura TI, diseña redes de cableado estructurado sobre planos o proyecta la infraestructura física de un Data Center.
+      Cotiza soluciones de infraestructura TI, diseña cableado estructurado, proyecta infraestructura física de Data Center, diseña sistemas CCTV o dimensiona arquitecturas Dell Technologies.
     </p>
   </section>
 
@@ -473,7 +496,7 @@
   <main class="cards-container">
 
     <!-- MÓDULO 1: INFRAESTRUCTURA TI & DATACENTER -->
-    <div class="portal-card datacenter">
+    <div class="portal-card datacenter" data-module="datacenter">
       <div>
         <div class="card-top">
           <div class="card-top-main">
@@ -519,7 +542,7 @@
     </div>
 
     <!-- MÓDULO 2: CABLEADO ESTRUCTURADO (SCS) -->
-    <div class="portal-card cabling">
+    <div class="portal-card cabling" data-module="cabling">
       <div>
         <div class="card-top">
           <div class="card-top-main">
@@ -565,13 +588,13 @@
     </div>
 
     <!-- MÓDULO 3: MTNET DATACENTER (INFRAESTRUCTURA FÍSICA) -->
-    <div class="portal-card dc-physical">
+    <div class="portal-card dc-physical" data-module="dc_physical">
       <div>
         <div class="card-top">
           <div class="card-top-main">
             <div class="card-icon">⚡</div>
             <div>
-              <span class="card-tag">Módulo 3 · Nuevo</span>
+              <span class="card-tag">Módulo 3 · Integrado</span>
               <h3 class="card-title">MTNet Datacenter (Infraestructura Física)</h3>
             </div>
           </div>
@@ -590,22 +613,114 @@
           </li>
           <li>
             <span class="bullet">✓</span>
-            <span><strong>Plano 2D & Diagrama Unifilar:</strong> Layout de sala y esquema eléctrico integrado.</span>
+            <span><strong>Plano 2D &amp; Diagrama Unifilar:</strong> Layout de sala y esquema eléctrico integrado.</span>
           </li>
           <li>
             <span class="bullet">✓</span>
-            <span><strong>Estándares & Catálogo:</strong> Alineación TIA-942-C / BICSI 002-2024 y fichas oficiales.</span>
+            <span><strong>Estándares &amp; Catálogo:</strong> Alineación TIA-942-C / BICSI 002-2024 y fichas oficiales.</span>
           </li>
           <li>
             <span class="bullet">✓</span>
-            <span><strong>Visita Móvil & Pre-BOM:</strong> Checklist de sitio, memoria de cálculo y Pre-BOM MTNet.</span>
+            <span><strong>Visita Móvil &amp; Pre-BOM:</strong> Checklist de sitio, memoria de cálculo y Pre-BOM MTNet.</span>
           </li>
         </ul>
       </div>
       <div>
-        <a href="https://mtnet-dc-designer-rlmcotnh7q-uc.a.run.app/" target="_blank" rel="noopener" class="btn-enter">
+        <a href="/dc-physical" class="btn-enter">
           <span>Abrir MTNet Datacenter</span>
-          <span>↗</span>
+          <span>➔</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- MÓDULO 4: DISEÑO DE CCTV Y VIDEOVIGILANCIA -->
+    <div class="portal-card cctv" data-module="cctv">
+      <div>
+        <div class="card-top">
+          <div class="card-top-main">
+            <div class="card-icon">📹</div>
+            <div>
+              <span class="card-tag">Módulo 4 · Nuevo</span>
+              <h3 class="card-title">Diseño de CCTV &amp; Videovigilancia</h3>
+            </div>
+          </div>
+          <button type="button" class="btn-guide" onclick="openModuleGuide('cctv')" title="Ver instructivo paso a paso">
+            <span>📖</span>
+            <span>Instructivo</span>
+          </button>
+        </div>
+        <p class="card-desc">
+          Estudio óptico DORI sobre plano, centrado de cámaras Axis, Avigilon y Dahua, conectividad (UTP, Fibra, Fibra Energizada, Radio, Solar), Genetec/Dell y matriz financiera MTnet.
+        </p>
+        <ul class="features-list">
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Cobertura DORI &amp; Centrado:</strong> Conos a escala recortados por muros y ajuste varifocal al objetivo.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Planta Nueva o Ampliación:</strong> UTP, fibra + SFP, fibra energizada c/ gabinete, radio y solar.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Almacenamiento &amp; Listas:</strong> RAID para Genetec/Dell, listas fijas con % descuento y cotizaciones.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Matriz SCJ2926-A01 &amp; 3D:</strong> T.C. DOF, GP, viáticos, render 3D y Excel/Word/PPTX.</span>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <a href="/cctv" class="btn-enter">
+          <span>Abrir Estudio CCTV</span>
+          <span>➔</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- MÓDULO 5: DISEÑADOR DELL TECHNOLOGIES MULTIAGENTE -->
+    <div class="portal-card datacenter" data-module="dell_architect">
+      <div>
+        <div class="card-top">
+          <div class="card-top-main">
+            <div class="card-icon">🖥️</div>
+            <div>
+              <span class="card-tag">Módulo 5 · Multiagente</span>
+              <h3 class="card-title">Arquitecto Dell Technologies</h3>
+            </div>
+          </div>
+          <button type="button" class="btn-guide" onclick="openModuleGuide('dell_architect')" title="Ver instructivo paso a paso">
+            <span>📖</span>
+            <span>Instructivo</span>
+          </button>
+        </div>
+        <p class="card-desc">
+          Consorcio multiagente Dell (Anti-EOL): analiza RVTools/LiveOptics, dimensiona PowerEdge 16G+, PowerStore, PowerScale, PowerProtect y audita exports de Dell Configurator.
+        </p>
+        <ul class="features-list">
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Ingesta RVTools &amp; LiveOptics:</strong> Cálculo exacto de vCPUs, RAM, TB e IOPS desde Excel/CSV.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Consorcio 4 Agentes + Anti-EOL:</strong> Cómputo, Almacenamiento, Backup/ToR y Director Técnico.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Auditor Dell Configurator:</strong> Compara HTML/Excel del configurador línea por línea vs BOM.</span>
+          </li>
+          <li>
+            <span class="bullet">✓</span>
+            <span><strong>Puente a Cotizador TI (/datacenter):</strong> Exporta JSON Partner Direct y pasa contexto + render 3D directo al cotizador.</span>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <a href="/dell-architect" class="btn-enter">
+          <span>Abrir Arquitecto Dell</span>
+          <span>➔</span>
         </a>
       </div>
     </div>
@@ -642,15 +757,15 @@
       datacenter: {
         tag: "Módulo 1 · Guía Rápida",
         title: "Cómo usar el Cotizador de Infraestructura TI & Cómputo",
-        subtitle: "Flujo en 3 pestañas para pasar de la cotización del mayorista a los 3 entregables oficiales.",
+        subtitle: "Flujo en 3 pestañas con T.C. DOF automático para pasar de cotización o puente Dell a los 3 entregables oficiales.",
         accent: "#0057FE",
         ctaText: "Abrir Cotizador de TI ➔",
         ctaHref: "/datacenter",
         external: false,
         steps: [
           {
-            title: "Paso 1 · Datos Generales, Moneda y Partidas (Pestaña 1)",
-            desc: "Captura Cliente, Proyecto, Folio y Alcance (Solo suministro o Llave en mano). Configura Moneda (USD/MXN), consulta el T.C. DOF y sube o pega tu cotización de proveedor (PDF, Excel, CSV o Word) en el Analizador IA. Si necesitas entregas distintas por máquina, edita el campo opcional «Entrega opc.» debajo de cada unidad y ajusta márgenes GP o viáticos si aplica."
+            title: "Paso 1 · Datos Generales, DOF Automático y Partidas (Pestaña 1)",
+            desc: "Al abrir el módulo se actualiza automáticamente el T.C. DOF del día. Captura Cliente, Proyecto y Alcance, sube cotizaciones (PDF, Excel, CSV o Word) en el Analizador IA, o recibe automáticamente el diseño y contexto enviado desde Dell Architect (`/datacenter?from_dell=1`) para asignar costos y márgenes GP."
           },
           {
             title: "Paso 2 · Anexos Técnicos y Redacción IA (Pestaña 2)",
@@ -658,70 +773,122 @@
           },
           {
             title: "Paso 3 · Diagrama / Render 3D y Exportación (Pestaña 3)",
-            desc: "Opcionalmente genera un diagrama o render 3D con IA, revisa que el semáforo de validación esté en verde y descarga de forma individual o en paquete ZIP tu Excel (.xlsm), Word (.docx) y PowerPoint (.pptx)."
+            desc: "Opcionalmente genera un diagrama o render 3D con IA, revisa que el semáforo de validación esté en verde y descarga de forma individual o en paquete ZIP tu Excel (.xlsm SCJ2926-A01), Word (.docx) y PowerPoint (.pptx)."
           },
           {
             title: "Guardar y retomar proyectos en la nube",
             desc: "Usa 💾 Guardar arriba a la derecha para conservar la cotización completa (incluyendo el diagrama) y 📂 Abrir para consultarla o editarla después."
           }
         ],
-        tip: "💡 Tip práctico: Si dictas o pegas una lista de SKUs con semanas distintas por máquina y pides sumar margen (ej. +2 semanas), revisa que la columna «Entrega opc.» quede prellenada en Tab 1 antes de descargar el Word."
+        tip: "💡 Tip práctico: Si diseñas primero la arquitectura en Módulo 5 (Dell Architect), el botón de puente traslada automáticamente BOM, contexto ejecutivo, anexos y Render 3D aquí para cotizar."
       },
       cabling: {
         tag: "Módulo 2 · Guía Rápida",
         title: "Cómo usar el Estudio de Cableado Estructurado (SCS)",
-        subtitle: "Flujo guiado en 4 pasos desde el plano arquitectónico hasta el BOM y documentos MTnet.",
+        subtitle: "Flujo guiado en 4 pasos con Consorcio Multiagente, Backbone MDF↔IDF, BD Vectorial y DOF automático.",
         accent: "#059669",
         ctaText: "Abrir Estudio de Cableado ➔",
         ctaHref: "/cabling",
         external: false,
         steps: [
           {
-            title: "Paso 1 · Datos y Origen (Con Plano o Levantamiento Manual)",
-            desc: "Captura cliente, proyecto, alturas y marcas (Panduit, Siemon, CommScope, Charofil/Cablofil). Elige entre subir un plano real (PDF, DXF, PNG, JPG) o usar Levantamiento Manual con Ancho × Largo en metros."
+            title: "Paso 1 · Datos, Plano o Manual y Actualización de Estándares",
+            desc: "El T.C. DOF se actualiza en automático al entrar. Elige marcas (Panduit, Siemon, CommScope, Charofil/Cablofil), sube un plano real (PDF, DXF, PNG, JPG) o usa Levantamiento Manual con Ancho × Largo en metros."
           },
           {
-            title: "Paso 2 · Escala, Nodos (1p..N), Gabinetes y Escalerilla Editable",
-            desc: "Si subiste plano, calibra 2 puntos reales (sin escala verificada no se cierra el BOM). Ubica MDF/IDF/TE (sugerencia preliminar en U), siembra nodos de 1, 2, 3, 4 o N puertos con ID por puerto, marca columnas y ajusta codos de escalerilla con ✂️ Editar Escalerilla."
+            title: "Paso 2 · Escala Unificada, MDF↔IDF Fibra, Borrado y Consorcio",
+            desc: "Calibra 2 puntos con regla en vivo en metros, coloca MDF e IDFs/TEs (conecta automáticamente el backbone de fibra OM4/OS2/MPO entre sí), siembra nodos (1p..N), selecciona/borra cualquier nodo o tramo de escalerilla (`Supr` / 🗑️) y ejecuta el Consorcio Multiagente."
           },
           {
-            title: "Paso 3 · Cotizador (Vista TI), Revisión de Mayoristas y Trazabilidad",
-            desc: "La charola compartida se cuenta una vez y el cable por enlace, mostrando de dónde salió cada cantidad (📐 Origen + Auditoría). Sube archivos o pega texto de distribuidores para revisar SKU, unidad, moneda y vigencia antes de aplicar cambios al BOM."
+            title: "Paso 3 · BOM SCJ2926-A01, Fichas Oficiales y BD Vectorial",
+            desc: "Revisa el BOM con trazabilidad por enlace horizontal, backbone MDF↔IDF y tramo único de charola; consulta el panel 📚 Fichas Técnicas Oficiales, actualiza estándares TIA/BICSI o sube PDFs a la BD Vectorial y coteja cotizaciones de mayoristas."
           },
           {
             title: "Paso 4 · Plano Ruteado y Entregables Oficiales MTnet",
-            desc: "El plano 2D ruteado se inserta automáticamente en Word y PowerPoint (junto con portada dinámica y tabla completa Inversión consolidada). Descarga Excel (.xlsm), Word (.docx), PPTX (.pptx) o el ZIP validado."
+            desc: "El plano 2D ruteado se inserta automáticamente en Word y PowerPoint (junto con portada dinámica y tabla completa de Inversión consolidada). Descarga Excel (.xlsm), Word (.docx), PPTX (.pptx) o el ZIP validado."
           }
         ],
-        tip: "💡 Tip práctico: Sin escala calibrada en el plano o dimensiones en Levantamiento Manual el sistema te deja dibujar pero bloquea cerrar cantidades finales; así evitas cotizaciones con datos de prueba."
+        tip: "💡 Tip práctico: Si colocas 1 MDF y 1 o más IDF/TE, el motor traza y cuantifica automáticamente el enlace backbone de fibra óptica entre gabinetes."
       },
       dc_physical: {
-        tag: "Módulo 3 · Guía Rápida",
+        tag: "Módulo 3 · Integrado",
         title: "Cómo usar MTNet Datacenter (Infraestructura Física)",
-        subtitle: "Aplicación externa especializada en ingeniería física de Data Centers (TIA-942-C / BICSI 002-2024).",
+        subtitle: "Ingeniería física TIA-942-C / BICSI 002-2024 / ASHRAE TC 9.9 con BD Vectorial RAG y T.C. DOF automático.",
         accent: "#7C3AED",
-        ctaText: "Abrir MTNet Datacenter ↗",
-        ctaHref: "https://mtnet-dc-designer-rlmcotnh7q-uc.a.run.app/",
-        external: true,
+        ctaText: "Abrir MTNet Datacenter ➔",
+        ctaHref: "/dc-physical",
+        external: false,
         steps: [
           {
             title: "Paso 1 · Cuestionario Progresivo de Sitio",
-            desc: "Registra dimensiones de sala, altitud del sitio, temperatura ASHRAE, capacidad kW requerida y nivel de redundancia deseado."
+            desc: "Registra dimensiones de sala, altitud del sitio, temperatura ASHRAE, capacidad kW requerida y nivel de redundancia deseado (cálculos normativos intactos)."
           },
           {
             title: "Paso 2 · Plano 2D de Sala y Diagrama Unifilar",
             desc: "Visualiza la distribución física de racks, pasillos fríos/calientes, equipos de precisión, UPS y el esquema eléctrico unifilar integrado."
           },
           {
-            title: "Paso 3 · Selección Multimarca y Estándares",
-            desc: "Consulta fichas y opciones alineadas a TIA-942-C y BICSI 002-2024 con equipamiento Schneider Electric, Vertiv y CPI."
+            title: "Paso 3 · Selección Multimarca y BD Vectorial Oficial",
+            desc: "Consulta fichas alineadas a TIA-942-C y BICSI 002-2024 (Schneider Electric, Vertiv, CPI), actualiza estándares en la BD Vectorial Semántica e indexa PDFs técnicos propios para consultas RAG."
           },
           {
             title: "Paso 4 · Checklist de Visita, Memoria y Pre-BOM",
-            desc: "Genera la memoria de cálculo y el Pre-BOM técnico listo para llevarlo después al cotizador financiero del Módulo 1."
+            desc: "Genera la memoria de cálculo y el Pre-BOM técnico listo para llevarlo después al cotizador financiero del Módulo 1 con T.C. DOF actualizado."
           }
         ],
-        tip: "💡 Nota: Este módulo abre en una pestaña independiente como servicio especializado de diseño físico."
+        tip: "💡 Nota: La base vectorial añade estándares TIA/ASHRAE y carga de PDFs sin modificar el motor matemático ni el layout físico de salas."
+      },
+      cctv: {
+        tag: "Módulo 4 · Guía Rápida",
+        title: "Cómo usar MTnet CCTV Studio (Genetec · Axis · Avigilon · Dahua · Dell)",
+        subtitle: "Flujo DORI en 4 pasos con Consorcio Multiagente, BD Vectorial, Fichas Oficiales y T.C. DOF automático.",
+        accent: "#0284C7",
+        ctaText: "Abrir Estudio CCTV ➔",
+        ctaHref: "/cctv",
+        external: false,
+        steps: [
+          {
+            title: "Paso 1 · Cuestionario, Plano/Croquis y Modelos Verificados",
+            desc: "Al cargar se actualiza el T.C. DOF. Define Planta Nueva o Ampliación, VMS, retención y sube plano PDF/DXF/Imagen o usa Área Manual."
+          },
+          {
+            title: "Paso 2 · Escala 2 pts, DORI, Borrado Universal y Consorcio",
+            desc: "Calibra 2 puntos en metros, marca áreas DORI (ID, LPR, Pasillo, Perímetro), selecciona o borra cámaras/zonas (`Supr` / 🗑️) y ejecuta el Consorcio Multiagente que verifica cámaras en web, guarda caché 30 días e indexa estándares IEC/PoE/LPR en la BD Vectorial."
+          },
+          {
+            title: "Paso 3 · Almacenamiento RAID, Fichas Oficiales y Listas con Descuento",
+            desc: "Revisa TB RAID en Dell/Genetec, consulta las ligas en 📚 Fichas Técnicas Oficiales, sube PDFs a la BD Vectorial y carga listas de precios con descuento contractual."
+          },
+          {
+            title: "Paso 4 · Plano Formal, Render 3D y Entregables",
+            desc: "Valida el plano formal 2D con el cliente, genera render 3D hiperrealista y descarga Excel (.xlsm), Word (.docx) y PPTX (.pptx)."
+          }
+        ],
+        tip: "💡 Tip práctico: Puedes consultar y actualizar en 1 clic los estándares IEC/EN 62676-4 y PoE en la BD Vectorial antes de ejecutar tu diseño automático."
+      },
+      dell_architect: {
+        tag: "Módulo 5 · Multiagente Dell (Solo Diseño)",
+        title: "Cómo usar el Enterprise Solution Architect — Dell Technologies",
+        subtitle: "Arquitectura pura sin precios: RVTools/Narrativa → Consorcio Multiagente + Info Hub → PowerSizer JSON → Cotizador TI.",
+        accent: "#0057FE",
+        ctaText: "Abrir Arquitecto Dell ➔",
+        ctaHref: "/dell-architect",
+        external: false,
+        steps: [
+          {
+            title: "Paso 1 · Narrativa / Dictado por Voz o RVTools / LiveOptics",
+            desc: "Dicta o escribe los requerimientos para que la IA deduzca cargas y combos, o sube RVTools / LiveOptics. Elige arquitectura vigente (PowerEdge 16G, PowerStore Gen2, PowerScale, PowerProtect o Infraestructura Desagregada) con bloqueo Anti-EOL y sin VxRail."
+          },
+          {
+            title: "Paso 2 · Consorcio, Info Hub, BD Vectorial y PowerSizer JSON",
+            desc: "Ejecuta los 4 agentes respaldados por Dell Technologies Info Hub y BD Vectorial (con subida de PDFs), refina el diseño, descarga el JSON oficial de PowerSizer (`Structures` con Checksum SHA-512) y audita tu export del configurador sin precios."
+          },
+          {
+            title: "Paso 3 · Contexto para Configurador y Puente al Cotizador TI",
+            desc: "Copia el contexto técnico para Dell Partner Direct o presiona «💼 Abrir en Cotizador TI (/datacenter)» para transferir el BOM técnico (con costos en 0), anexos y Render 3D al Módulo 1 y cerrar allí la cotización SCJ2926-A01."
+          }
+        ],
+        tip: "💡 Tip práctico: Este módulo no maneja ni muestra precios; toda la parte económica y cálculo de GP se realiza al pasar al Cotizador TI (/datacenter)."
       }
     };
 
@@ -770,6 +937,6 @@
     });
   </script>
 
-  <script src="/assets/auth.js?v=20261203_v5" onerror="this.src='auth.js?v=20261203_v5'"></script>
+  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
 </body>
 </html>

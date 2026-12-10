@@ -25,10 +25,30 @@ from google.oauth2 import id_token as google_id_token
 
 import db
 
+try:
+    from google.api_core.exceptions import PreconditionFailed as GCSPreconditionFailed
+except ImportError:
+    GCSPreconditionFailed = Exception
+
 SESSION_COOKIE_NAME = "mtnet_session"
 OAUTH_STATE_COOKIE_NAME = "mtnet_oauth_state"
 SESSION_TTL_SECONDS = 14 * 24 * 3600  # 14 días
 GCS_ALLOWED_USERS_BLOB = "auth/allowed_users.json"
+VALID_ROLES = ("admin", "editor", "catalog_admin", "viewer")
+VALID_MODULES = (
+    "datacenter",
+    "cabling",
+    "cctv",
+    "dell_architect",
+    "dc_physical",
+)
+MODULE_LABELS = {
+    "datacenter": "Cotizador TI",
+    "cabling": "Cableado",
+    "cctv": "CCTV",
+    "dell_architect": "Dell Architect",
+    "dc_physical": "Data Center Física",
+}
 
 _GOOGLE_REQUEST = google_requests.Request()
 _EPHEMERAL_SECRET: Optional[bytes] = None
@@ -98,7 +118,73 @@ def is_auth_enforced() -> bool:
         return True
     if val in ("0", "false", "no", "off"):
         return False
-    return bool(os.environ.get("K_SERVICE")) and bool(get_google_client_id())
+    # En Cloud Run (K_SERVICE presente), fail-closed por defecto.
+    return bool(os.environ.get("K_SERVICE"))
+
+
+def validate_auth_runtime() -> Optional[str]:
+    """Verifica que en modo autenticado existan las credenciales mínimas en servidor."""
+    if not is_auth_enforced():
+        return None
+    if os.environ.get("K_SERVICE") and not get_google_client_id():
+        return "AUTH_REQUIRED activo en producción pero falta GOOGLE_CLIENT_ID en servidor."
+    return None
+
+
+def normalize_allowed_modules(modules: Optional[Any], role: str = "editor") -> List[str]:
+    if str(role or "").strip().lower() == "admin":
+        return list(VALID_MODULES)
+    if modules is None:
+        return list(VALID_MODULES)
+    if isinstance(modules, (list, tuple, set)):
+        allowed_set = {str(m or "").strip().lower() for m in modules}
+        return [m for m in VALID_MODULES if m in allowed_set]
+    return list(VALID_MODULES)
+
+
+def role_capabilities(role: str) -> Dict[str, Any]:
+    norm = str(role or "editor").strip().lower()
+    if norm not in VALID_ROLES:
+        norm = "editor"
+    return {
+        "role": norm,
+        "is_admin": norm == "admin",
+        "can_edit": norm in ("admin", "editor", "catalog_admin"),
+        "can_approve": norm in ("admin", "editor"),
+        "can_manage_catalog": norm in ("admin", "editor", "catalog_admin"),
+    }
+
+
+def user_can_access_module(user: Optional[Dict[str, Any]], module_key: str) -> bool:
+    if not user:
+        return False
+    if user.get("is_admin") or str(user.get("role") or "").lower() == "admin":
+        return True
+    mods = user.get("allowed_modules")
+    if mods is None:
+        return True
+    return str(module_key or "").strip().lower() in {str(m).strip().lower() for m in mods}
+
+
+def _load_users_doc_with_gen() -> Tuple[Dict[str, List[Dict[str, Any]]], Optional[int]]:
+    if db._use_gcs():
+        bucket = db._get_gcs_bucket()
+        blob = bucket.blob(GCS_ALLOWED_USERS_BLOB)
+        try:
+            if not blob.exists():
+                return {"users": [], "pending": []}, 0
+            blob.reload()
+            gen = getattr(blob, "generation", None)
+            raw = blob.download_as_text(encoding="utf-8")
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return {
+                    "users": data.get("users") if isinstance(data.get("users"), list) else [],
+                    "pending": data.get("pending") if isinstance(data.get("pending"), list) else [],
+                }, gen
+        except Exception:
+            return {"users": [], "pending": []}, None
+    return _load_users_doc(), None
 
 
 def _local_users_path() -> str:
@@ -139,14 +225,21 @@ def _load_users_doc() -> Dict[str, List[Dict[str, str]]]:
     return {"users": [], "pending": []}
 
 
-def _save_users_doc(users: List[Dict[str, str]], pending: Optional[List[Dict[str, str]]] = None) -> None:
+def _save_users_doc(
+    users: List[Dict[str, Any]],
+    pending: Optional[List[Dict[str, Any]]] = None,
+    expected_gen: Optional[int] = None,
+) -> None:
     if pending is None:
         pending = _load_users_doc()["pending"]
     payload = json.dumps({"users": users, "pending": pending}, ensure_ascii=False, indent=2)
     if db._use_gcs():
         bucket = db._get_gcs_bucket()
         blob = bucket.blob(GCS_ALLOWED_USERS_BLOB)
-        blob.upload_from_string(payload, content_type="application/json")
+        if expected_gen is not None:
+            blob.upload_from_string(payload, content_type="application/json", if_generation_match=expected_gen)
+        else:
+            blob.upload_from_string(payload, content_type="application/json")
         return
 
     path = _local_users_path()
@@ -154,33 +247,137 @@ def _save_users_doc(users: List[Dict[str, str]], pending: Optional[List[Dict[str
         fh.write(payload)
 
 
-def load_dynamic_allowed_users() -> List[Dict[str, str]]:
-    return _load_users_doc()["users"]
+def load_dynamic_allowed_users() -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for u in _load_users_doc()["users"]:
+        if not isinstance(u, dict):
+            continue
+        r = str(u.get("role") or "editor").strip().lower()
+        if r not in VALID_ROLES:
+            r = "editor"
+        mods = normalize_allowed_modules(u.get("allowed_modules"), r)
+        out.append({**u, "role": r, "allowed_modules": mods})
+    return out
 
 
 def load_pending_users() -> List[Dict[str, str]]:
     return _load_users_doc()["pending"]
 
 
-def add_allowed_user(email: str, note: str = "", added_by: str = "") -> List[Dict[str, str]]:
+def add_allowed_user(
+    email: str,
+    note: str = "",
+    added_by: str = "",
+    role: str = "editor",
+    allowed_modules: Optional[Any] = None,
+) -> List[Dict[str, Any]]:
     clean = str(email or "").strip().lower()
     if not _EMAIL_RE.match(clean):
         raise AuthError("Ingresa un correo electrónico válido.", status_code=400)
     domain = get_allowed_domain()
     if domain and not clean.endswith(f"@{domain}"):
         raise AuthError(f"Solo se permiten correos corporativos @{domain}.", status_code=400)
-    doc = _load_users_doc()
-    users = [u for u in doc["users"] if str(u.get("email") or "").strip().lower() != clean]
-    pending = [p for p in doc["pending"] if str(p.get("email") or "").strip().lower() != clean]
-    users.append({
-        "email": clean,
-        "note": str(note or "").strip()[:120],
-        "added_by": str(added_by or "").strip().lower(),
-        "added_at": datetime.now(timezone.utc).isoformat(),
-    })
-    users.sort(key=lambda u: str(u.get("email") or ""))
-    _save_users_doc(users, pending)
-    return users
+    clean_role = str(role or "editor").strip().lower()
+    if clean_role not in VALID_ROLES:
+        clean_role = "editor"
+    norm_mods = normalize_allowed_modules(allowed_modules, clean_role)
+    for attempt in range(3):
+        doc, gen = _load_users_doc_with_gen()
+        users = [u for u in doc["users"] if str(u.get("email") or "").strip().lower() != clean]
+        pending = [p for p in doc["pending"] if str(p.get("email") or "").strip().lower() != clean]
+        users.append({
+            "email": clean,
+            "role": clean_role,
+            "allowed_modules": norm_mods,
+            "note": str(note or "").strip()[:120],
+            "added_by": str(added_by or "").strip().lower(),
+            "added_at": datetime.now(timezone.utc).isoformat(),
+        })
+        users.sort(key=lambda u: str(u.get("email") or ""))
+        try:
+            _save_users_doc(users, pending, expected_gen=gen)
+            return load_dynamic_allowed_users()
+        except GCSPreconditionFailed:
+            if attempt == 2:
+                raise AuthError("Conflicto concurrente actualizando usuarios; intenta de nuevo.", status_code=409)
+    return load_dynamic_allowed_users()
+
+
+def update_user_access(
+    email: str,
+    role: Optional[str] = None,
+    allowed_modules: Optional[Any] = None,
+    note: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    clean = str(email or "").strip().lower()
+    if clean in get_admin_emails():
+        raise AuthError("El rol de administrador principal se administra por configuración del servidor.", status_code=400)
+    if role is not None:
+        clean_role = str(role).strip().lower()
+        if clean_role not in VALID_ROLES:
+            raise AuthError("Rol inválido. Usa 'admin', 'editor', 'catalog_admin' o 'viewer'.", status_code=400)
+    else:
+        clean_role = None
+
+    for attempt in range(3):
+        doc, gen = _load_users_doc_with_gen()
+        found = False
+        users = []
+        for u in doc["users"]:
+            if str(u.get("email") or "").strip().lower() == clean:
+                found = True
+                next_role = clean_role or str(u.get("role") or "editor").strip().lower()
+                if next_role not in VALID_ROLES:
+                    next_role = "editor"
+                next_mods = (
+                    normalize_allowed_modules(allowed_modules, next_role)
+                    if allowed_modules is not None
+                    else normalize_allowed_modules(u.get("allowed_modules"), next_role)
+                )
+                updated = {**u, "role": next_role, "allowed_modules": next_mods}
+                if note is not None:
+                    updated["note"] = str(note).strip()[:120]
+                u = updated
+            users.append(u)
+        if not found:
+            raise AuthError("Usuario no encontrado en lista blanca.", status_code=404)
+        try:
+            _save_users_doc(users, doc["pending"], expected_gen=gen)
+            return load_dynamic_allowed_users()
+        except GCSPreconditionFailed:
+            if attempt == 2:
+                raise AuthError("Conflicto concurrente actualizando permisos; intenta de nuevo.", status_code=409)
+    return load_dynamic_allowed_users()
+
+
+def set_user_role(email: str, role: str) -> List[Dict[str, Any]]:
+    return update_user_access(email, role=role)
+
+
+def get_user_role(email: str) -> str:
+    clean = str(email or "").strip().lower()
+    if clean in get_admin_emails():
+        return "admin"
+    for u in load_dynamic_allowed_users():
+        if str(u.get("email") or "").strip().lower() == clean:
+            r = str(u.get("role") or "editor").strip().lower()
+            return r if r in VALID_ROLES else "editor"
+    if clean in get_env_allowed_emails():
+        return "editor"
+    return "viewer"
+
+
+def get_user_allowed_modules(email: str, role: Optional[str] = None) -> List[str]:
+    clean = str(email or "").strip().lower()
+    eff_role = str(role or get_user_role(clean)).strip().lower()
+    if eff_role == "admin" or clean in get_admin_emails():
+        return list(VALID_MODULES)
+    for u in load_dynamic_allowed_users():
+        if str(u.get("email") or "").strip().lower() == clean:
+            return normalize_allowed_modules(u.get("allowed_modules"), eff_role)
+    if clean in get_env_allowed_emails():
+        return list(VALID_MODULES)
+    return list(VALID_MODULES)
 
 
 def remove_allowed_user(email: str) -> List[Dict[str, str]]:
@@ -255,6 +452,10 @@ def verify_google_id_token(token: str) -> Dict[str, Any]:
     email = str(claims.get("email") or "").strip().lower()
     if not _EMAIL_RE.match(email):
         raise AuthError("No se recibió un correo válido desde Google.", status_code=401)
+    domain = get_allowed_domain()
+    hd = str(claims.get("hd") or "").strip().lower()
+    if domain and (hd != domain or not email.endswith(f"@{domain}")):
+        raise AuthError(f"Cuenta fuera del dominio corporativo @{domain}.", status_code=403)
 
     return {
         "email": email,
@@ -293,11 +494,15 @@ def parse_session_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
         email = str(payload.get("email") or "").strip().lower()
         if not is_email_authorized(email):
             return None
+        role = get_user_role(email)
+        caps = role_capabilities(role)
+        allowed_modules = get_user_allowed_modules(email, role)
         return {
             "email": email,
             "name": str(payload.get("name") or email.split("@")[0]),
             "picture": str(payload.get("picture") or ""),
-            "is_admin": email in get_admin_emails(),
+            "allowed_modules": allowed_modules,
+            **caps,
         }
     except Exception:
         return None

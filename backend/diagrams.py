@@ -70,28 +70,14 @@ def generate_hyperrealistic_prompt(payload: Dict[str, Any]) -> str:
 
 
 def _call_imagen_api(prompt: str, api_key: str) -> Optional[bytes]:
-    if not requests or not api_key:
+    if not api_key:
         return None
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
-    payload = {
-        "instances": [{"prompt": prompt}],
-        "parameters": {
-            "sampleCount": 1,
-            "aspectRatio": "16:9",
-            "outputMimeType": "image/png"
-        }
-    }
     try:
-        resp = requests.post(url, json=payload, timeout=25)
-        if resp.status_code == 200:
-            data = resp.json()
-            predictions = data.get("predictions", [])
-            if predictions and "bytesBase64Encoded" in predictions[0]:
-                b64 = predictions[0]["bytesBase64Encoded"]
-                return base64.b64decode(b64)
+        from ai_diagrams import generate_image
+        img, _ = generate_image(prompt, [])
+        return img
     except Exception:
-        pass
-    return None
+        return None
 
 
 def generate_architecture_diagram(payload: Dict[str, Any], mode: str = "conceptual") -> bytes:

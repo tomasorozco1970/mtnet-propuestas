@@ -40,6 +40,26 @@ function generateProjectUid() {
   return "SCS-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
 }
 
+const DEFAULT_COMMERCIAL_TERMS_ES = [
+  "• Términos de pago y facturación (Crédito {CREDITO} días): {HITOS_PAGO}",
+  "• Impuestos y vigencia: Los precios están expresados en {MONEDA} y no incluyen el 16% de IVA. Los precios podrán cambiar después de la fecha de caducidad ({CADUCIDAD}) o si las partidas son adquiridas por separado.",
+  "• Algunos productos son vendidos sin posibilidad de cancelación o devolución. En caso de que MTnet acepte una cancelación o devolución de un pedido de productos, se hará un cargo del 15% sobre el monto total de los productos cancelados o devueltos. Cualquier recomendación de producto ofrecida por MTnet es brindada como cortesía, sin ninguna garantía con respecto a su precisión o a la idoneidad para su propósito.",
+  "• MTnet transfiere y adjudica todas las garantías transferibles obtenidas de los fabricantes de los productos, así como cualquier indemnidad de propiedad intelectual del fabricante de dichos productos. MTnet no confiere ninguna garantía más allá de la proporcionada por dicha transferencia y adjudicación.",
+  "• El tiempo de entrega que se indica es estimado, el plazo de entrega se confirmará una vez que MTnet acepte por escrito su orden de compra. A menos que se indique lo contrario, todos los servicios se realizarán en el horario de 8:00 a.m. - 5:00 p.m. hora local, de lunes a viernes, excluyendo los días festivos oficiales.",
+  "• Al ordenar los productos o servicios incluidos en esta cotización, está aceptando que las condiciones anteriores aplican a su compra, y que ningún otro término o condición (incluyendo cualquier término o condición incluido en su orden de compra) aplicará a los mismos.",
+  "• Todos los pedidos están sujetos a la aprobación y aceptación de MTnet.",
+].join("\n");
+
+const DEFAULT_COMMERCIAL_TERMS_EN = [
+  "• Payment & billing terms (Net {CREDITO} days): {HITOS_PAGO}",
+  "• Taxes & validity: All prices are expressed in {MONEDA} and exclude 16% VAT (IVA). Prices are subject to change after the expiration date ({CADUCIDAD}) or if items are purchased separately.",
+  "• Certain products are sold on a non-cancelable, non-returnable basis. Should MTnet accept a cancellation or return of a product order, a 15% restocking fee will apply to the total amount of the canceled or returned products. Any product recommendation offered by MTnet is provided as a courtesy, without any warranty regarding accuracy or fitness for a particular purpose.",
+  "• MTnet transfers and assigns all transferable warranties obtained from the product manufacturers, as well as any manufacturer intellectual property indemnities. MTnet grants no warranties beyond those provided by such transfer and assignment.",
+  "• Indicated delivery lead times are estimates; exact delivery dates will be confirmed once MTnet accepts your purchase order in writing. Unless otherwise stated, all services will be performed Monday through Friday, 8:00 a.m. - 5:00 p.m. local time, excluding official holidays.",
+  "• By ordering the products or services included in this quotation, you agree that the foregoing terms and conditions apply to your purchase, and that no other terms or conditions (including any terms or conditions on your purchase order) shall apply.",
+  "• All orders are subject to approval and acceptance by MTnet.",
+].join("\n");
+
 const CLEAN_CABLING_STATE = {
   project_uid: "",
   project_version: 1,
@@ -99,6 +119,7 @@ const CLEAN_CABLING_STATE = {
       alcance_tecnico: "",
       entregables: "",
     },
+    commercial_terms: DEFAULT_COMMERCIAL_TERMS_ES,
     pptx_details: {},
   },
 };
@@ -202,8 +223,9 @@ let scsDesignState = {
 
 let backgroundImageObj = null;
 let defaultNodePorts = 2;
-let selectedElement = null; // { kind: "node"|"cabinet"|"obstacle", index: number }
+let selectedElement = null; // { kind: "node"|"cabinet"|"obstacle"|"tray_trunk", index: number }
 let calibrationClicks = [];
+let calibrationPreview = null;
 let draggedWaypoint = null; // { nodeIndex, vertexIndex }
 let draggedTrunkVertex = null; // { trunkIndex, vertexIndex }
 let activeTrayPoints = []; // Polilínea en progreso con tool='tray'
@@ -241,6 +263,7 @@ document.addEventListener("DOMContentLoaded", () => {
   } finally {
     isSuppressingTouch = false;
   }
+  fetchLiveDof(true);
 });
 
 function goToStep(step) {
@@ -324,8 +347,10 @@ function finishActiveTray() {
   if (activeTrayPoints.length >= 2) {
     if (!Array.isArray(scsDesignState.tray_trunks)) scsDesignState.tray_trunks = [];
     scsDesignState.tray_trunks.push(activeTrayPoints.map((p) => [p[0], p[1]]));
+    selectedElement = { kind: "tray_trunk", index: scsDesignState.tray_trunks.length - 1 };
     activeTrayPoints = [];
     hoverWorldPt = null;
+    renderCanvasInspector();
     refreshLiveCanvasPreview();
     showToast("✅ Tramo de escalerilla troncal agregado. Los nodos se derivarán a 90°.");
   } else {
@@ -353,12 +378,26 @@ function setTool(tool) {
   currentTool = tool;
   if (tool !== "calibrate") {
     calibrationClicks = [];
+    calibrationPreview = null;
   } else {
     calibrationClicks = [];
-    showToast("Haz clic en el Punto A y luego en el Punto B de una medida conocida del plano.");
+    calibrationPreview = null;
+    showToast("Haz clic en 2 puntos con distancia conocida en el plano e indica los metros reales.");
   }
+  const hints = {
+    select: "👆 Haz clic en cualquier <strong>nodo</strong>, <strong>gabinete</strong>, <strong>columna</strong> o <strong>escalerilla</strong> para moverlo, editarlo o borrarlo (<kbd>Supr</kbd> o 🗑️).",
+    pan: "✋ Arrastra el plano para moverte. Rueda = Zoom, <kbd>Espacio</kbd> + arrastrar = Mover vista.",
+    calibrate: "📏 Haz clic en 2 puntos con distancia conocida en el plano e indica los metros reales.",
+    cabinet: "🗄️ Haz clic en el plano para colocar un cuarto o gabinete (MDF / IDF / TE).",
+    node: "📍 Haz clic en las estaciones de trabajo para sembrar concentraciones de puertos.",
+    obstacle: "🧱 Haz clic en el plano para colocar columnas o muros que la ruta evitará a 90°.",
+    tray: "🛤️ Clic Punto 1 → Clic Punto 2 para trazar un tramo de escalerilla troncal a 90° (<kbd>Esc</kbd> cancela).",
+    edit_tray: "✂️ Arrastra rombos azules/amarillos o haz clic en un tramo para seleccionarlo y ajustar o borrar.",
+  };
+  const hintEl = document.getElementById("scs-tool-hint");
+  if (hintEl) hintEl.innerHTML = hints[tool] || "";
   if (tool === "tray") {
-    showToast("Haz clic para trazar el pasillo de escalerilla a 90°; doble clic o Enter para cerrar el tramo.");
+    showToast("Haz clic en Punto 1 y Punto 2 para trazar cada tramo de escalerilla a 90° (Esc para cancelar).");
   } else if (tool === "pan") {
     showToast("Arrastra el plano para moverte. Usa la rueda del mouse o + / - para hacer zoom.");
   }
@@ -441,6 +480,18 @@ function applyManualDimensions() {
 function updateScaleUI() {
   const verified = !!scsDesignState.params.scale_verified;
   const pxM = parseFloat(scsDesignState.params.scale_px_per_meter || 25);
+  const badge = document.getElementById("scs-scale-badge");
+  if (badge) {
+    if (verified) {
+      badge.textContent = `Escala: ${pxM.toFixed(1)} px/m`;
+      badge.style.background = "#DCFCE7";
+      badge.style.color = "#166534";
+    } else {
+      badge.textContent = "Sin calibrar";
+      badge.style.background = "#FEF3C7";
+      badge.style.color = "#92400E";
+    }
+  }
   const step1Pill = document.getElementById("step1-scale-pill");
   if (step1Pill) {
     if (verified) {
@@ -556,7 +607,13 @@ function initCanvasEvents() {
           drawPlan();
         } else if (calibrationClicks.length > 0) {
           calibrationClicks = [];
+          calibrationPreview = null;
           drawPlan();
+        }
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedElement && canvas && canvas.offsetParent !== null) {
+          e.preventDefault();
+          deleteSelectedCanvasItem();
         }
       }
     });
@@ -587,44 +644,50 @@ function initCanvasEvents() {
     const { x, y } = _getCanvasCoords(e);
     const hitTol = Math.max(4, 13 / Math.max(0.4, canvasViewport.scale || 1));
 
-    // Herramienta trazar escalerilla troncal (90° ortogonal por pasillos)
+    // Herramienta trazar escalerilla troncal (2 clics por tramo a 90°: Punto 1 -> Punto 2 cierra y corre al instante)
     if (currentTool === "tray") {
       const lastPt = activeTrayPoints.length ? activeTrayPoints[activeTrayPoints.length - 1] : null;
       const pt = _snapOrthoPoint(lastPt, [x, y]);
-      if (!lastPt || Math.hypot(pt[0] - lastPt[0], pt[1] - lastPt[1]) >= 3) {
+      if (!lastPt) {
         activeTrayPoints.push(pt);
         drawPlan();
+      } else if (Math.hypot(pt[0] - lastPt[0], pt[1] - lastPt[1]) >= 3) {
+        activeTrayPoints.push(pt);
+        finishActiveTray();
       }
       return;
     }
 
-    // Herramienta de calibración de 2 puntos
+    // Herramienta de calibración de 2 puntos (estilo idéntico a CCTV)
     if (currentTool === "calibrate") {
-      calibrationClicks.push([Math.round(x), Math.round(y)]);
-      drawPlan();
-      if (calibrationClicks.length === 2) {
-        const [p1, p2] = calibrationClicks;
+      if (calibrationClicks.length === 0) {
+        calibrationClicks = [[x, y]];
+        calibrationPreview = [x, y];
+        drawPlan();
+      } else {
+        const p1 = calibrationClicks[0];
+        const p2 = [x, y];
         const pxDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-        if (pxDist < 10) {
-          calibrationClicks = [];
-          showToast("⚠️ Selecciona dos puntos separados para calibrar la escala.");
-          drawPlan();
-          return;
-        }
-        const rawMeters = prompt(`Distancia en pantalla: ${Math.round(pxDist)} px.\n¿Cuántos METROS REALES mide este tramo en el plano?`, "10");
         calibrationClicks = [];
-        const realM = parseFloat(rawMeters || "0");
-        if (realM > 0) {
-          scsDesignState.params.scale_px_per_meter = Math.round((pxDist / realM) * 100) / 100;
-          scsDesignState.params.scale_verified = true;
-          scsDesignState.params.design_mode = "plan";
-          scsDesignState.calibrationBar = { p1, p2, meters: realM };
-          updateScaleUI();
-          drawPlan();
-          refreshLiveCanvasPreview();
-          showToast(`✅ Escala calibrada: ${scsDesignState.params.scale_px_per_meter} px/m (${realM} m verificados).`);
-          setTool("select");
+        calibrationPreview = null;
+        if (pxDist > 5) {
+          const rawMeters = prompt("Distancia real entre los 2 puntos marcados (en metros):", "10");
+          const realM = parseFloat(rawMeters || "0");
+          if (realM > 0) {
+            scsDesignState.params.scale_px_per_meter = Math.round((pxDist / realM) * 100) / 100;
+            scsDesignState.params.scale_verified = true;
+            scsDesignState.params.design_mode = "plan";
+            scsDesignState.calibrationBar = { p1, p2, meters: realM };
+            updateScaleUI();
+            drawPlan();
+            refreshLiveCanvasPreview();
+            showToast(`✅ Escala calibrada: ${scsDesignState.params.scale_px_per_meter} px/m (${realM} m verificados).`);
+            setTool("select");
+          } else {
+            drawPlan();
+          }
         } else {
+          showToast("⚠️ Selecciona dos puntos separados para calibrar la escala.");
           drawPlan();
         }
       }
@@ -811,6 +874,18 @@ function initCanvasEvents() {
           return;
         }
       }
+      // Permitir seleccionar tramos de escalerilla troncal manual haciendo clic en el segmento
+      for (let ti = 0; ti < trunks.length; ti++) {
+        const tr = trunks[ti];
+        for (let si = 0; si < tr.length - 1; si++) {
+          if (_distToSegment(x, y, tr[si][0], tr[si][1], tr[si + 1][0], tr[si + 1][1]) <= hitTol) {
+            selectedElement = { kind: "tray_trunk", index: ti };
+            drawPlan();
+            renderCanvasInspector();
+            return;
+          }
+        }
+      }
       selectedElement = null;
       drawPlan();
       renderCanvasInspector();
@@ -828,6 +903,11 @@ function initCanvasEvents() {
     }
 
     const { x, y } = _getCanvasCoords(e);
+    if (currentTool === "calibrate" && calibrationClicks.length === 1) {
+      calibrationPreview = [x, y];
+      drawPlan();
+      return;
+    }
     if (currentTool === "tray" && activeTrayPoints.length > 0) {
       hoverWorldPt = _snapOrthoPoint(activeTrayPoints[activeTrayPoints.length - 1], [x, y]);
       drawPlan();
@@ -1006,11 +1086,12 @@ function drawPlan() {
     }
   }
 
-  // Barra de calibración de escala (si existe o está en progreso)
-  if (scsDesignState.calibrationBar) {
+  // Barra de calibración de escala (confirmada o en vivo estilo CCTV)
+  if (scsDesignState.calibrationBar && calibrationClicks.length === 0) {
     const { p1, p2, meters } = scsDesignState.calibrationBar;
+    ctx.save();
     ctx.strokeStyle = "#F59E0B";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.5 / (canvasViewport.scale || 1);
     ctx.setLineDash([6, 4]);
     ctx.beginPath();
     ctx.moveTo(p1[0], p1[1]);
@@ -1024,12 +1105,43 @@ function drawPlan() {
     ctx.fillStyle = "#92400E";
     ctx.font = "bold 10.5px 'Space Grotesk', sans-serif";
     ctx.fillText(`📏 ${meters} m`, mx - 28, my + 2);
+    ctx.restore();
   }
-  for (let pt of calibrationClicks) {
-    ctx.fillStyle = "#F59E0B";
+  if (calibrationClicks.length === 1 && calibrationPreview) {
+    const p1 = calibrationClicks[0];
+    const p2 = calibrationPreview;
+    const invS = 1 / Math.max(0.4, canvasViewport.scale || 1);
+    ctx.save();
+    ctx.strokeStyle = "#FACC15";
+    ctx.lineWidth = 2.5 * invS;
+    ctx.setLineDash([6 * invS, 4 * invS]);
     ctx.beginPath();
-    ctx.arc(pt[0], pt[1], 7, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    [p1, p2].forEach((pt) => {
+      ctx.fillStyle = "#FACC15";
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], 5 * invS, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    const pxDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const mx = (p1[0] + p2[0]) / 2;
+    const my = (p1[1] + p2[1]) / 2;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(mx - 34 * invS, my - 18 * invS, 68 * invS, 16 * invS);
+    ctx.fillStyle = "#FACC15";
+    ctx.font = `bold ${10.5 * invS}px 'Space Grotesk', sans-serif`;
+    ctx.fillText(`${Math.round(pxDist)} px`, mx - 22 * invS, my - 6 * invS);
+    ctx.restore();
+  } else {
+    for (let pt of calibrationClicks) {
+      ctx.fillStyle = "#FACC15";
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Columnas / obstáculos
@@ -1124,10 +1236,22 @@ function drawPlan() {
     }
   }
 
-  // Vértices editables de tramos de escalerilla troncal manual
-  for (let tr of manualTrunks) {
+  // Vértices editables y resaltado de tramos de escalerilla troncal manual
+  manualTrunks.forEach((tr, ti) => {
+    const isSelTr = selectedElement && selectedElement.kind === "tray_trunk" && selectedElement.index === ti;
+    if (isSelTr && tr.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = "#FACC15";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(tr[0][0], tr[0][1]);
+      for (let i = 1; i < tr.length; i++) ctx.lineTo(tr[i][0], tr[i][1]);
+      ctx.stroke();
+      ctx.restore();
+    }
     for (let pt of tr) {
-      ctx.fillStyle = "#38BDF8";
+      ctx.fillStyle = isSelTr ? "#FACC15" : "#38BDF8";
       ctx.strokeStyle = "#0F172A";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -1139,7 +1263,7 @@ function drawPlan() {
       ctx.fill();
       ctx.stroke();
     }
-  }
+  });
 
   // Tramo de escalerilla troncal en progreso (con herramienta 'tray')
   if (activeTrayPoints.length > 0) {
@@ -1154,6 +1278,49 @@ function drawPlan() {
       ctx.beginPath();
       ctx.arc(pt[0], pt[1], 4.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  // Interconexión Backbone MDF ↔ IDF / TE (fibra óptica entre gabinetes)
+  const calcBackbone = scsDesignState.rawDesignResult?.backbone_links || [];
+  if (scsDesignState.cabinets.length >= 2) {
+    const pxM = Math.max(1, scsDesignState.params.scale_px_per_meter || 25);
+    const primaryMdf = scsDesignState.cabinets.find((c) => String(c.role || "").toUpperCase() === "MDF") || scsDesignState.cabinets[0];
+    const linksToDraw = calcBackbone.length
+      ? calcBackbone
+      : scsDesignState.cabinets
+          .filter((c) => c.id !== primaryMdf.id)
+          .map((c) => {
+            const up = scsDesignState.cabinets.find((m) => m.id === c.uplink_cabinet_id && m.id !== c.id) || primaryMdf;
+            const midX = up.x;
+            const path = [[up.x, up.y], [midX, c.y], [c.x, c.y]];
+            const distM = Math.round(((Math.abs(c.x - up.x) + Math.abs(c.y - up.y)) / pxM) * 10) / 10;
+            return { from_id: up.id, to_id: c.id, medium: c.backbone_medium || "Fibra OM4", horizontal_m: distM, path };
+          });
+
+    for (const bl of linksToDraw) {
+      const pts = bl.path || [];
+      if (pts.length < 2) continue;
+      ctx.save();
+      ctx.strokeStyle = "#EC4899";
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([9, 5]);
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const midIdx = Math.floor(pts.length / 2);
+      const lx = (pts[midIdx - 1][0] + pts[midIdx][0]) / 2;
+      const ly = (pts[midIdx - 1][1] + pts[midIdx][1]) / 2;
+      const lbl = `⚡ ${bl.from_id}↔${bl.to_id} (${bl.horizontal_m}m FO)`;
+      ctx.font = "bold 10px 'Inter Tight', sans-serif";
+      const tw = ctx.measureText(lbl).width;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+      ctx.fillRect(lx - tw / 2 - 5, ly - 15, tw + 10, 15);
+      ctx.fillStyle = "#F472B6";
+      ctx.fillText(lbl, lx - tw / 2, ly - 4);
+      ctx.restore();
     }
   }
 
@@ -1206,11 +1373,20 @@ function drawPlan() {
   ctx.restore();
 }
 
+function _updateScsDeleteButton() {
+  const btn = document.getElementById("btn-scs-delete-sel");
+  if (!btn) return;
+  const hasSel = Boolean(selectedElement);
+  btn.disabled = !hasSel;
+  btn.style.opacity = hasSel ? "1" : "0.45";
+}
+
 function renderCanvasInspector() {
+  _updateScsDeleteButton();
   const el = document.getElementById("canvas-inspector-body");
   if (!el) return;
   if (!selectedElement) {
-    el.innerHTML = `<div style="color:#64748B;">Haz clic sobre cualquier <strong>nodo</strong>, <strong>gabinete (MDF/IDF/TE)</strong>, <strong>columna</strong> o usa <strong>✂️ Editar Escalerilla</strong> para arrastrar codos y recalcular al instante.</div>`;
+    el.innerHTML = `<div style="color:#64748B;">Haz clic sobre cualquier <strong>nodo</strong>, <strong>gabinete (MDF/IDF/TE)</strong>, <strong>columna</strong> o <strong>escalerilla</strong> para editarlo o eliminarlo (también con <kbd>Supr</kbd>).</div>`;
     return;
   }
 
@@ -1258,6 +1434,9 @@ function renderCanvasInspector() {
   } else if (selectedElement.kind === "cabinet") {
     const c = scsDesignState.cabinets[selectedElement.index];
     if (!c) return;
+    const otherCabs = scsDesignState.cabinets.filter((oc) => oc.id !== c.id);
+    const uplinkOpts = otherCabs.map((oc) => `<option value="${escapeHtml(oc.id)}" ${(c.uplink_cabinet_id || "") === oc.id ? "selected" : ""}>${escapeHtml(oc.name || oc.id)} (${escapeHtml(oc.role)})</option>`).join("");
+    const showUplink = c.role !== "MDF" && otherCabs.length > 0;
     el.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:7px;">
         <div><strong>🗄️ Gabinete:</strong> <code>${escapeHtml(c.id)}</code></div>
@@ -1278,6 +1457,24 @@ function renderCanvasInspector() {
             <input type="checkbox" ${c.existing ? "checked" : ""} onchange="updateSelectedCabinet('existing', this.checked)" /> Existente en sitio
           </label>
         </div>
+        ${showUplink ? `
+        <div style="background:#FDF2F8;border:1px solid #FBCFE8;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;">
+          <div>
+            <label style="font-size:10.5px;font-weight:700;color:#9D174D;">🔗 Conectar Backbone hacia (MDF / Uplink):</label>
+            <select class="form-control" onchange="updateSelectedCabinet('uplink_cabinet_id', this.value)" style="width:100%;padding:4px 6px;font-size:11px;">
+              <option value="">Automático (MDF Principal)</option>
+              ${uplinkOpts}
+            </select>
+          </div>
+          <div>
+            <label style="font-size:10.5px;font-weight:700;color:#9D174D;">Medio de interconexión:</label>
+            <select class="form-control" onchange="updateSelectedCabinet('backbone_medium', this.value)" style="width:100%;padding:4px 6px;font-size:11px;">
+              <option value="Fibra OM4 MPO-12" ${(c.backbone_medium || "Fibra OM4 MPO-12") === "Fibra OM4 MPO-12" ? "selected" : ""}>Fibra OM4 MPO-12 (Alta Densidad)</option>
+              <option value="Fibra Monomodo OS2" ${c.backbone_medium === "Fibra Monomodo OS2" ? "selected" : ""}>Fibra Monomodo OS2 (Larga Dist.)</option>
+              <option value="Cobre Cat6A Redundante" ${c.backbone_medium === "Cobre Cat6A Redundante" ? "selected" : ""}>Cobre Cat6A (≤90m)</option>
+            </select>
+          </div>
+        </div>` : ''}
         ${scsDesignState.cabinets.length > 1 ? `<button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedCanvasItem()">🗑️ Eliminar Gabinete</button>` : ''}
       </div>
     `;
@@ -1289,6 +1486,19 @@ function renderCanvasInspector() {
         <div><strong>🧱 Columna / Obstáculo:</strong></div>
         <input type="text" class="form-control" value="${escapeHtml(o.name || '')}" onchange="scsDesignState.obstacles[${selectedElement.index}].name = this.value; drawPlan();" style="width:100%;padding:4px 7px;font-size:11.5px;box-sizing:border-box;" />
         <button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedCanvasItem()">🗑️ Quitar Obstáculo</button>
+      </div>
+    `;
+  } else if (selectedElement.kind === "tray_trunk") {
+    const tr = (scsDesignState.tray_trunks || [])[selectedElement.index];
+    if (!tr) return;
+    let pxLen = 0;
+    for (let i = 0; i < tr.length - 1; i++) pxLen += Math.hypot(tr[i + 1][0] - tr[i][0], tr[i + 1][1] - tr[i][1]);
+    const mLen = (pxLen / Math.max(1, scsDesignState.params.scale_px_per_meter || 25)).toFixed(1);
+    el.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:7px;">
+        <div><strong>🛤️ Escalerilla Troncal #${selectedElement.index + 1}</strong></div>
+        <div style="font-size:11px;color:#475569;">Longitud aprox.: <strong>${mLen} m</strong> (${tr.length} vértices)</div>
+        <button type="button" class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedCanvasItem()">🗑️ Eliminar Tramo de Escalerilla</button>
       </div>
     `;
   }
@@ -1330,11 +1540,20 @@ function deleteSelectedCanvasItem() {
   if (!selectedElement) return;
   if (selectedElement.kind === "node") {
     scsDesignState.nodes.splice(selectedElement.index, 1);
-  } else if (selectedElement.kind === "cabinet" && scsDesignState.cabinets.length > 1) {
-    scsDesignState.cabinets.splice(selectedElement.index, 1);
-    scsDesignState.idf = scsDesignState.cabinets[0];
+  } else if (selectedElement.kind === "cabinet") {
+    if (scsDesignState.cabinets.length > 1) {
+      scsDesignState.cabinets.splice(selectedElement.index, 1);
+      scsDesignState.idf = scsDesignState.cabinets[0];
+    } else {
+      showToast("⚠️ Debe quedar al menos 1 gabinete MDF/IDF principal en el plano.");
+      return;
+    }
   } else if (selectedElement.kind === "obstacle") {
     scsDesignState.obstacles.splice(selectedElement.index, 1);
+  } else if (selectedElement.kind === "tray_trunk") {
+    if (Array.isArray(scsDesignState.tray_trunks)) {
+      scsDesignState.tray_trunks.splice(selectedElement.index, 1);
+    }
   }
   selectedElement = null;
   drawPlan();
@@ -1447,6 +1666,12 @@ async function calculateRoutingAndBOM(silentIfEmpty = false) {
 
   _syncScsParamsFromUI();
 
+  const verifyFirst = Boolean(document.getElementById("scs-verify-before-design")?.checked);
+  if (verifyFirst) {
+    showToast("🔍 Verificando hojas técnicas SCS antes de calcular diseño...");
+    await runScsDatasheetCheck(false, true);
+  }
+
   // Guardar foto previa de enlaces para mostrar diferencias (Δ) en trazabilidad
   if (scsDesignState.rawDesignResult && Array.isArray(scsDesignState.rawDesignResult.routed_nodes)) {
     const snap = {};
@@ -1511,6 +1736,7 @@ async function calculateRoutingAndBOM(silentIfEmpty = false) {
       renderTraceabilityAuditPanel();
       updateBrandButtonsUI();
       goToStep(3);
+      runScsMultiAgentReview(false, true);
       showToast(`¡Agentes de ingeniería ejecutados! ${data.summary.total_ports} enlaces · ${data.summary.tray_meters} m de charola única.`);
     } else {
       showToast(data.detail || "Error al ejecutar cálculo de cableado estructurado.");
@@ -1845,8 +2071,24 @@ function syncStateFromUI(triggerRecalc = true) {
   }
 
   // Idioma
+  const prevLang = m.language || "Español";
   const langVal = document.getElementById("meta-lang")?.value || document.getElementById("scs-language")?.value || "Español";
   m.language = langVal;
+  if (prevLang !== langVal) {
+    const isNewEn = String(langVal || "").toLowerCase().startsWith("ingl") || String(langVal || "").toLowerCase().startsWith("en");
+    const curTerms = String((appState.annexes && appState.annexes.commercial_terms) || "").trim();
+    if (!curTerms || curTerms === DEFAULT_COMMERCIAL_TERMS_ES || curTerms === DEFAULT_COMMERCIAL_TERMS_EN) {
+      if (!appState.annexes) appState.annexes = {};
+      appState.annexes.commercial_terms = isNewEn ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+      const termsEditorEl = document.getElementById("commercial-terms-editor");
+      if (termsEditorEl) termsEditorEl.value = appState.annexes.commercial_terms;
+    }
+  }
+  const termsEl = document.getElementById("commercial-terms-editor");
+  if (termsEl) {
+    if (!appState.annexes) appState.annexes = {};
+    appState.annexes.commercial_terms = termsEl.value;
+  }
 
   if (document.getElementById("meta-validity")) m.validity_days = parseInt(document.getElementById("meta-validity").value || 15, 10);
   if (document.getElementById("meta-credit")) m.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
@@ -1983,7 +2225,7 @@ function renderItemsTable(calculatedItems) {
         ${traceHtml}
       </td>
       <td><input type="text" value="${escapeHtml(it.part_number || '')}" style="font-family:monospace;font-weight:700;color:#0369A1;" onchange="updateItemField(${idx}, 'part_number', this.value)" /></td>
-      <td><input type="number" step="1" style="text-align:center;font-weight:700;" value="${it.qty}" oninput="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" /></td>
+      <td><input type="number" min="0" step="any" style="width:100%;min-width:80px;text-align:center;font-weight:700;" value="${it.qty}" onchange="updateItemField(${idx}, 'qty', parseFloat(this.value || 0))" onkeydown="if(event.key==='Enter'){this.blur();}" /></td>
       <td><input type="text" style="text-align:center;" value="${escapeHtml(it.unit || 'pza')}" onchange="updateItemField(${idx}, 'unit', this.value)" /></td>
       <td class="cell-computed cell-price">${formatCurrency(it.unit_price || 0, currency)}</td>
       <td class="cell-computed cell-amount">${formatCurrency(it.amount || 0, currency)}</td>
@@ -2519,19 +2761,26 @@ function onProjectedMonthsChange() {
   recalculate();
 }
 
-async function fetchLiveDof() {
-  showToast("Consultando tipo de cambio DOF oficial...");
+async function fetchLiveDof(silent = false) {
+  if (!silent) showToast("Consultando tipo de cambio DOF oficial...");
   try {
-    const resp = await fetch(`${API_BASE}/api/initial-data`);
+    const resp = await fetch(`${API_BASE}/api/dof`);
     if (resp.ok) {
       const data = await resp.json();
-      const rate = data.currency_control?.dof_rate || 18.54;
-      document.getElementById("ctrl-dof-rate").value = rate;
-      recalculate();
-      showToast(`Tipo de cambio DOF actualizado: $${rate.toFixed(4)} MXN.`);
+      const rate = parseFloat(data.rate ?? data.dof_rate ?? data.currency_control?.dof_rate);
+      if (Number.isFinite(rate) && rate > 0) {
+        appState.currency_control.dof_rate = rate;
+        const inp = document.getElementById("ctrl-dof-rate");
+        if (inp) inp.value = rate;
+        const srcEl = document.getElementById("lbl-dof-source");
+        if (srcEl) srcEl.textContent = `${data.source || "DOF"} (${data.updated_at || "hoy"})`;
+        recalculate(false);
+        if (!silent) showToast(`Tipo de cambio DOF actualizado: $${rate.toFixed(4)} MXN.`);
+        return;
+      }
     }
   } catch (err) {
-    showToast("Error al consultar DOF en línea.");
+    if (!silent) showToast("Error al consultar DOF en línea.");
   }
 }
 
@@ -2544,6 +2793,7 @@ function renderTraceabilityAuditPanel() {
   if (!body) return;
 
   const res = scsDesignState.rawDesignResult;
+  renderScsOfficialLinks(res?.official_links || []);
   if (!res || !Array.isArray(res.routed_nodes) || res.routed_nodes.length === 0) {
     if (pill) pill.textContent = "Sin diseño calculado";
     body.innerHTML = "Ejecuta el diseño en el Paso 2 para inspeccionar el desglose por enlace y tramo.";
@@ -2598,6 +2848,25 @@ function renderTraceabilityAuditPanel() {
     </tr>
   `).join("");
 
+  const bbLinks = res.backbone_links || [];
+  const bbHtml = bbLinks.length
+    ? `<div style="margin-top:12px;">
+        <div style="font-weight:700;color:#9D174D;margin-bottom:5px;">3. Enlaces Backbone entre Gabinetes (MDF ↔ IDF / TE)</div>
+        <div class="table-responsive"><table class="mt-table" style="font-size:11px;">
+          <thead><tr><th>Origen (MDF)</th><th>Destino (IDF/TE)</th><th>Medio</th><th style="text-align:right;">Horiz.</th><th style="text-align:right;">Vert+Reserva</th><th style="text-align:right;">Total</th><th style="text-align:center;">Tramos 30m</th></tr></thead>
+          <tbody>${bbLinks.map((bl) => `<tr>
+            <td><strong>${escapeHtml(bl.from_name || bl.from_id)}</strong></td>
+            <td><strong>${escapeHtml(bl.to_name || bl.to_id)}</strong></td>
+            <td>${escapeHtml(bl.medium || "Fibra OM4")}</td>
+            <td style="text-align:right;">${bl.horizontal_m} m</td>
+            <td style="text-align:right;">${bl.vertical_slack_m} m</td>
+            <td style="text-align:right;"><strong>${bl.total_m} m</strong></td>
+            <td style="text-align:center;"><strong>${bl.trunks_30m}</strong></td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </div>`
+    : "";
+
   body.innerHTML = `
     <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start;">
       <div class="table-responsive">
@@ -2640,6 +2909,7 @@ function renderTraceabilityAuditPanel() {
         </table>
       </div>
     </div>
+    ${bbHtml}
   `;
 }
 
@@ -3005,8 +3275,16 @@ async function generateTechnicalNarrative() {
   const promptEl = document.getElementById("scs-voice-prompt");
   const userPrompt = promptEl ? promptEl.value.trim() : "";
   const btn = document.getElementById("btn-generate-narrative");
+  const pill = document.getElementById("narrative-status-pill");
   if (btn) btn.disabled = true;
-  showToast("Generando narrativa técnica oficial de Cableado Estructurado con IA...");
+  if (pill) {
+    pill.textContent = "⏳ Procesando...";
+    pill.style.background = "#FEF3C7";
+    pill.style.color = "#92400E";
+    pill.style.borderColor = "#FCD34D";
+    pill.style.display = "inline-block";
+  }
+  showToast("⏳ Procesando con IA (4 salidas de Cableado)...");
 
   try {
     const resp = await fetch(`${API_BASE}/api/deduce-annex`, {
@@ -3043,22 +3321,38 @@ async function generateTechnicalNarrative() {
       populateUIFromState();
       touchProjectVersion();
 
-      const pill = document.getElementById("narrative-status-pill");
       if (pill) {
-        pill.style.display = "inline";
-        setTimeout(() => { pill.style.display = "none"; }, 5000);
+        pill.textContent = "✅ Finalizado (4 salidas)";
+        pill.style.background = "#DCFCE7";
+        pill.style.color = "#166534";
+        pill.style.borderColor = "#86EFAC";
+        pill.style.display = "inline-block";
       }
-      showToast("¡Narrativa técnica oficial generada y sincronizada!");
+      showToast("✅ Finalizado: se redactaron las 4 salidas de Cableado.");
     } else {
       let msg = "Error al generar la narrativa técnica.";
       try {
         const errJson = await resp.json();
         if (errJson && errJson.detail) msg = errJson.detail;
       } catch (_) {}
+      if (pill) {
+        pill.textContent = "⚠️ Error al procesar";
+        pill.style.background = "#FEE2E2";
+        pill.style.color = "#991B1B";
+        pill.style.borderColor = "#FCA5A5";
+        pill.style.display = "inline-block";
+      }
       showToast(msg);
     }
   } catch (err) {
     console.error("Error generating technical narrative:", err);
+    if (pill) {
+      pill.textContent = "⚠️ Error de conexión";
+      pill.style.background = "#FEE2E2";
+      pill.style.color = "#991B1B";
+      pill.style.borderColor = "#FCA5A5";
+      pill.style.display = "inline-block";
+    }
     showToast("Error de conexión al generar narrativa.");
   } finally {
     if (btn) btn.disabled = false;
@@ -3283,6 +3577,34 @@ function populateNarrativeUI() {
   if (document.getElementById("narrative-p-proposed")) document.getElementById("narrative-p-proposed").value = (pd.proposed_solution || []).join("\n");
   if (document.getElementById("narrative-p-seq-title")) document.getElementById("narrative-p-seq-title").value = pd.sequence_title || "";
   if (document.getElementById("narrative-p-seq-footer")) document.getElementById("narrative-p-seq-footer").value = pd.sequence_footer || "";
+
+  const isEnLang = String((appState.metadata && appState.metadata.language) || "Español").toLowerCase().startsWith("ingl") || String((appState.metadata && appState.metadata.language) || "").toLowerCase().startsWith("en");
+  const defaultTerms = isEnLang ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+  if (!String(appState.annexes.commercial_terms || "").trim()) {
+    appState.annexes.commercial_terms = defaultTerms;
+  }
+  const termsEditorEl = document.getElementById("commercial-terms-editor");
+  if (termsEditorEl) termsEditorEl.value = appState.annexes.commercial_terms || defaultTerms;
+}
+
+function syncCommercialTermsFromUI() {
+  if (!appState.annexes) appState.annexes = {};
+  const el = document.getElementById("commercial-terms-editor");
+  if (el) {
+    appState.annexes.commercial_terms = el.value;
+    touchProjectVersion();
+  }
+}
+
+function resetDefaultCommercialTerms() {
+  const isEnLang = String((appState.metadata && appState.metadata.language) || "Español").toLowerCase().startsWith("ingl") || String((appState.metadata && appState.metadata.language) || "").toLowerCase().startsWith("en");
+  const defTerms = isEnLang ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+  if (!appState.annexes) appState.annexes = {};
+  appState.annexes.commercial_terms = defTerms;
+  const el = document.getElementById("commercial-terms-editor");
+  if (el) el.value = defTerms;
+  touchProjectVersion();
+  showToast("↺ Términos y condiciones comerciales restablecidos por defecto.");
 }
 
 function syncNarrativeToState(sourceTag) {
@@ -3343,6 +3665,7 @@ function syncNarrativeToState(sourceTag) {
   }
   if (document.getElementById("narrative-p-seq-title")) pd.sequence_title = document.getElementById("narrative-p-seq-title").value.trim();
   if (document.getElementById("narrative-p-seq-footer")) pd.sequence_footer = document.getElementById("narrative-p-seq-footer").value.trim();
+  if (document.getElementById("commercial-terms-editor")) appState.annexes.commercial_terms = document.getElementById("commercial-terms-editor").value;
   if (sourceTag === "justification") {
     pd.justification_bullets = [];
     pd.justification_footer = "";
@@ -3355,6 +3678,14 @@ function onLanguageChange(lang) {
   appState.metadata.language = lang;
   if (document.getElementById("meta-lang")) document.getElementById("meta-lang").value = lang;
   if (document.getElementById("scs-language")) document.getElementById("scs-language").value = lang;
+  const isNewEn = String(lang || "").toLowerCase().startsWith("ingl") || String(lang || "").toLowerCase().startsWith("en");
+  const curTerms = String((appState.annexes && appState.annexes.commercial_terms) || "").trim();
+  if (!curTerms || curTerms === DEFAULT_COMMERCIAL_TERMS_ES || curTerms === DEFAULT_COMMERCIAL_TERMS_EN) {
+    if (!appState.annexes) appState.annexes = {};
+    appState.annexes.commercial_terms = isNewEn ? DEFAULT_COMMERCIAL_TERMS_EN : DEFAULT_COMMERCIAL_TERMS_ES;
+    const termsEditorEl = document.getElementById("commercial-terms-editor");
+    if (termsEditorEl) termsEditorEl.value = appState.annexes.commercial_terms;
+  }
   showToast(`Idioma cambiado a ${lang}. Regenerando narrativa técnica...`);
   generateTechnicalNarrative();
 }
@@ -3548,9 +3879,20 @@ function bumpQuoteRevision(type) {
 
 function handleCompanyChange() {
   syncStateFromUI();
+  const el = document.getElementById("meta-quote-id");
+  const cur = el ? el.value.trim() : "";
+  if (!cur || cur.startsWith("SCJ") || cur.match(/^[A-Z]{2,5}\d{6}-[A-Z]\d{2}$/i) || !appState.metadata._manualFolio) {
+    const revMatch = cur.match(/-([A-Z]\d{2})$/i);
+    autoCalculateQuoteId();
+    if (revMatch && el) {
+      el.value = el.value.replace(/-[A-Z]\d{2}$/i, `-${revMatch[1].toUpperCase()}`);
+      syncStateFromUI();
+    }
+  }
 }
 
 function handleManualQuoteIdChange() {
+  if (appState && appState.metadata) appState.metadata._manualFolio = true;
   syncStateFromUI();
 }
 
@@ -3561,9 +3903,10 @@ function handleDeliveryWeeksChange(val) {
 }
 
 async function handlePlanUpload(event) {
-  const f = event.target.files[0];
+  const f = event?.target?.files?.[0];
   if (!f) return;
   window._lastPlanFile = f;
+  if (event && event.target) event.target.value = "";
   await _renderUploadedPlanFile(f, 0);
 }
 
@@ -3964,6 +4307,366 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") closeReadmeModal();
+    if (ev.key === "Escape") {
+      closeReadmeModal();
+      closeScsAgentsModal();
+    }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Consorcio Multiagente SCS y Verificador de Fichas Técnicas
+// ---------------------------------------------------------------------------
+function openScsAgentsModal(autoRun = false) {
+  const modal = document.getElementById("modal-scs-agents");
+  if (modal) modal.style.display = "flex";
+  refreshScsVectorStats();
+  if (autoRun) {
+    runScsMultiAgentReview(false);
+  }
+}
+
+function _updateScsVectorBadge(stats) {
+  const badge = document.getElementById("scs-vector-stats-badge");
+  if (!badge || !stats) return;
+  const mdl = Array.isArray(stats.embedding_models) && stats.embedding_models.length ? stats.embedding_models[0] : "local";
+  badge.textContent = `🧠 BD Vectorial: ${Number(stats.total_vectors || 0)} vectores (${mdl})`;
+}
+
+async function refreshScsVectorStats() {
+  try {
+    const resp = await fetch(`${API_BASE}/api/knowledge/vectors/stats?domain=scs`);
+    if (resp.ok) _updateScsVectorBadge(await resp.json());
+  } catch (_) {}
+}
+
+async function refreshScsStandardsVectors() {
+  _appendScsAgentLog("📚 Consultando fuentes oficiales TIA / BICSI / OEM para actualizar BD Vectorial SCS...", "#38BDF8");
+  try {
+    const resp = await fetch(`${API_BASE}/api/knowledge/vectors/refresh-standards`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain: "scs", force_web: true }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "No se pudieron actualizar estándares");
+    if (data.vector_stats) _updateScsVectorBadge(data.vector_stats);
+    _appendScsAgentLog(`✅ ${data.message}`, "#34D399");
+    showToast(data.message);
+  } catch (err) {
+    _appendScsAgentLog(`⚠ Error actualizando estándares: ${err.message}`, "#F87171");
+  }
+}
+
+async function uploadScsVectorDoc() {
+  const input = document.getElementById("scs-vector-doc-file");
+  const statusEl = document.getElementById("scs-vector-upload-status");
+  if (!input?.files?.length) {
+    alert("Selecciona un PDF, TXT, MD o HTML técnico para indexar en SCS.");
+    return;
+  }
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  fd.append("domain", "scs");
+  if (statusEl) {
+    statusEl.style.color = "#1D4ED8";
+    statusEl.textContent = "⏳ Indexando...";
+  }
+  try {
+    const resp = await fetch(`${API_BASE}/api/knowledge/vectors/upload-doc`, { method: "POST", body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "Error indexando documento");
+    if (data.vector_stats) _updateScsVectorBadge(data.vector_stats);
+    if (statusEl) {
+      statusEl.style.color = "#065F46";
+      statusEl.textContent = `✅ ${data.filename}: ${data.chunks_created || 0} chunks`;
+    }
+    _appendScsAgentLog(`🧠 '${data.filename}' indexado en BD Vectorial SCS (${data.chunks_created || 0} chunks).`, "#34D399");
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = "#DC2626";
+      statusEl.textContent = `❌ ${err.message}`;
+    }
+  }
+}
+
+function closeScsAgentsModal() {
+  const modal = document.getElementById("modal-scs-agents");
+  if (modal) modal.style.display = "none";
+}
+
+function _appendScsAgentLog(text, color = "#E2E8F0") {
+  const term = document.getElementById("scs-agent-terminal");
+  if (!term) return;
+  const line = document.createElement("div");
+  line.style.color = color;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+  term.appendChild(line);
+  term.scrollTop = term.scrollHeight;
+}
+
+function _renderScsDatasheetTable(items) {
+  const wrap = document.getElementById("scs-datasheet-table-wrap");
+  if (!wrap) return;
+  if (!Array.isArray(items) || !items.length) {
+    wrap.innerHTML = `<div style="padding:10px;color:#64748B;">No se encontraron SKUs verificados todavía.</div>`;
+    return;
+  }
+  const rows = items.map((it) => {
+    const st = String(it.lifecycle_status || "unverified").toLowerCase();
+    const badge = st === "active"
+      ? `<span style="background:#DCFCE7;color:#166534;padding:2px 6px;border-radius:4px;font-weight:700;">✓ Vigente</span>`
+      : (st === "eol"
+          ? `<span style="background:#FEE2E2;color:#991B1B;padding:2px 6px;border-radius:4px;font-weight:700;">⚠ EOL${it.replacement_sku ? ` → ${escapeHtml(it.replacement_sku)}` : ""}</span>`
+          : `<span style="background:#FEF3C7;color:#92400E;padding:2px 6px;border-radius:4px;font-weight:700;">Local</span>`);
+    const specs = it.specs || {};
+    const extraSpec = specs.cable_od_mm ? `OD: ${specs.cable_od_mm} mm` : (specs.standard || "—");
+    const srcLink = it.source_url ? `<a href="${escapeHtml(it.source_url)}" target="_blank" rel="noopener" style="color:#0057FE;font-weight:700;">↗ Ficha</a>` : "—";
+    return `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:6px 8px;font-weight:700;">${escapeHtml(it.sku || "")}</td>
+      <td style="padding:6px 8px;">${escapeHtml(it.brand || "")}</td>
+      <td style="padding:6px 8px;">${badge}</td>
+      <td style="padding:6px 8px;">${escapeHtml(String(extraSpec))}</td>
+      <td style="padding:6px 8px;">${srcLink}</td>
+    </tr>`;
+  }).join("");
+  wrap.innerHTML = `<table style="width:100%;border-collapse:collapse;">
+    <thead><tr style="background:#F8FAFC;text-align:left;border-bottom:1px solid #CBD5E1;">
+      <th style="padding:6px 8px;">SKU</th><th style="padding:6px 8px;">Marca</th><th style="padding:6px 8px;">Vigencia</th><th style="padding:6px 8px;">Dato Técnico</th><th style="padding:6px 8px;">Fuente</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+async function runScsDatasheetCheck(forceRefresh = false, silent = false) {
+  _syncScsParamsFromUI();
+  const term = document.getElementById("scs-agent-terminal");
+  if (term && !silent) _appendScsAgentLog(`🔍 Verificando fichas técnicas SCS (${scsDesignState.params.preferred_brand} / ${scsDesignState.params.tray_brand})...`, "#38BDF8");
+  try {
+    const resp = await fetch(`${API_BASE}/api/scs/verify-datasheets`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        preferred_brand: scsDesignState.params.preferred_brand,
+        tray_brand: scsDesignState.params.tray_brand,
+        cable_category: scsDesignState.params.cable_category,
+        include_fiber: scsDesignState.params.include_fiber,
+        extra_skus: appState.items || [],
+        force_refresh: forceRefresh,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "No se pudieron verificar fichas");
+    _renderScsDatasheetTable(data.items || []);
+    const verifiedLinks = (data.items || []).filter((it) => it.source_url).map((it) => ({
+      part_number: it.sku || "",
+      brand: it.brand || "",
+      category: it.category || "",
+      doc_url: it.source_url || "",
+      verified: it.lifecycle_status === "active" && !!it.is_fresh,
+      lifecycle_status: it.lifecycle_status || "unverified",
+      replacement_sku: it.replacement_sku || "",
+      source_type: it.source_summary || "Verificado en Web (OEM)",
+    }));
+    if (verifiedLinks.length) renderScsOfficialLinks(verifiedLinks);
+    _appendScsAgentLog(`✅ ${data.message}`, "#34D399");
+    if (data.vector_stats) _updateScsVectorBadge(data.vector_stats);
+    if (!silent) showToast(data.message);
+    return data;
+  } catch (err) {
+    _appendScsAgentLog(`⚠ Error verificando fichas: ${err.message}`, "#F87171");
+    if (!silent) showToast(`Error verificando fichas: ${err.message}`);
+    return null;
+  }
+}
+
+function renderScsOfficialLinks(linksOverride = null) {
+  const pill = document.getElementById("scs-links-summary-pill");
+  const body = document.getElementById("scs-official-links-body");
+  if (!body) return;
+  const links = Array.isArray(linksOverride) && linksOverride.length
+    ? linksOverride
+    : (scsDesignState.rawDesignResult?.official_links || []);
+  if (!links.length) {
+    if (pill) pill.textContent = "Pendiente";
+    body.innerHTML = `<div style="color:#64748B;">Ejecuta el cálculo en el Paso 2 o presiona «Verificar Fichas» para visualizar los enlaces oficiales de los SKUs cotizados.</div>`;
+    return;
+  }
+  const verCount = links.filter((l) => l.verified).length;
+  if (pill) pill.textContent = `${links.length} SKU(s) · ${verCount} verif. en Web`;
+  const rows = links.map((l) => {
+    const badge = l.verified
+      ? `<span style="background:#DCFCE7;color:#166534;padding:2px 6px;border-radius:4px;font-weight:700;font-size:10.5px;">✓ Verificada Web</span>`
+      : `<span style="background:#E0F2FE;color:#0369A1;padding:2px 6px;border-radius:4px;font-weight:700;font-size:10.5px;">🌐 Portal OEM</span>`;
+    const linkBtn = l.doc_url
+      ? `<a href="${escapeHtml(l.doc_url)}" target="_blank" rel="noopener" style="color:#1D4ED8;font-weight:700;text-decoration:none;white-space:nowrap;">↗ Ficha Oficial</a>`
+      : "—";
+    return `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:6px 8px;font-family:monospace;font-weight:700;">${escapeHtml(l.part_number || "")}</td>
+      <td style="padding:6px 8px;">${escapeHtml(l.brand || "")}</td>
+      <td style="padding:6px 8px;">${escapeHtml(l.category || "")}</td>
+      <td style="padding:6px 8px;">${badge}</td>
+      <td style="padding:6px 8px;text-align:right;">${linkBtn}</td>
+    </tr>`;
+  }).join("");
+  body.innerHTML = `<div class="table-responsive"><table class="mt-table" style="margin:0;">
+    <thead><tr><th>SKU / Modelo</th><th>Marca</th><th>Categoría</th><th>Estado</th><th style="text-align:right;">Documento</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+function _applyScsAgentCardStyle(elId, status, text) {
+  const card = document.getElementById(elId);
+  if (!card) return;
+  const colors = {
+    APPROVED: { bg: "#ECFDF5", border: "#6EE7B7", fg: "#065F46" },
+    WARNING: { bg: "#FFFBEB", border: "#FCD34D", fg: "#92400E" },
+    REJECTED: { bg: "#FEF2F2", border: "#FCA5A5", fg: "#991B1B" },
+  };
+  const c = colors[status] || { bg: "#F8FAFC", border: "#CBD5E1", fg: "#334155" };
+  card.style.background = c.bg;
+  card.style.borderColor = c.border;
+  const msg = card.querySelector(".agent-msg");
+  if (msg) {
+    msg.style.color = c.fg;
+    msg.textContent = text;
+  }
+}
+
+async function runScsMultiAgentReview(verifyFirst = false, silent = false) {
+  _syncScsParamsFromUI();
+  const term = document.getElementById("scs-agent-terminal");
+  if (term && !silent) term.innerHTML = "";
+  _appendScsAgentLog("🚀 Ejecutando Consorcio Multiagente SCS...", "#38BDF8");
+  try {
+    const designPayload = {
+      params: { ...scsDesignState.params, require_verified_design: false },
+      idf: scsDesignState.cabinets[0] || scsDesignState.idf,
+      cabinets: scsDesignState.cabinets,
+      nodes: scsDesignState.nodes,
+      obstacles: scsDesignState.obstacles,
+      tray_trunks: scsDesignState.tray_trunks || [],
+    };
+    const resp = await fetch(`${API_BASE}/api/scs/agent-pipeline`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        design_payload: designPayload,
+        design_result: scsDesignState.rawDesignResult || null,
+        verify_datasheets_first: verifyFirst,
+        use_ai: true,
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "Error en consorcio multiagente SCS");
+    const ag = data.agents || {};
+    if (ag.catalog) _applyScsAgentCardStyle("scs-card-catalog", ag.catalog.status, `${ag.catalog.verdict}. ${ag.catalog.details}`);
+    if (ag.standards) _applyScsAgentCardStyle("scs-card-standards", ag.standards.status, `${ag.standards.verdict}. ${ag.standards.details}`);
+    if (ag.commercial) _applyScsAgentCardStyle("scs-card-commercial", ag.commercial.status, `${ag.commercial.verdict}. ${ag.commercial.details}`);
+    if (ag.chief) {
+      const st = ag.chief.finalVerdict === "APPROVED" ? "APPROVED" : (ag.chief.finalVerdict === "REJECTED" ? "REJECTED" : "WARNING");
+      _applyScsAgentCardStyle("scs-card-chief", st, `${ag.chief.finalVerdict}: ${ag.chief.summary}`);
+      const badge = document.getElementById("scs-agent-verdict-badge");
+      if (badge) {
+        badge.textContent = ag.chief.finalVerdict;
+        badge.style.background = st === "APPROVED" ? "#DCFCE7" : (st === "REJECTED" ? "#FEE2E2" : "#FEF3C7");
+        badge.style.color = st === "APPROVED" ? "#166534" : (st === "REJECTED" ? "#991B1B" : "#92400E");
+      }
+    }
+    (data.logs || []).forEach((l) => {
+      const col = l.agent === "chief" ? "#34D399" : (l.agent === "system" ? "#94A3B8" : "#E2E8F0");
+      _appendScsAgentLog(l.text, col);
+    });
+    if (data.datasheet_report?.items) _renderScsDatasheetTable(data.datasheet_report.items);
+    if (data.vector_stats) _updateScsVectorBadge(data.vector_stats);
+    return data;
+  } catch (err) {
+    _appendScsAgentLog(`⚠ Error: ${err.message}`, "#F87171");
+    if (!silent) showToast(`Error en consorcio multiagente: ${err.message}`);
+    return null;
+  }
+}
+
+let _pendingScsRefinement = null;
+const _scsUndoStack = [];
+
+async function proposeScsRefinement() {
+  const instr = (document.getElementById("scs-refinement-input")?.value || "").trim();
+  const box = document.getElementById("scs-refinement-diff-box");
+  if (!instr) {
+    showToast("Escribe primero qué ajuste quieres previsualizar en Cableado.");
+    return;
+  }
+  if (typeof _syncScsParamsFromUI === "function") _syncScsParamsFromUI();
+  const projectData = {
+    params: { ...(scsDesignState.params || {}), require_verified_design: false },
+    idf: (scsDesignState.cabinets || [])[0] || scsDesignState.idf,
+    cabinets: scsDesignState.cabinets || [],
+    nodes: scsDesignState.nodes || [],
+    obstacles: scsDesignState.obstacles || [],
+    tray_trunks: scsDesignState.tray_trunks || [],
+  };
+  if (box) {
+    box.style.display = "block";
+    box.innerHTML = "⏳ Calculando diferencia de metraje, charola y BOM...";
+  }
+  try {
+    const resp = await fetch(`${API_BASE}/api/scs/refine-proposal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project_data: projectData, instruction: instr }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "No se pudo calcular vista previa");
+    _pendingScsRefinement = { ...data, prev_payload: projectData };
+    const ops = (data.operations || []).map((o) => `<li><strong>${escapeHtml(o.action)}</strong></li>`).join("");
+    const diff = (data.bom_diff || []).length
+      ? data.bom_diff.map((d) => `<li><code>${escapeHtml(d.sku)}</code>: <strong>${escapeHtml(d.detail)}</strong> [${escapeHtml(d.change_type)}]</li>`).join("")
+      : "<li>Sin variaciones de cantidad en BOM.</li>";
+    const md = data.metrics_delta || {};
+    box.innerHTML = `
+      <div style="font-weight:700;color:#92400E;margin-bottom:4px;">🔍 Vista previa de cambios (sin aplicar todavía):</div>
+      <ul style="margin:0 0 6px 16px;padding:0;">${ops}</ul>
+      <ul style="margin:0 0 6px 16px;padding:0;">${diff}</ul>
+      <div style="font-size:11px;color:#475569;margin-bottom:7px;">Charola: ${md.tray_m_before || 0}m → <strong>${md.tray_m_after || 0}m</strong> · Bobinas: ${md.boxes_before || 0} → <strong>${md.boxes_after || 0}</strong> · Backbone: ${md.backbone_before || 0} → <strong>${md.backbone_after || 0}</strong></div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" onclick="approveScsRefinement()" class="btn btn-primary btn-xs" style="background:#059669;border-color:#059669;font-weight:700;">✓ Aprobar y Aplicar</button>
+        <button type="button" onclick="discardScsRefinement()" class="btn btn-secondary btn-xs">✕ Descartar</button>
+      </div>
+    `;
+  } catch (err) {
+    if (box) box.innerHTML = `<span style="color:#DC2626;">❌ ${escapeHtml(err.message)}</span>`;
+  }
+}
+
+async function approveScsRefinement() {
+  if (!_pendingScsRefinement?.candidate_project_data) return;
+  _scsUndoStack.push(JSON.parse(JSON.stringify(_pendingScsRefinement.prev_payload)));
+  const undoBtn = document.getElementById("btn-scs-undo");
+  if (undoBtn) undoBtn.disabled = false;
+  const cand = _pendingScsRefinement.candidate_project_data;
+  _pendingScsRefinement = null;
+  const box = document.getElementById("scs-refinement-diff-box");
+  if (box) box.style.display = "none";
+  if (typeof _applyScsCandidateParams === "function") {
+    _applyScsCandidateParams(cand);
+  }
+  scsDesignState.lastPayload = cand;
+  _appendScsAgentLog("✅ Ajuste SCS aprobado y recalculado.", "#34D399");
+}
+
+function discardScsRefinement() {
+  _pendingScsRefinement = null;
+  const box = document.getElementById("scs-refinement-diff-box");
+  if (box) box.style.display = "none";
+}
+
+function undoScsRefinement() {
+  if (!_scsUndoStack.length) return;
+  const prev = _scsUndoStack.pop();
+  const undoBtn = document.getElementById("btn-scs-undo");
+  if (undoBtn) undoBtn.disabled = _scsUndoStack.length === 0;
+  scsDesignState.lastPayload = prev;
+  if (typeof _applyScsCandidateParams === "function") _applyScsCandidateParams(prev);
+  _appendScsAgentLog("↩ Cambio SCS deshecho.", "#FBBF24");
+}

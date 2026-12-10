@@ -2169,6 +2169,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'justification_bullets': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], "
             "'justification_footer': str, "
             "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}, "
+            "'exec_summary': str (4a salida dedicada al Resumen Ejecutivo interno para todo el equipo: 2-3 oraciones claras explicando de qué se trata el proyecto, su propósito, alcance y equipos/servicios clave en tono formal, sin mencionar 'autorización' ni copiar dictado crudo), "
             "'assistant_reply': str}"
         )
     else:
@@ -2204,6 +2205,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "'justification_footer': str, "
             "'sequence_title': str, 'steps': [{'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}, {'title': str, 'desc': str}], 'sequence_footer': str}, "
             "'item_delivery_times': [{'code': str, 'part_number': str, 'delivery_time': str}], "
+            "'exec_summary': str (4a salida dedicada al Resumen Ejecutivo interno para todo el equipo: 2-3 oraciones claras explicando de qué se trata el proyecto, su propósito, alcance y equipos/servicios clave en tono formal, sin mencionar 'autorización' ni copiar dictado crudo), "
             "'assistant_reply': str}"
         )
 
@@ -2271,6 +2273,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "excel_notes": xl_n,
             "word_details": ai_res["word_details"],
             "pptx_details": ai_res["pptx_details"],
+            "exec_summary": str(ai_res.get("exec_summary") or "").strip(),
         }
         if raw_annex_txt:
             annexes_res["raw_text"] = raw_annex_txt

@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MTnet Dell Enterprise Architect — Consorcio Multiagente &amp; Validador Configurator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v13" onerror="this.href='styles.css?v=20261118_v13'">
+  <style>
+    .dell-step-nav {
+      display: flex; background: #FFFFFF; border-bottom: 1px solid #CBD5E1;
+      padding: 0 24px; gap: 12px; overflow-x: auto;
+    }
+    .dell-step-btn {
+      padding: 14px 18px; font-family: var(--font-heading); font-size: 13px; font-weight: 700;
+      color: #64748B; background: none; border: none; border-bottom: 3px solid transparent;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+    }
+    .dell-step-btn.active { color: #007DB8; border-bottom-color: #007DB8; }
+    .dell-step-btn span.num {
+      width: 22px; height: 22px; border-radius: 50%; background: #E2E8F0; color: #475569;
+      font-size: 11px; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .dell-step-btn.active span.num { background: #007DB8; color: #FFFFFF; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+    .kpi-box { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px 12px; }
+    .kpi-label { font-size: 10.5px; color: #64748B; text-transform: uppercase; font-weight: 700; }
+    .kpi-val { font-family: var(--font-heading); font-size: 17px; font-weight: 700; color: #0A1128; margin-top: 2px; }
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(10,17,40,0.68);
+      backdrop-filter: blur(4px); z-index: 9999; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-card {
+      background: #FFFFFF; border-radius: 12px; max-width: 720px; width: 100%;
+      max-height: 90vh; overflow-y: auto; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+    }
+  </style>
+</head>
+<body style="background:#F1F5F9;min-height:100vh;display:flex;flex-direction:column;margin:0;">
+
+  <header style="background:#0A1128;color:#FFFFFF;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);flex-wrap:wrap;gap:10px;">
+    <div style="display:flex;align-items:center;gap:14px;">
+      <a href="/portal" style="text-decoration:none;background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.2);padding:6px 12px;border-radius:6px;font-size:12px;font-weight:700;">🏠 Portada</a>
+      <div style="width:1px;height:22px;background:rgba(255,255,255,0.2);"></div>
+      <div>
+        <div style="font-family:var(--font-heading);font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
+          <span>🖥️</span> MTnet Dell Enterprise Solutions Architect
+          <span style="font-size:11px;background:#007DB8;color:#FFFFFF;padding:2px 8px;border-radius:12px;font-weight:600;">Multiagente · Anti-EOL 16G+/Gen2</span>
+        </div>
+        <div style="font-size:11px;color:#94A3B8;">RVTools / LiveOptics (con picos y crecimiento) → Consorcio Multiagente Dell → BOM, Cableado &amp; Diagrama Técnico → Cotizador TI</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button type="button" onclick="confirmNewDellProject()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">✨ Nuevo</button>
+      <button type="button" onclick="openSavedDellProjects()" style="background:rgba(255,255,255,0.12);color:#FFFFFF;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">📂 Abrir</button>
+      <button type="button" onclick="saveCurrentDellProject()" style="background:#007DB8;color:#FFFFFF;border:1px solid #38BDF8;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">💾 Guardar</button>
+      <a href="/datacenter" style="text-decoration:none;background:linear-gradient(135deg, #0057FE, #0284C7);color:#FFFFFF;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:700;">🏢 Cotizador TI</a>
+    </div>
+  </header>
+
+  <nav class="dell-step-nav">
+    <button class="dell-step-btn active" onclick="goToDellStep(1)" id="dell-step-btn-1"><span class="num">1</span> Paso 1: RVTools / LiveOptics, Crecimiento &amp; Alcance</button>
+    <button class="dell-step-btn" onclick="goToDellStep(2)" id="dell-step-btn-2"><span class="num">2</span> Paso 2: Consorcio Multiagente, BOM, Cableado &amp; Horas</button>
+    <button class="dell-step-btn" onclick="goToDellStep(3)" id="dell-step-btn-3"><span class="num">3</span> Paso 3: Narrativa Limpia, Diagrama Técnico &amp; Cotizador</button>
+  </nav>
+
+  <main style="padding:16px 20px;flex:1;max-width:1620px;margin:0 auto;width:calc(100% - 40px);box-sizing:border-box;">
+
+    <!-- ==================== PASO 1 ==================== -->
+    <section id="dell-step-1">
+      <!-- NARRATIVA / DICTADO POR VOZ CON DEDUCCIÓN AUTOMÁTICA DE COMBOS -->
+      <div class="card" style="background:#FFFFFF;border-radius:10px;padding:16px 20px;border:1px solid #93C5FD;border-left:4px solid #0057FE;margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+          <div>
+            <h3 style="font-family:var(--font-heading);font-size:15.5px;color:#0A1128;margin:0;">🎙️ Narrativa del Proyecto (Dictado por Voz o Texto Libre)</h3>
+            <div style="font-size:11.5px;color:#475569;">Describe o dicta los requerimientos del cliente; el sistema deducirá métricas y seleccionará automáticamente los combos de arquitectura, almacenamiento, redundancia y soporte.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-dell-voice" onclick="toggleDellVoiceDictation()" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:7px;padding:8px 13px;font-weight:700;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+              <span id="dell-voice-icon">🎙️</span><span id="dell-voice-text">Dictar por Voz</span>
+            </button>
+            <button type="button" onclick="deduceDellFromNarrative()" style="background:linear-gradient(135deg,#0057FE,#007DB8);color:#FFFFFF;border:none;border-radius:7px;padding:8px 15px;font-weight:700;font-size:12px;cursor:pointer;">
+              🧠 Deducir y Seleccionar Combos
+            </button>
+          </div>
+        </div>
+        <textarea id="dell-narrative-input" rows="2" placeholder="Ej: Cliente Grupo Industrial, proyecto modernización Data Center con 80 VMs, 320 vCPUs, 1.5 TB de RAM y 60 TB de almacenamiento, queremos servidores PowerEdge 16G con PowerStore All-Flash, redundancia 2N, respaldo a 90 días y 5 años ProSupport Plus, entrega en 8 semanas..." style="width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;font-family:var(--font-body);box-sizing:border-box;resize:vertical;"></textarea>
+        <div id="dell-narrative-status" style="margin-top:8px;font-size:11.5px;color:#475569;display:none;"></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:18px;margin-bottom:16px;">
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;">
+          <h3 style="font-family:var(--font-heading);font-size:16px;color:#0A1128;margin:0 0 6px;">📊 Ingesta RVTools / LiveOptics &amp; Métricas de Carga</h3>
+          <p style="font-size:12px;color:#64748B;margin:0 0 12px;">Sube tu Excel de <code>RVTools</code> (vInfo, vDisk, vPartition, vHost) o reporte de <code>LiveOptics</code> para dimensionamiento determinista, o ajusta manualmente las métricas.</p>
+
+          <div style="background:#F0F9FF;border:1px dashed #38BDF8;border-radius:8px;padding:12px;margin-bottom:14px;">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <input type="file" id="dell-workload-file" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="flex:1;min-width:200px;font-size:12px;">
+              <button type="button" onclick="uploadWorkloadFile()" style="background:#007DB8;color:#FFFFFF;border:none;border-radius:6px;padding:8px 14px;font-weight:700;font-size:12px;cursor:pointer;">📥 Analizar RVTools / LiveOptics</button>
+            </div>
+            <div id="dell-workload-status" style="font-size:11.5px;color:#0369A1;margin-top:8px;font-weight:600;">Sin archivo cargado (puedes capturar métricas manualmente abajo).</div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px;">
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Máquinas Virtuales (VMs):</label><input type="number" id="wl-vms" value="35" min="1" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">vCPUs Totales:</label><input type="number" id="wl-vcpus" value="140" min="2" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">RAM Total (GB):</label><input type="number" id="wl-ram" value="512" min="16" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Capacidad Usada (TB):</label><input type="number" id="wl-used-tb" value="25" min="1" step="0.5" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Aprovisionado (TB):</label><input type="number" id="wl-prov-tb" value="38" min="1" step="0.5" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">IOPS Estimados / Pico:</label><input type="number" id="wl-iops" value="35000" min="1000" step="1000" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Pico CPU Medido (%):</label><input type="number" id="wl-peak-cpu" value="0" min="0" max="100" step="1" title="Detectado en RVTools/LiveOptics o captura manual" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Pico RAM Medido (%):</label><input type="number" id="wl-peak-ram" value="0" min="0" max="100" step="1" title="Detectado en RVTools/LiveOptics o captura manual" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Hosts Actuales Cliente:</label><input type="number" id="wl-existing-hosts" value="0" min="0" step="1" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+          </div>
+
+          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
+            <div style="font-size:11.5px;font-weight:700;color:#0A1128;margin-bottom:6px;">🛠️ Alcance de Servicios Profesionales (Estimado 2 Ingenieros Nivel Medio):</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:11.5px;color:#334155;">
+              <label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;"><input type="checkbox" id="scope-rack-mounting" checked> Montaje físico en rack y cableado</label>
+              <label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;"><input type="checkbox" id="scope-base-config" checked> Configuración base (iDRAC / ToR / Red)</label>
+              <label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;"><input type="checkbox" id="scope-cluster-config" checked> Configuración de clúster y almacenamiento</label>
+              <label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;"><input type="checkbox" id="scope-data-migration" checked> Migración de VMs y datos (según TB)</label>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Cliente / Empresa:</label><input type="text" id="dell-company" placeholder="Ej. Grupo Industrial" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;font-weight:700;color:#475569;">Nombre del Proyecto:</label><input type="text" id="dell-project" placeholder="Ej. Renovación Clúster PowerEdge + PowerStore" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;"></div>
+          </div>
+        </div>
+
+        <div class="card" style="background:#FFFFFF;border-radius:10px;padding:20px;border:1px solid #CBD5E1;border-left:4px solid #007DB8;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <h3 style="font-family:var(--font-heading);font-size:16px;color:#0A1128;margin:0 0 8px;">⚙️ Preferencias de Arquitectura Dell (Anti-EOL)</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Topología de Cómputo:</label>
+                <select id="pref-arch-type" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="auto" selected>Automático (PowerEdge 16G + Almacenamiento Dell)</option>
+                  <option value="3tier">3-Tier (PowerEdge 16G + PowerStore / PowerScale / ME5)</option>
+                  <option value="ai_gpu">Cómputo IA / GPU (PowerEdge XE9680)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Familia Almacenamiento:</label>
+                <select id="pref-storage-fam" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="auto" selected>Automático (PowerStore / PowerScale)</option>
+                  <option value="powerstore">PowerStore Gen2 (All-Flash NVMe)</option>
+                  <option value="powerscale">PowerScale F-Series (NAS Scale-Out)</option>
+                  <option value="me5">PowerVault ME5 (Entry SAN)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Redundancia:</label>
+                <select id="pref-redundancy" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="N+1" selected>N+1 (Recomendado Enterprise)</option>
+                  <option value="2N">2N (Alta Disponibilidad Total)</option>
+                  <option value="N">N (Sin nodo reserva)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Retención Respaldo (Días):</label>
+                <input type="number" id="pref-backup-days" value="30" min="7" max="365" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">Garantía ProSupport (Años):</label>
+                <select id="pref-support-years" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="3">3 Años ProSupport</option>
+                  <option value="5" selected>5 Años ProSupport Plus</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">GPUs IA Requeridas (Opcional):</label>
+                <input type="number" id="wl-gpus" value="0" min="0" step="2" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">🔑 Licenciamiento SO / Hipervisor:</label>
+                <select id="pref-licensing" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="auto" selected>Automático (según carga)</option>
+                  <option value="windows_datacenter">Windows Server 2025 Datacenter (2-Core Packs)</option>
+                  <option value="windows_standard">Windows Server 2025 Standard (2-Core Packs)</option>
+                  <option value="nutanix_nci">Nutanix Cloud Infrastructure (NCI Pro por Core)</option>
+                  <option value="canonical_ubuntu">Canonical Ubuntu Pro + Support 24/7 (por Nodo)</option>
+                  <option value="redhat_rhel">Red Hat RHEL Virtual Datacenters (2-Socket)</option>
+                  <option value="vmware_vcf">Broadcom VMware vSphere Foundation (por Core)</option>
+                  <option value="none">Sin Licenciamiento (Cliente / BYOL)</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">📈 Crecimiento Proyectado (%):</label>
+                <input type="number" id="pref-growth-pct" value="25" min="0" max="200" step="5" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">📐 Base del Crecimiento:</label>
+                <select id="pref-growth-basis" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                  <option value="performance" selected>Sobre Rendimiento y Picos Medidos</option>
+                  <option value="infrastructure">Sobre Infraestructura Actual Instalada</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px;font-weight:700;color:#475569;">🔗 Uplinks Fibra 25GbE al Cliente:</label>
+                <input type="number" id="pref-client-uplinks" value="4" min="3" max="8" step="1" title="Enlaces de fibra OM4 + SFP28 25GbE hacia la red existente del cliente" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              </div>
+            </div>
+
+            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;font-size:12px;">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-weight:700;"><input type="checkbox" id="pref-include-backup" checked> 🛡️ Incluir PowerProtect DD/DM</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-weight:700;"><input type="checkbox" id="pref-include-tor" checked> 🔌 Incluir Switches ToR 25GbE</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-weight:700;color:#1E3A8A;"><input type="checkbox" id="dell-verify-before-design"> 🔍 Actualizar fichas OEM y BD Vectorial antes</label>
+            </div>
+
+            <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:10px 12px;font-size:11.5px;color:#065F46;line-height:1.45;">
+              <strong>Consorcio Distinguished Engineer (6 Agentes en Vivo):</strong> Investiga positivamente el portafolio vigente en <code>dell.com</code>, <code>infohub.delltechnologies.com</code> y <code>dell.com/support</code> (PowerEdge 17G/16G, PowerStore Gen2, PowerProtect One DM5510+DD6410 / DD9410) y audita cada modelo en vivo antes de emitir el BOM.
+            </div>
+          </div>
+
+          <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+            <button type="button" onclick="runDellMultiAgentDesign(true)" style="background:linear-gradient(135deg,#007DB8,#0057FE);color:#FFFFFF;border:none;border-radius:8px;padding:12px 22px;font-family:var(--font-heading);font-weight:700;font-size:13.5px;cursor:pointer;">🤖 Ejecutar Consorcio Multiagente Dell ➔</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 2 ==================== -->
+    <section id="dell-step-2" style="display:none;">
+      <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:14px 16px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <h3 style="font-family:var(--font-heading);font-size:15px;margin:0;color:#0A1128;">🤖 Consorcio Multiagente Dell Technologies &amp; Vigencia OEM</h3>
+            <div style="font-size:11.5px;color:#64748B;">6 agentes expertos Dell (Scout + 4 Especialistas en paralelo + Auditor Crítico Web) diseñan y verifican cada modelo en vivo.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" onclick="runDellDatasheetCheck(false)" style="background:#EFF6FF;color:#1E40AF;border:1px solid #93C5FD;border-radius:6px;padding:7px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">🔍 Verificar Fichas OEM</button>
+            <button type="button" onclick="runDellDatasheetCheck(true)" style="background:#F8FAFC;color:#334155;border:1px solid #CBD5E1;border-radius:6px;padding:7px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">🔄 Forzar Web</button>
+            <button type="button" onclick="runDellMultiAgentDesign(false)" style="background:#007DB8;color:#FFFFFF;border:none;border-radius:6px;padding:7px 14px;font-weight:700;font-size:11.5px;cursor:pointer;">⚡ Re-ejecutar Consorcio</button>
+            <span id="dell-agent-verdict-badge" style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:6px;background:#F1F5F9;color:#334155;">En espera</span>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px;">
+          <div id="dell-card-compute" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;"><div style="font-size:11.5px;font-weight:700;color:#0A1128;">🖥️ Agente 1: Cómputo 17G/16G &amp; Licencias</div><div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div></div>
+          <div id="dell-card-storage" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;"><div style="font-size:11.5px;font-weight:700;color:#0A1128;">💾 Agente 2: Almacenamiento &amp; IOPS</div><div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div></div>
+          <div id="dell-card-prot" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;"><div style="font-size:11.5px;font-weight:700;color:#0A1128;">🛡️ Agentes 3 &amp; 4: Protección &amp; Red ToR</div><div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div></div>
+          <div id="dell-card-chief" style="border:1px solid #CBD5E1;border-radius:8px;padding:10px;background:#F8FAFC;"><div style="font-size:11.5px;font-weight:700;color:#0A1128;">📑 Agente 5: Auditor Crítico / Director</div><div class="agent-msg" style="font-size:11px;color:#475569;margin-top:4px;">En espera...</div></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;">
+          <div id="dell-agent-terminal" style="background:#0F172A;color:#E2E8F0;font-family:monospace;font-size:11.5px;border-radius:8px;padding:11px;max-height:165px;overflow-y:auto;line-height:1.5;">
+            <div style="color:#94A3B8;">Consola multiagente lista.</div>
+          </div>
+          <div id="dell-datasheet-table-wrap" style="max-height:165px;overflow-y:auto;border:1px solid #E2E8F0;border-radius:8px;font-size:11px;">
+            <div style="padding:10px;color:#64748B;">Haz clic en "Verificar Fichas OEM" para consultar vigencia y URLs de Dell.</div>
+          </div>
+        </div>
+
+        <!-- Refinamiento asistido con Vista Previa (Diff) y Deshacer -->
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap;">
+          <input type="text" id="dell-refinement-input" placeholder="Instrucción para ajustar diseño (ej. '6 nodos', '512 GB RAM', '2N', 'Nutanix', 'Ubuntu', 'Windows Datacenter', 'PowerScale')..." style="flex:1;min-width:240px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;">
+          <button type="button" onclick="proposeDellRefinement()" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:6px;padding:8px 14px;font-weight:700;font-size:12px;cursor:pointer;">🔍 Previsualizar Cambios</button>
+          <button type="button" id="btn-dell-undo" onclick="undoDellRefinement()" disabled style="background:#F1F5F9;color:#475569;border:1px solid #CBD5E1;border-radius:6px;padding:8px 12px;font-weight:700;font-size:12px;cursor:pointer;">↩ Deshacer</button>
+        </div>
+        <div id="dell-refinement-diff-box" style="display:none;margin-top:10px;background:#FFFBEB;border:1px solid #F59E0B;border-radius:8px;padding:10px 12px;font-size:11.5px;"></div>
+      </div>
+
+      <!-- BOM Técnico Editable + Estimado de Horas de Implementación -->
+      <div style="display:grid;grid-template-columns:1.55fr 1fr;gap:14px;">
+        <div class="card" style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div>
+              <h4 style="font-family:var(--font-heading);font-size:14px;margin:0;">📦 BOM Ejecutivo, Cableado y Energía (Editable)</h4>
+              <div style="font-size:11px;color:#64748B;">Ajusta cantidades o elimina cualquier partida con <code>✕</code> (servidores, DAC, fibra uplinks cliente, cables C13-C14, PDUs o licencias).</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="btn-toggle-bom-mode" onclick="toggleDellBomMode()" style="background:#EFF6FF;color:#1E40AF;border:1px solid #93C5FD;border-radius:6px;padding:5px 10px;font-weight:700;font-size:11px;cursor:pointer;">🔁 Usar Desagregado en Contexto</button>
+              <button type="button" onclick="goToDellStep(3)" style="background:#059669;color:#FFFFFF;border:none;border-radius:6px;padding:6px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">Paso 3: Narrativa y Diagrama ➔</button>
+            </div>
+          </div>
+          <div id="dell-bom-table-wrap" style="max-height:340px;overflow-y:auto;font-size:11.5px;"></div>
+        </div>
+
+        <div class="card" style="background:#FFFFFF;border:1px solid #CBD5E1;border-left:4px solid #059669;border-radius:10px;padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <h4 style="font-family:var(--font-heading);font-size:14px;margin:0;color:#0A1128;">⏱️ Estimado de Implementación (2 Ingenieros Medios)</h4>
+            <span id="dell-impl-badge" style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;background:#ECFDF5;color:#065F46;">Pendiente</span>
+          </div>
+          <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Desglose calculado para una pareja de 2 ingenieros de implementación con experiencia media según alcance y TB/VMs a migrar.</div>
+          <div id="dell-impl-hours-wrap" style="max-height:300px;overflow-y:auto;font-size:11.5px;color:#475569;">
+            Ejecuta el Consorcio Multiagente para calcular las horas por fase.
+          </div>
+        </div>
+      </div>
+
+      <!-- INFRAESTRUCTURA DESAGREGADA POR SUBSISTEMA -->
+      <div class="card" style="background:#FFFFFF;border:1px solid #CBD5E1;border-left:4px solid #007DB8;border-radius:10px;padding:16px;margin-top:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <h4 style="font-family:var(--font-heading);font-size:14.5px;margin:0;color:#0A1128;">🔬 Detalle de Infraestructura Desagregada (Para Ingeniería y Cotizador)</h4>
+            <div style="font-size:11.5px;color:#64748B;">Despiece de CPUs, RAM DDR5, BOSS-N1, NVMe, cables cobre DAC 25G/100G, Cat6A OOB, uplinks OM4/SFP28 al cliente, cables C13-C14, PDUs, Rack U y BTU/h.</div>
+          </div>
+          <div id="dell-disagg-filters" style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" onclick="setDisaggFilter('ALL')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #007DB8;background:#007DB8;color:#FFFFFF;font-size:11px;font-weight:700;cursor:pointer;">Todos</button>
+            <button type="button" onclick="setDisaggFilter('Cómputo / HCI')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11px;font-weight:700;cursor:pointer;">🖥️ Cómputo</button>
+            <button type="button" onclick="setDisaggFilter('Almacenamiento')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11px;font-weight:700;cursor:pointer;">💾 Almacenamiento</button>
+            <button type="button" onclick="setDisaggFilter('Red ToR & Ópticos')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11px;font-weight:700;cursor:pointer;">🔌 Red &amp; Ópticos</button>
+            <button type="button" onclick="setDisaggFilter('Protección de Datos')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11px;font-weight:700;cursor:pointer;">🛡️ Respaldo</button>
+            <button type="button" onclick="setDisaggFilter('Licenciamiento & Software')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11px;font-weight:700;cursor:pointer;">🔑 Licenciamiento</button>
+            <button type="button" onclick="setDisaggFilter('Energía & Rack')" class="dell-sub-filter" style="padding:4px 9px;border-radius:6px;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;font-size:11px;font-weight:700;cursor:pointer;">⚡ Energía &amp; Rack</button>
+          </div>
+        </div>
+        <div id="dell-infra-kpis" class="kpi-grid" style="margin-bottom:10px;"></div>
+        <div id="dell-disagg-table-wrap" style="max-height:320px;overflow-y:auto;font-size:11.5px;">
+          <div style="color:#64748B;">Ejecuta el Consorcio Multiagente para generar el despiece de infraestructura desagregada.</div>
+        </div>
+      </div>
+
+      <div id="dell-official-links-card" class="card" style="background:#FFFFFF;border:1px solid #BFDBFE;border-radius:10px;padding:16px;margin-top:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div>
+            <h4 style="font-family:var(--font-heading);font-size:14.5px;margin:0;color:#0A1128;">📚 Fichas Técnicas Oficiales, Guías Dell Info Hub y BD Vectorial</h4>
+            <div style="font-size:11.5px;color:#64748B;">Cada verificación o PDF indexado alimenta automáticamente la Base Vectorial semántica que consultan los agentes.</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span id="dell-vector-stats-badge" style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#ECFDF5;color:#065F46;">🧠 BD Vectorial: —</span>
+            <span id="dell-links-badge" style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#EFF6FF;color:#1D4ED8;">Pendiente</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#F8FAFC;border:1px dashed #93C5FD;border-radius:8px;padding:8px 10px;margin-bottom:10px;">
+          <span style="font-size:11.5px;font-weight:700;color:#1E3A8A;">🧠 Subir PDF/Guía Info Hub a BD Vectorial:</span>
+          <input type="file" id="dell-vector-doc-file" accept=".pdf,.txt,.md,.html,.htm" style="flex:1;min-width:190px;font-size:11.5px;">
+          <button type="button" onclick="uploadDellVectorDoc()" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:6px;padding:6px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">📥 Indexar a BD Vectorial</button>
+          <span id="dell-vector-upload-status" style="font-size:11px;color:#475569;"></span>
+        </div>
+        <div id="dell-official-links-wrap" style="font-size:11.5px;color:#64748B;">
+          Ejecuta el Consorcio Multiagente o presiona «Verificar Fichas OEM» para ver los enlaces oficiales y mejores prácticas de Info Hub.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PASO 3 ==================== -->
+    <section id="dell-step-3" style="display:none;">
+      <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:16px;margin-bottom:16px;">
+        <div class="card" style="background:#FFFFFF;border:1px solid #93C5FD;border-left:4px solid #0057FE;border-radius:10px;padding:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div>
+              <h3 style="font-family:var(--font-heading);font-size:15.5px;margin:0;color:#0A1128;">📋 Contexto Técnico y Puente al Cotizador TI (/datacenter)</h3>
+              <div style="font-size:11.5px;color:#64748B;">Este módulo cierra el diseño técnico. Usa este contexto en Partner Direct para obtener precios y transfiere todo al Módulo 1 (/datacenter) para cotizar.</div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+            <div><label style="font-size:10.5px;font-weight:700;">Folio:</label><input type="text" id="dell-quote-id" value="DELL-A01" oninput="buildDellHandoffContext()" style="width:100%;padding:6px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></div>
+            <div><label style="font-size:10.5px;font-weight:700;">Moneda:</label><select id="dell-currency" onchange="buildDellHandoffContext()" style="width:100%;padding:6px;border:1px solid #CBD5E1;border-radius:5px;"><option value="USD" selected>USD</option><option value="MXN">MXN</option></select></div>
+            <div><label style="font-size:10.5px;font-weight:700;">Entrega (Semanas):</label><input type="text" id="dell-delivery" value="6 a 8 semanas" oninput="buildDellHandoffContext()" style="width:100%;padding:6px;border:1px solid #CBD5E1;border-radius:5px;box-sizing:border-box;"></div>
+          </div>
+          <div class="kpi-grid" style="margin-bottom:10px;">
+            <div class="kpi-box"><div class="kpi-label">Cómputo</div><div class="kpi-val" id="dell-kpi-compute" style="font-size:12.5px;">—</div></div>
+            <div class="kpi-box"><div class="kpi-label">Almacenamiento</div><div class="kpi-val" id="dell-kpi-storage" style="font-size:12.5px;">—</div></div>
+            <div class="kpi-box"><div class="kpi-label">Backup &amp; ToR</div><div class="kpi-val" id="dell-kpi-prot" style="font-size:12.5px;">—</div></div>
+            <div class="kpi-box"><div class="kpi-label">Rack / Potencia</div><div class="kpi-val" id="dell-kpi-rack" style="font-size:12.5px;">0U / 0 kW</div></div>
+          </div>
+          <label style="font-size:11px;font-weight:700;color:#0A1128;display:block;margin-bottom:4px;">📝 Narrativa de Justificación Limpia y Contexto para Propuesta / Cotizador TI:</label>
+          <textarea id="dell-handoff-context" rows="13" style="width:100%;padding:10px;border:1px solid #CBD5E1;border-radius:8px;font-family:var(--font-body);font-size:12px;line-height:1.5;background:#F8FAFC;color:#0F172A;box-sizing:border-box;resize:vertical;"></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" onclick="handoffDellToQuoteEngine()" style="background:linear-gradient(135deg,#0057FE,#059669);color:#FFFFFF;border:none;border-radius:7px;padding:10px 16px;font-weight:700;font-size:12.5px;cursor:pointer;">💼 Abrir en Cotizador TI (/datacenter) con esta Narrativa ➔</button>
+            <button type="button" onclick="copyDellHandoffContext()" style="background:#EFF6FF;color:#1E40AF;border:1px solid #93C5FD;border-radius:7px;padding:9px 14px;font-weight:700;font-size:12px;cursor:pointer;">📋 Copiar Narrativa y BOM</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #CBD5E1;">
+            <span style="font-size:11px;color:#64748B;align-self:center;">Entregables técnicos preliminares:</span>
+            <button type="button" onclick="downloadDellDeliverable('word')" style="background:#F8FAFC;color:#1D4ED8;border:1px solid #93C5FD;border-radius:6px;padding:6px 11px;font-weight:700;font-size:11.5px;cursor:pointer;">📄 Memoria Word (.docx)</button>
+            <button type="button" onclick="downloadDellDeliverable('pptx')" style="background:#F8FAFC;color:#C2410C;border:1px solid #FDBA74;border-radius:6px;padding:6px 11px;font-weight:700;font-size:11.5px;cursor:pointer;">📽️ Arquitectura PPTX (.pptx)</button>
+          </div>
+        </div>
+
+        <div class="card" style="background:#FFFFFF;border:1px solid #CBD5E1;border-left:4px solid #007DB8;border-radius:10px;padding:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+            <h3 style="font-family:var(--font-heading);font-size:15px;margin:0;color:#0A1128;">📐 Diagrama Técnico Formal de Interconexión</h3>
+            <span style="font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:#EFF6FF;color:#1D4ED8;">Descargable para Cotizador</span>
+          </div>
+          <p style="font-size:11.5px;color:#64748B;margin:0 0 8px;">Topología formal de ingeniería (Cómputo, Storage, ToR VLT, Uplinks 25GbE al Cliente, PDUs y cableado C13-C14 / DAC / OM4). Descárgalo en PNG para subirlo manualmente a tu propuesta.</p>
+          <div id="dell-formal-diagram-wrap" style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:6px;margin-bottom:8px;overflow:auto;">
+            <div style="padding:24px;text-align:center;color:#64748B;font-size:12px;">Ejecuta el Consorcio Multiagente para generar el diagrama técnico formal.</div>
+          </div>
+          <div id="dell-render-status" style="font-size:11px;color:#0369A1;margin-bottom:8px;"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" onclick="downloadFormalDellDiagram('png')" style="background:#0F172A;color:#FFFFFF;border:none;border-radius:7px;padding:8px 14px;font-weight:700;font-size:12px;cursor:pointer;">⬇️ Descargar Diagrama (PNG)</button>
+            <button type="button" onclick="downloadFormalDellDiagram('svg')" style="background:#F8FAFC;color:#334155;border:1px solid #CBD5E1;border-radius:7px;padding:8px 12px;font-weight:700;font-size:12px;cursor:pointer;">⬇️ Descargar SVG</button>
+            <button type="button" onclick="generateDell3DRender()" style="background:linear-gradient(135deg,#7C3AED,#007DB8);color:#FFFFFF;border:none;border-radius:7px;padding:8px 12px;font-weight:700;font-size:11.5px;cursor:pointer;">✨ Render IA Técnico</button>
+          </div>
+          <img id="dell-render-preview" alt="Render Técnico Dell" style="width:100%;max-height:200px;object-fit:contain;background:#0F172A;border-radius:8px;display:none;margin-top:8px;">
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-saved-dell" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 style="font-family:var(--font-heading);font-size:17px;margin:0;">📂 Proyectos Dell Guardados</h3>
+        <button type="button" onclick="document.getElementById('modal-saved-dell').style.display='none'" style="border:none;background:#F1F5F9;padding:6px 10px;border-radius:6px;cursor:pointer;font-weight:700;">✕</button>
+      </div>
+      <div id="saved-dell-list" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <script src="/assets/dell_architect.js?v=20261209_v12" onerror="this.src='dell_architect.js?v=20261209_v12'"></script>
+  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
+</body>
+</html>
