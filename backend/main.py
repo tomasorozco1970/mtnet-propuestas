@@ -11,7 +11,7 @@ import json
 import os
 import re
 import zipfile
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
@@ -21,7 +21,14 @@ from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, Red
 from fastapi.staticfiles import StaticFiles
 
 from pricing_engine import DEFAULT_PROPOSAL_DATA, calculate_proposal, fetch_dof_rate
-from parsers import parse_supplier_quote_file, parse_supplier_quote_text, parse_annex_content, deduce_annexes_from_proposal
+from parsers import (
+    parse_supplier_quote_file,
+    parse_supplier_quote_text,
+    parse_multiple_supplier_quote_files,
+    parse_annex_content,
+    parse_multiple_annex_files,
+    deduce_annexes_from_proposal,
+)
 from generators import generate_excel_bytes, generate_word_bytes, generate_pptx_bytes
 from validator import validate_proposal
 from diagrams import generate_architecture_diagram
@@ -35,6 +42,7 @@ from db import (
     list_project_revisions,
     get_project_revision,
     update_project_permissions,
+    rename_project,
     compute_proposal_snapshot_hash,
     ProjectPermissionError,
     ProjectConflictError,
@@ -84,13 +92,19 @@ from dc_physical_engine import (
 from dell_architect_engine import (
     DELL_CURRENT_CATALOG,
     parse_workload_file,
+    parse_workload_image,
     verify_dell_datasheets,
     deduce_dell_requirements_from_narrative,
     run_dell_agent_pipeline,
     propose_dell_refinement,
     build_dell_configurator_export_json,
+    build_dell_osc_capture_guide,
+    generate_dell_osc_guide_xlsx,
+    generate_dell_osc_guide_docx,
+    import_dell_osc_excel,
     validate_dell_configurator,
     convert_dell_bom_to_mtnet_proposal,
+    prepare_dell_datacenter_handoff,
 )
 from vector_store import (
     get_vector_store_stats,
@@ -197,7 +211,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -462,7 +476,8 @@ def api_auth_callback(
     callback_uri = _build_oauth_callback_uri(request)
     try:
         info = exchange_google_code_for_user(code or "", callback_uri)
-    except AuthError:
+    except AuthError as exc:
+        print(f"[auth_callback] AuthError ({exc.status_code}) callback_uri={callback_uri}: {exc.message}", flush=True)
         qs = urlencode({"auth_error": "google_failed"})
         return RedirectResponse(url=f"/?{qs}", status_code=302)
 
@@ -681,6 +696,44 @@ async def api_parse_quote(
         raise HTTPException(status_code=500, detail=f"No se pudo analizar la cotización (Ref: {err_ref}).")
 
 
+@app.post("/api/parse-quotes-batch")
+async def api_parse_quotes_batch(
+    files: List[UploadFile] = File(...),
+    default_currency: str = Form("AUTO"),
+    language: Optional[str] = Form("Español"),
+    osc_discount_pct: float = Form(0.0),
+):
+    """Analiza en paralelo múltiples cotizaciones (.pdf, .xlsx, .xls, .csv, .docx, .txt e imágenes) y las unifica."""
+    try:
+        is_en = (language or "").strip().lower() in ("inglés", "ingles", "en", "english")
+        files_payload = []
+        for f in files:
+            if not f or not f.filename:
+                continue
+            raw = await _read_upload_limited(f)
+            files_payload.append((f.filename, raw))
+        if not files_payload:
+            raise HTTPException(status_code=400, detail="Selecciona al menos un archivo válido.")
+        return await run_in_threadpool(
+            parse_multiple_supplier_quote_files,
+            files_payload,
+            default_currency,
+            is_en,
+            osc_discount_pct,
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        import traceback
+        import uuid
+        err_ref = uuid.uuid4().hex[:8]
+        print(f"[parse-quotes-batch][ref={err_ref}] Error inesperado:")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"No se pudieron consolidar las cotizaciones (Ref: {err_ref}).")
+
+
 @app.post("/api/parse-annex")
 async def api_parse_annex(
     file: Optional[UploadFile] = File(None),
@@ -719,6 +772,45 @@ async def api_parse_annex(
         print(f"[parse-annex][ref={err_ref}] Error inesperado:")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"No se pudo procesar el anexo técnico (Ref: {err_ref}).")
+
+
+@app.post("/api/parse-annexes-batch")
+async def api_parse_annexes_batch(
+    files: List[UploadFile] = File(...),
+    target_scope: str = Form("all"),
+    language: str = Form("Español"),
+    items_json: Optional[str] = Form(None),
+):
+    """Fusiona múltiples documentos de anexo técnico (.pdf, .docx, .pptx, .xlsx, .txt, imágenes) en un análisis unificado."""
+    try:
+        items_list = None
+        if items_json and items_json.strip():
+            try:
+                parsed_items = json.loads(items_json)
+                if isinstance(parsed_items, list):
+                    items_list = parsed_items
+            except Exception:
+                items_list = None
+        files_payload = []
+        for f in files:
+            if not f or not f.filename:
+                continue
+            raw = await _read_upload_limited(f)
+            files_payload.append((f.filename, raw))
+        if not files_payload:
+            raise HTTPException(status_code=400, detail="Selecciona al menos un documento de anexo.")
+        return await run_in_threadpool(parse_multiple_annex_files, files_payload, target_scope, language, items_list)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        import traceback
+        import uuid
+        err_ref = uuid.uuid4().hex[:8]
+        print(f"[parse-annexes-batch][ref={err_ref}] Error inesperado:")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"No se pudieron procesar los anexos (Ref: {err_ref}).")
 
 
 @app.post("/api/deduce-annex")
@@ -945,6 +1037,25 @@ def api_update_project_permissions(project_id: str, body: Dict[str, Any], reques
     return {"status": "ok", "permissions": res}
 
 
+@app.patch("/api/projects/{project_id}/rename")
+@app.post("/api/projects/{project_id}/rename")
+def api_rename_project(project_id: str, body: Dict[str, Any], request: Request):
+    """Actualiza el nombre/referencia coloquial (alias) y opcionalmente título de un proyecto guardado."""
+    actor = _require_editor(request)
+    try:
+        res = rename_project(
+            project_id,
+            actor=actor,
+            alias=body.get("alias"),
+            project=body.get("project"),
+        )
+    except ProjectPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    if not res:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+    return res
+
+
 @app.post("/api/validate-proposal")
 def api_validate_proposal(payload: Dict[str, Any]):
     """Audita la consistencia del proyecto activo antes de generar o exportar salidas."""
@@ -962,7 +1073,13 @@ def api_generate_document(output_format: str, payload: Dict[str, Any], request: 
 
     # Si solicita emitir desde revisión guardada en servidor, congelar exactamente esa instantánea
     meta_in = payload.get("metadata") or {}
-    saved_pid = str(payload.get("project_uid") or meta_in.get("project_uid") or "").strip()
+    saved_pid = str(
+        payload.get("_id")
+        or payload.get("project_id")
+        or payload.get("project_uid")
+        or meta_in.get("project_uid")
+        or ""
+    ).strip()
     frozen_rev_num = payload.get("approved_revision")
     if saved_pid and frozen_rev_num is not None:
         rev_doc = get_project_revision(saved_pid, int(frozen_rev_num), actor=actor)
@@ -1560,12 +1677,16 @@ def api_dell_catalog():
 
 
 @app.post("/api/dell/parse-workload")
-async def api_dell_parse_workload(file: UploadFile = File(...)):
-    """Analiza archivos RVTools (.xlsx/.xls/.csv) o LiveOptics para dimensionamiento exacto."""
+async def api_dell_parse_workload(
+    file: UploadFile = File(...),
+    extra_context: str = Form(""),
+):
+    """Analiza RVTools, LiveOptics, Layouts Excel, PDF o Imágenes con investigación multi-agente."""
     filename = file.filename or "workload.xlsx"
     content = await _read_upload_limited(file)
+    _validate_raw_text_limit(extra_context)
     try:
-        return await run_in_threadpool(parse_workload_file, filename, content)
+        return await run_in_threadpool(parse_workload_file, filename, content, extra_context)
     except Exception as exc:
         import traceback
         traceback.print_exc()
@@ -1645,6 +1766,64 @@ def api_dell_export_configurator_json(body: Dict[str, Any]):
     )
 
 
+@app.post("/api/dell/osc-capture-guide")
+def api_dell_osc_capture_guide(body: Dict[str, Any]):
+    """Genera la Guía Unificada de Captura módulo por módulo para Dell Solutions Configurator (OSC)."""
+    dell_design = body.get("dell_design", body)
+    metadata = body.get("metadata", {})
+    return build_dell_osc_capture_guide(dell_design, metadata)
+
+
+@app.post("/api/dell/osc-capture-guide/{fmt}")
+def api_dell_osc_capture_guide_download(fmt: str, body: Dict[str, Any]):
+    """Descarga la Guía Rápida de Captura para Dell Solutions Configurator en Excel (.xlsx) o Word (.docx)."""
+    fmt_l = fmt.strip().lower()
+    if fmt_l not in ("xlsx", "docx"):
+        raise HTTPException(status_code=400, detail="Formato no soportado. Usa 'xlsx' o 'docx'.")
+    dell_design = body.get("dell_design", body)
+    metadata = body.get("metadata", {})
+    guide = dell_design.get("osc_capture_guide") or build_dell_osc_capture_guide(dell_design, metadata)
+    qid = re.sub(r"[^A-Za-z0-9_\-]+", "_", str((metadata or {}).get("quote_id") or "DELL-A01"))
+    if fmt_l == "xlsx":
+        data_bytes = generate_dell_osc_guide_xlsx(guide, dell_design)
+        media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        fname = f"{qid}_Guia_Captura_Dell_OSC.xlsx"
+    else:
+        data_bytes = generate_dell_osc_guide_docx(guide, dell_design)
+        media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        fname = f"{qid}_Guia_Captura_Dell_OSC.docx"
+    return StreamingResponse(
+        io.BytesIO(data_bytes),
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.post("/api/dell/import-osc-excel")
+async def api_dell_import_osc_excel(
+    file: UploadFile = File(...),
+    company: str = Form("Cliente Empresarial"),
+    project: str = Form(""),
+    quote_id: str = Form(""),
+):
+    """Importa un Excel real exportado de Dell Solutions Configurator (.xlsx) como solución completa."""
+    filename = file.filename or "osc_solution.xlsx"
+    content = await _read_upload_limited(file)
+    try:
+        return await run_in_threadpool(
+            import_dell_osc_excel,
+            filename,
+            content,
+            {"company": company, "project": project, "quote_id": quote_id},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"No se pudo importar '{filename}': {str(exc)}")
+
+
 @app.post("/api/dell/validate-configurator")
 async def api_dell_validate_configurator(
     file: UploadFile = File(...),
@@ -1673,6 +1852,16 @@ def api_dell_export_to_proposal(body: Dict[str, Any]):
     metadata = body.get("metadata", {})
     prop = convert_dell_bom_to_mtnet_proposal(dell_design, metadata)
     return calculate_proposal(prop)
+
+
+@app.post("/api/dell/prepare-datacenter-handoff")
+def api_dell_prepare_datacenter_handoff(body: Dict[str, Any]):
+    """Prepara paquete completo (partidas + precios OSC autorizados opcionales + volumetría + anexos + narrativa) para /datacenter."""
+    dell_design = body.get("dell_design", {})
+    metadata = body.get("metadata", {})
+    audit_result = body.get("audit_result")
+    options = body.get("options") or {}
+    return prepare_dell_datacenter_handoff(dell_design, metadata, audit_result=audit_result, options=options)
 
 
 @app.get("/api/knowledge/vectors/stats")
@@ -1738,6 +1927,9 @@ def api_dell_generate_document(output_format: str, body: Dict[str, Any], request
     if "annexes" in body:
         metadata["annexes"] = body["annexes"]
     prop = convert_dell_bom_to_mtnet_proposal(dell_design, metadata)
+    if str(output_format).lower() == "word":
+        prop.setdefault("metadata", {})["hide_prices"] = True
+        prop["hide_prices"] = True
     return api_generate_document(output_format, prop, request)
 
 

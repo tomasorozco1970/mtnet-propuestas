@@ -454,7 +454,9 @@ def verify_google_id_token(token: str) -> Dict[str, Any]:
         raise AuthError("No se recibió un correo válido desde Google.", status_code=401)
     domain = get_allowed_domain()
     hd = str(claims.get("hd") or "").strip().lower()
-    if domain and (hd != domain or not email.endswith(f"@{domain}")):
+    # Permitir cuentas Google personales vinculadas a correo corporativo (no incluyen claim `hd`),
+    # siempre que `email_verified` sea True y el correo pertenezca a `@domain`.
+    if domain and (not email.endswith(f"@{domain}") or (hd and hd != domain)):
         raise AuthError(f"Cuenta fuera del dominio corporativo @{domain}.", status_code=403)
 
     return {

@@ -435,17 +435,32 @@
   }
 
   function applyUserToAppState(user) {
-    if (!user || typeof window.appState === "undefined" || !window.appState.metadata) return;
-    const m = window.appState.metadata;
-    if (!m.author_email || m.author_email === "torozco@mtnet.com.mx") {
-      if (user.email) m.author_email = user.email;
+    if (!user) return;
+    const st = typeof appState !== "undefined" ? appState : window.appState;
+    if (st && st.metadata) {
+      const m = st.metadata;
+      if (!m.author_email || m.author_email === "torozco@mtnet.com.mx") {
+        if (user.email) m.author_email = user.email;
+      }
+      if (!m.created_by || m.created_by === "Tomas Orozco") {
+        if (user.name) m.created_by = user.name;
+      }
     }
-    if (!m.created_by || m.created_by === "Tomas Orozco") {
-      if (user.name) m.created_by = user.name;
+    const emailEl = document.getElementById("meta-email");
+    if (emailEl && user.email && (!emailEl.value.trim() || emailEl.value.trim() === "torozco@mtnet.com.mx")) {
+      emailEl.value = user.email;
+    }
+    const authorEl = document.getElementById("meta-author");
+    if (authorEl && user.name && (!authorEl.value.trim() || authorEl.value.trim() === "Tomas Orozco")) {
+      authorEl.value = user.name;
     }
     if (typeof window.populateUIFromState === "function") {
       try {
         window.populateUIFromState();
+      } catch (_) {}
+    } else if (typeof window.applyStateToUI === "function") {
+      try {
+        window.applyStateToUI();
       } catch (_) {}
     }
   }

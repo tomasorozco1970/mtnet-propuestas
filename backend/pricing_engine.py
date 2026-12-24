@@ -27,24 +27,32 @@ DEFAULT_GP_BY_CATEGORY: Dict[str, float] = {
     "Additional Expenses": 0.20,
 }
 
+DEFAULT_LEASING_FACTORS_BY_TERM: Dict[str, float] = {
+    "36": 0.031,
+    "48": 0.025,
+    "60": 0.021,
+}
+
 DEFAULT_COMMERCIAL_TERMS_ES = "\n".join([
     "• Términos de pago y facturación (Crédito {CREDITO} días): {HITOS_PAGO}",
     "• Impuestos y vigencia: Los precios están expresados en {MONEDA} y no incluyen el 16% de IVA. Los precios podrán cambiar después de la fecha de caducidad ({CADUCIDAD}) o si las partidas son adquiridas por separado.",
+    "• Todos los productos, precios y demás información se basan en los datos más recientes disponibles y están sujetos a cambios por cualquier motivo, incluyendo, entre otros, aranceles impuestos por autoridades gubernamentales, escasez de materiales o recursos, aumento en el costo de fabricación u otros factores fuera del control razonable de MTnet. Si se producen dichos cambios, los precios podrán ajustarse o las órdenes de compra podrán cancelarse, incluso después de haberse realizado el pedido. MTnet también se reserva el derecho de cancelar esta cotización y las órdenes de compra del cliente derivadas de errores de precios y/o cambios del cliente en la fecha de entrega planificada por MTnet.",
     "• Algunos productos son vendidos sin posibilidad de cancelación o devolución. En caso de que MTnet acepte una cancelación o devolución de un pedido de productos, se hará un cargo del 15% sobre el monto total de los productos cancelados o devueltos. Cualquier recomendación de producto ofrecida por MTnet es brindada como cortesía, sin ninguna garantía con respecto a su precisión o a la idoneidad para su propósito.",
     "• MTnet transfiere y adjudica todas las garantías transferibles obtenidas de los fabricantes de los productos, así como cualquier indemnidad de propiedad intelectual del fabricante de dichos productos. MTnet no confiere ninguna garantía más allá de la proporcionada por dicha transferencia y adjudicación.",
     "• El tiempo de entrega que se indica es estimado, el plazo de entrega se confirmará una vez que MTnet acepte por escrito su orden de compra. A menos que se indique lo contrario, todos los servicios se realizarán en el horario de 8:00 a.m. - 5:00 p.m. hora local, de lunes a viernes, excluyendo los días festivos oficiales.",
     "• Al ordenar los productos o servicios incluidos en esta cotización, está aceptando que las condiciones anteriores aplican a su compra, y que ningún otro término o condición (incluyendo cualquier término o condición incluido en su orden de compra) aplicará a los mismos.",
-    "• Todos los pedidos están sujetos a la aprobación y aceptación de MTnet.",
+    "• Los nombres y logotipos de los productos y servicios de MTnet mencionados anteriormente son marcas comerciales de MTnet Services y pueden estar registrados en diversas jurisdicciones. Los demás nombres y logotipos pueden ser marcas comerciales de sus respectivos fabricantes.",
 ])
 
 DEFAULT_COMMERCIAL_TERMS_EN = "\n".join([
     "• Payment & billing terms (Net {CREDITO} days): {HITOS_PAGO}",
     "• Taxes & validity: All prices are expressed in {MONEDA} and exclude 16% VAT (IVA). Prices are subject to change after the expiration date ({CADUCIDAD}) or if items are purchased separately.",
+    "• All products, prices and other information are based on the latest available data and are subject to change for any reason, including, without limitation, tariffs imposed by governmental authorities, material or resource shortages, manufacturing cost increases, or other factors beyond MTnet's reasonable control. If such changes occur, prices may be adjusted or purchase orders canceled, even after placement. MTnet also reserves the right to cancel this quotation and customer purchase orders arising from pricing errors and/or customer-requested changes to MTnet's scheduled delivery date.",
     "• Certain products are sold on a non-cancelable, non-returnable basis. Should MTnet accept a cancellation or return of a product order, a 15% restocking fee will apply to the total amount of the canceled or returned products. Any product recommendation offered by MTnet is provided as a courtesy, without any warranty regarding accuracy or fitness for a particular purpose.",
     "• MTnet transfers and assigns all transferable warranties obtained from the product manufacturers, as well as any manufacturer intellectual property indemnities. MTnet grants no warranties beyond those provided by such transfer and assignment.",
     "• Indicated delivery lead times are estimates; exact delivery dates will be confirmed once MTnet accepts your purchase order in writing. Unless otherwise stated, all services will be performed Monday through Friday, 8:00 a.m. - 5:00 p.m. local time, excluding official holidays.",
     "• By ordering the products or services included in this quotation, you agree that the foregoing terms and conditions apply to your purchase, and that no other terms or conditions (including any terms or conditions on your purchase order) shall apply.",
-    "• All orders are subject to approval and acceptance by MTnet.",
+    "• The MTnet product and service names and logos referenced herein are trademarks of MTnet Services and may be registered in various jurisdictions. All other names and logos may be trademarks of their respective manufacturers.",
 ])
 
 
@@ -107,8 +115,15 @@ DEFAULT_PROPOSAL_DATA: Dict[str, Any] = {
         "Inst. SCS": 0.50,
         "Travel Expenses": 0.30,
         "general_discount": 0.0,
-        "mt_service_rate_usd": 52.0,
-        "mt_cloud_rate_usd": 78.0,
+        "mt_service_rate_usd": 45.0,
+        "mt_cloud_rate_usd": 60.0,
+    },
+    "leasing": {
+        "enabled": False,
+        "term_months": 36,
+        "factor": 0.031,
+        "factors_by_term": {"36": 0.031, "48": 0.025, "60": 0.021},
+        "buyout_usd": 1.0,
     },
     "travel_table": {
         "include_in_summary": False,
@@ -255,6 +270,135 @@ def _finite_float(val: Any, default: float = 0.0) -> float:
     return f
 
 
+def compute_leasing_summary(subtotal_sale: float, raw_leasing: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Calcula la renta mensual y parámetros de arrendamiento puro con opción de adquisición a $1 USD."""
+    cfg = raw_leasing if isinstance(raw_leasing, dict) else {}
+    enabled = bool(cfg.get("enabled", False))
+    try:
+        raw_term = int(round(_finite_float(cfg.get("term_months", 36), 36.0)))
+    except Exception:
+        raw_term = 36
+    term_months = raw_term if raw_term in (36, 48, 60) else 36
+    term_years = term_months // 12
+
+    raw_fbt = cfg.get("factors_by_term") if isinstance(cfg.get("factors_by_term"), dict) else {}
+    factors_by_term: Dict[str, float] = {}
+    for k, default_f in DEFAULT_LEASING_FACTORS_BY_TERM.items():
+        try:
+            f_val = _finite_float(raw_fbt.get(k, default_f), default_f)
+            factors_by_term[k] = round(max(0.0, f_val), 6)
+        except Exception:
+            factors_by_term[k] = default_f
+
+    default_for_term = factors_by_term.get(str(term_months), DEFAULT_LEASING_FACTORS_BY_TERM[str(term_months)])
+    try:
+        factor = _finite_float(cfg.get("factor", default_for_term), default_for_term)
+        factor = round(max(0.0, factor), 6)
+    except Exception:
+        factor = default_for_term
+
+    try:
+        buyout_usd = round(max(0.0, _finite_float(cfg.get("buyout_usd", 1.0), 1.0)), 2)
+    except Exception:
+        buyout_usd = 1.0
+
+    monthly_rent = round(subtotal_sale * factor, 2) if enabled else 0.0
+    monthly_rent_with_iva = round(monthly_rent * 1.16, 2) if enabled else 0.0
+    total_lease_payments = round(monthly_rent * term_months, 2) if enabled else 0.0
+
+    return {
+        "enabled": enabled,
+        "term_months": term_months,
+        "term_years": term_years,
+        "factor": factor,
+        "factors_by_term": factors_by_term,
+        "buyout_usd": buyout_usd,
+        "monthly_rent": monthly_rent,
+        "monthly_rent_with_iva": monthly_rent_with_iva,
+        "total_lease_payments": total_lease_payments,
+    }
+
+
+def build_leasing_justification_content(
+    leasing: Optional[Dict[str, Any]],
+    currency: str = "USD",
+    is_en: bool = False,
+) -> Dict[str, Any]:
+    """Construye los textos ejecutivos y comparativa OPEX vs CAPEX para arrendamiento puro con opción a $1 USD."""
+    ls = leasing if isinstance(leasing, dict) else {}
+    term_months = int(ls.get("term_months") or 36)
+    term_years = int(ls.get("term_years") or (term_months // 12))
+    factor = float(ls.get("factor") or 0.031)
+    buyout_usd = float(ls.get("buyout_usd") or 1.0)
+    monthly_rent = float(ls.get("monthly_rent") or 0.0)
+    monthly_iva = float(ls.get("monthly_rent_with_iva") or round(monthly_rent * 1.16, 2))
+    curr = str(currency or "USD").upper()
+    rent_txt = f"${monthly_rent:,.2f} {curr}"
+    rent_iva_txt = f"${monthly_iva:,.2f} {curr}"
+    buyout_txt = f"${buyout_usd:,.2f} USD"
+
+    if is_en:
+        return {
+            "title": "Operating Lease Advantages (OPEX vs. CAPEX)",
+            "subtitle": (
+                f"{term_months}-month ({term_years}-year) Pure Operating Lease · "
+                f"Factor {factor:.4f} · Est. Monthly Rent: {rent_txt} + VAT · {buyout_txt} Buyout Option"
+            ),
+            "summary_paragraph": (
+                f"This proposal incorporates a {term_months}-month ({term_years}-year) Pure Operating Lease scheme "
+                f"(factor {factor:.4f}, estimated monthly payment of {rent_txt} plus VAT) with a {buyout_txt} end-of-term purchase option. "
+                f"Unlike direct physical acquisition (CAPEX), which ties up upfront working capital and restricts tax deduction to multi-year fixed-asset depreciation, "
+                f"an operating lease is accounted for as an operational service expense (OPEX), enabling 100% tax deductibility of monthly payments while preserving liquidity and credit lines."
+            ),
+            "comparison_rows": [
+                ["Tax Deductibility", "100% tax-deductible monthly as an operating service expense (OPEX).", "Deferred deduction via multi-year fixed-asset depreciation (CAPEX)."],
+                ["Cash Flow & Liquidity", f"Zero upfront capital depletion; predictable monthly rent of {rent_txt} + VAT.", "Immediate 100% capital outlay or short purchase milestones."],
+                ["Balance & Credit Lines", "Off-balance-sheet service structure preserving bank credit lines.", "Impacts balance-sheet fixed assets, debt ratios, and cash reserves."],
+                [f"End of Term ({term_months}m)", f"Transfer of ownership option for {buyout_txt} or technology refresh.", "Full upfront ownership exposed to hardware obsolescence."],
+            ],
+            "bullets": [
+                {"title": "100% OPEX Tax Deductibility", "desc": "Monthly lease invoices qualify as an operating service expense (100% deductible vs. slow fixed-asset depreciation)."},
+                {"title": "Capital Preservation", "desc": f"Avoid upfront CAPEX outflow; invest {rent_txt}/month + VAT over {term_months} months ({term_years} years)."},
+                {"title": "Preserves Credit Capacity", "desc": "Keeps corporate bank credit lines untouched while maintaining predictable IT operating budgets."},
+                {"title": f"{buyout_txt} Final Buyout", "desc": f"At the end of month {term_months}, acquire full equipment ownership for {buyout_txt} or upgrade to next-gen gear."},
+            ],
+            "terms_bullet": (
+                f"Operating Lease Option ({term_months} months / factor {factor:.4f}): Estimated monthly payment of {rent_txt} + 16% VAT "
+                f"({rent_iva_txt} incl. VAT) with a {buyout_txt} buyout option at term end, subject to lease agreement execution and credit approval."
+            ),
+        }
+
+    return {
+        "title": "Ventajas del Arrendamiento Puro (OPEX vs. Compra Física CAPEX)",
+        "subtitle": (
+            f"Esquema a {term_months} meses ({term_years} años) · Factor {factor:.4f} · "
+            f"Renta mensual est.: {rent_txt} + IVA · Opción a compra {buyout_txt}"
+        ),
+        "summary_paragraph": (
+            f"La presente propuesta contempla la modalidad de Arrendamiento Puro a {term_months} meses ({term_years} años) "
+            f"con factor {factor:.4f} (renta mensual estimada de {rent_txt} más IVA) y opción de adquisición en propiedad al término por {buyout_txt}. "
+            f"A diferencia de la compra física tradicional (CAPEX), que exige desembolso inmediato de capital y limita el beneficio fiscal a la depreciación gradual del activo fijo, "
+            f"el arrendamiento puro se maneja como servicio / gasto operativo (OPEX), permitiendo deducir al 100% las rentas mensuales contra ISR, proteger el flujo de efectivo y conservar intactas las líneas de crédito."
+        ),
+        "comparison_rows": [
+            ["Deducibilidad Fiscal", "100% deducible mensualmente al tratarse como servicio / gasto operativo (OPEX).", "Deducción diferida mediante depreciación contable/fiscal plurianual de activo fijo (CAPEX)."],
+            ["Flujo de Efectivo", f"Sin descapitalización inicial; renta mensual fija de {rent_txt} + IVA.", "Desembolso del 100% del capital al inicio o en hitos cortos de compra."],
+            ["Balance y Crédito", "No consume líneas de crédito bancarias ni inmoviliza capital de trabajo.", "Impacta liquidez inmediata, endeudamiento y carga de activos fijos."],
+            [f"Término ({term_months} meses)", f"Adquisición definitiva de todo el equipamiento por {buyout_txt} o renovación tecnológica.", "Propiedad desde el inicio sujeta a obsolescencia tecnológica del activo."],
+        ],
+        "bullets": [
+            {"title": "01 · 100% Deducible (OPEX)", "desc": "Cada renta mensual se registra como servicio operativo 100% deducible, frente a la depreciación lenta de una compra física."},
+            {"title": "02 · Protege tu Flujo", "desc": f"Evita descapitalización inicial con mensualidad fija de {rent_txt} + IVA a {term_months} meses ({term_years} años)."},
+            {"title": "03 · Líneas Libres", "desc": "No compromete líneas de crédito bancarias y facilita la aprobación presupuestal como gasto operativo."},
+            {"title": f"04 · Adquisición a {buyout_txt}", "desc": f"Al concluir los {term_months} meses puedes quedarte con los equipos por {buyout_txt} o renovar plataforma."},
+        ],
+        "terms_bullet": (
+            f"Modalidad Arrendamiento Puro ({term_months} meses · factor {factor:.4f}): Renta mensual estimada de {rent_txt} + 16% IVA "
+            f"({rent_iva_txt} con IVA) y opción de adquisición al término por {buyout_txt}, sujeta a formalización de contrato y aprobación financiera."
+        ),
+    }
+
+
 def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
     meta = payload.get("metadata", {})
     currency = meta.get("currency", "USD").upper()
@@ -388,21 +532,27 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         gp_var = _finite_float(item.get("gp_var", 0.0), 0.0)
         cost_var = _finite_float(item.get("cost_var", 0.0), 0.0)
 
+        unit_cost_usd = (base_usd + (base_mxn / tc_mxn_dlls if tc_mxn_dlls else 0.0)) * (1.0 + cost_var)
+        unit_cost_mxn = (base_usd * tc_dlls_mxn + base_mxn) * (1.0 + cost_var)
         if currency == "USD":
-            unit_cost = (base_usd + (base_mxn / tc_mxn_dlls if tc_mxn_dlls else 0.0)) * (1.0 + cost_var)
+            unit_cost = unit_cost_usd
         else:
-            unit_cost = (base_usd * tc_dlls_mxn + base_mxn) * (1.0 + cost_var)
+            unit_cost = unit_cost_mxn
 
-        total_cost = unit_cost * qty
+        total_cost = round(unit_cost * qty, 2)
+        base_total_cost_usd = round(base_usd * (1.0 + cost_var) * qty, 2)
+        base_total_cost_mxn = round(base_mxn * (1.0 + cost_var) * qty, 2)
+        total_cost_usd = round(unit_cost_usd * qty, 2)
+        total_cost_mxn = round(unit_cost_mxn * qty, 2)
         cat_gp = gp_map.get(cost_type, 0.20)
         denom = 1.0 - cat_gp - gp_var
         if denom <= 0.0001:
             denom = 0.01
         unit_price = excel_round((1.0 - disc) * unit_cost / denom, 2)
         amount = round(qty * unit_price, 2)
-        real_gp = ((amount - total_cost) / amount) if amount > 0 else 0.0
+        real_gp = ((amount - (unit_cost * qty)) / amount) if amount > 0 else 0.0
 
-        category_costs[cost_type] = category_costs.get(cost_type, 0.0) + total_cost
+        category_costs[cost_type] = category_costs.get(cost_type, 0.0) + (unit_cost * qty)
         section_subtotals[sec] = round(section_subtotals.get(sec, 0.0) + amount, 2)
 
         calculated_items.append({
@@ -414,13 +564,19 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
             "cost_type": cost_type,
             "base_cost_usd": round(base_usd, 2),
             "base_cost_mxn": round(base_mxn, 2),
+            "base_total_cost_usd": base_total_cost_usd,
+            "base_total_cost_mxn": base_total_cost_mxn,
             "base_cost_mxn_formula": base_cost_mxn_formula,
             "base_cost_usd_formula": base_cost_usd_formula,
             "gp_var": gp_var,
             "cost_var": cost_var,
             "category_gp": cat_gp,
             "unit_cost": unit_cost,
+            "total_unit_cost_usd": round(unit_cost_usd, 2),
+            "total_unit_cost_mxn": round(unit_cost_mxn, 2),
             "total_cost": total_cost,
+            "total_cost_usd": total_cost_usd,
+            "total_cost_mxn": total_cost_mxn,
             "unit_price": unit_price,
             "amount": amount,
             "real_gp": real_gp,
@@ -444,6 +600,7 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
     global_gp = (profit / subtotal_sale) if subtotal_sale > 0 else 0.0
     iva = round(subtotal_sale * 0.16, 2)
     total_with_iva = round(subtotal_sale + iva, 2)
+    leasing_summary = compute_leasing_summary(subtotal_sale, payload.get("leasing"))
 
     today = datetime.date.today()
     expires = today + datetime.timedelta(days=validity_days)
@@ -471,8 +628,8 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         "gp_config": {
             **gp_map,
             "general_discount": disc,
-            "mt_service_rate_usd": float(gp_cfg.get("mt_service_rate_usd", 52.0)),
-            "mt_cloud_rate_usd": float(gp_cfg.get("mt_cloud_rate_usd", 78.0)),
+            "mt_service_rate_usd": float(gp_cfg.get("mt_service_rate_usd", 45.0)),
+            "mt_cloud_rate_usd": float(gp_cfg.get("mt_cloud_rate_usd", 60.0)),
         },
         "travel_table": {
             **trav,
@@ -491,6 +648,7 @@ def calculate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
             "total_with_iva": total_with_iva,
             "section_subtotals": section_subtotals,
         },
+        "leasing": leasing_summary,
         "items": calculated_items,
         "annexes": payload.get("annexes", DEFAULT_PROPOSAL_DATA["annexes"]),
     }

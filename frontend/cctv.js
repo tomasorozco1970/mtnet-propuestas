@@ -112,6 +112,7 @@ const VMS_LABELS = {
 };
 
 const appState = {
+  alias: "",
   metadata: {
     quote_id: "CCTV-A01",
     company: "",
@@ -139,7 +140,7 @@ const appState = {
     "Additional Expenses": 0.20,
     general_discount: 0.0,
   },
-  rates: { mt_service_usd: 52.0, mt_cloud_usd: 78.0 },
+  rates: { mt_service_usd: 45.0, mt_cloud_usd: 60.0 },
   manual_category_costs: DEFAULT_MANUAL_CATS(),
   items: [],
   travel_table: { include_in_summary: false, rows: [] },
@@ -153,12 +154,17 @@ let lastCalcResult = null;
 // Inicialización
 // ---------------------------------------------------------------------------
 document.addEventListener("DOMContentLoaded", async () => {
+  if (window.MTnetProjects && (!appState.metadata.quote_id || /^CCTV-A01$/i.test(appState.metadata.quote_id))) {
+    appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company || "");
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+  }
   initCctvCanvasEvents();
   await loadCameraModels();
   await refreshPriceListsUI();
   await refreshDiscountRulesUI();
   await checkCctvAiStatus();
   syncStoragePrefsFromStep1();
+  populateFinancialUIFromAppState();
   renderZoneListSidebar();
   renderCameraListSidebar();
   renderRouteListSidebar();
@@ -364,11 +370,18 @@ function syncStoragePrefsFromStep1() {
   }
 }
 
-function syncCctvMetaToAppState() {
+function syncCctvMetaToAppState(changedField = "") {
   appState.metadata.company = document.getElementById("cctv-company")?.value || "";
   appState.metadata.project = document.getElementById("cctv-project")?.value || "";
   appState.metadata.currency = document.getElementById("cctv-currency")?.value || "USD";
   appState.metadata.language = document.getElementById("cctv-language")?.value || "Español";
+  if (changedField === "company" && window.MTnetProjects && window.MTnetProjects.isAutoReplaceableFolio(appState.metadata.quote_id, Boolean(appState.metadata._manualFolio))) {
+    const rev = window.MTnetProjects.parseFolioRevision(appState.metadata.quote_id);
+    appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company, rev.major, rev.minor);
+  }
+  if (!appState._manualAlias && window.MTnetProjects) {
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+  }
   populateFinancialUIFromAppState();
   recalculate(false);
 }
@@ -2074,9 +2087,17 @@ function computeClientProposal(st) {
 
 function populateFinancialUIFromAppState() {
   const m = appState.metadata;
-  if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "CCTV-A01";
+  if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "";
   if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company || "";
+  if (document.getElementById("cctv-company")) document.getElementById("cctv-company").value = m.company || "";
   if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project || "";
+  if (document.getElementById("cctv-project")) document.getElementById("cctv-project").value = m.project || "";
+  if (!appState._manualAlias && window.MTnetProjects) {
+    appState.alias = window.MTnetProjects.composeSaveName(m.quote_id, m.project);
+  }
+  if (document.getElementById("meta-alias")) {
+    document.getElementById("meta-alias").value = appState.alias || (window.MTnetProjects ? window.MTnetProjects.composeSaveName(m.quote_id, m.project) : "");
+  }
   if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = m.scope || "";
   if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = m.delivery_weeks || "4 a 6 semanas";
   if (document.getElementById("meta-validity")) document.getElementById("meta-validity").value = m.validity_days || 15;
@@ -2093,8 +2114,8 @@ function populateFinancialUIFromAppState() {
   document.getElementById("gp-add").value = Math.round((gp["Additional Expenses"] ?? 0.20) * 100);
   document.getElementById("gp-disc").value = Math.round((gp.general_discount ?? 0) * 100);
 
-  document.getElementById("rate-mt-serv").value = appState.rates.mt_service_usd || 52;
-  document.getElementById("rate-mt-cloud").value = appState.rates.mt_cloud_usd || 78;
+  document.getElementById("rate-mt-serv").value = appState.rates.mt_service_usd || 45;
+  document.getElementById("rate-mt-cloud").value = appState.rates.mt_cloud_usd || 60;
   document.getElementById("ctrl-dof-rate").value = appState.currency_control.dof_rate || 18.54;
   document.getElementById("ctrl-prot-days").value = appState.currency_control.protection_days || 90;
   document.getElementById("ctrl-proj-months").value = appState.currency_control.projected_months || 3;
@@ -2102,9 +2123,10 @@ function populateFinancialUIFromAppState() {
 }
 
 function syncStateFromUI() {
-  appState.metadata.quote_id = document.getElementById("meta-quote-id")?.value || "CCTV-A01";
+  appState.metadata.quote_id = document.getElementById("meta-quote-id")?.value || "";
   appState.metadata.company = document.getElementById("meta-company")?.value || "";
   appState.metadata.project = document.getElementById("meta-project")?.value || "";
+  if (document.getElementById("meta-alias")) appState.alias = document.getElementById("meta-alias").value;
   appState.metadata.scope = document.getElementById("meta-scope")?.value || "";
   appState.metadata.delivery_weeks = document.getElementById("meta-delivery-weeks")?.value || "4 a 6 semanas";
   appState.metadata.validity_days = parseInt(document.getElementById("meta-validity")?.value || "15", 10);
@@ -2121,8 +2143,8 @@ function syncStateFromUI() {
   appState.gp_config["Travel Expenses"] = (parseFloat(document.getElementById("gp-trav").value) || 0) / 100;
   appState.gp_config["Additional Expenses"] = (parseFloat(document.getElementById("gp-add").value) || 0) / 100;
   appState.gp_config.general_discount = (parseFloat(document.getElementById("gp-disc").value) || 0) / 100;
-  appState.rates.mt_service_usd = parseFloat(document.getElementById("rate-mt-serv").value) || 52;
-  appState.rates.mt_cloud_usd = parseFloat(document.getElementById("rate-mt-cloud").value) || 78;
+  appState.rates.mt_service_usd = parseFloat(document.getElementById("rate-mt-serv").value) || 45;
+  appState.rates.mt_cloud_usd = parseFloat(document.getElementById("rate-mt-cloud").value) || 60;
   recalculate(false);
 }
 
@@ -2286,8 +2308,8 @@ function addTravelRow() {
   recalculate(false);
 }
 function addQuickExtraRow(kind) {
-  if (kind === "MT Service") appState.travel_table.rows.push({ concept: "Ingeniería MT en Sitio", detail: "Configuración Genetec / Enfoque", cost_type: "MT Service", unit_cost: appState.rates.mt_service_usd || 52, currency: "USD", persons_or_qty: 1, days_or_hrs: 8, multiplier: "persons_x_days" });
-  else if (kind === "MT Cloud") appState.travel_table.rows.push({ concept: "Ingeniería Especializada Cloud/VMS", detail: "Arquitectura / Integración VMS", cost_type: "MT Service", unit_cost: appState.rates.mt_cloud_usd || 78, currency: "USD", persons_or_qty: 1, days_or_hrs: 8, multiplier: "persons_x_days" });
+  if (kind === "MT Service") appState.travel_table.rows.push({ concept: "Ingeniería MT en Sitio", detail: "Configuración Genetec / Enfoque", cost_type: "MT Service", unit_cost: appState.rates.mt_service_usd || 45, currency: "USD", persons_or_qty: 1, days_or_hrs: 8, multiplier: "persons_x_days" });
+  else if (kind === "MT Cloud") appState.travel_table.rows.push({ concept: "Ingeniería Especializada Cloud/VMS", detail: "Arquitectura / Integración VMS", cost_type: "MT Service", unit_cost: appState.rates.mt_cloud_usd || 60, currency: "USD", persons_or_qty: 1, days_or_hrs: 8, multiplier: "persons_x_days" });
   else appState.travel_table.rows.push({ concept: "Renta Elevador / Flete / Extra", detail: "Plataforma articulada / Logística", cost_type: "Additional Expenses", unit_cost: 8500, currency: "MXN", persons_or_qty: 1, days_or_hrs: 1, multiplier: "unit_only" });
   recalculate(false);
 }
@@ -2320,37 +2342,67 @@ function pushTravelRowsToMainItems() {
   appState.travel_table.rows = []; recalculate(false);
 }
 
-function autoCalculateQuoteId() {
-  const co = (appState.metadata.company || "MT").replace(/\b(de|del|la|el|los|y|sa|cv)\b/gi, " ").trim();
-  const words = co.split(/\s+/).filter(Boolean);
-  let p = "CC";
-  if (words.length >= 2) p = (words[0][0] + words[1][0]).toUpperCase();
-  else if (words.length === 1 && words[0].length >= 2) p = words[0].slice(0, 2).toUpperCase();
-  const now = new Date();
-  appState.metadata.quote_id = `${p}${String.fromCharCode(65 + now.getMonth())}${String(now.getDate()).padStart(2, "0")}${String(now.getFullYear()).slice(-2)}-A01`;
-  document.getElementById("meta-quote-id").value = appState.metadata.quote_id;
+function autoComposeProjectSaveName(force = false) {
+  const quoteVal = (document.getElementById("meta-quote-id")?.value ?? appState.metadata.quote_id ?? "").trim();
+  const projVal = (document.getElementById("meta-project")?.value ?? appState.metadata.project ?? "").trim();
+  const aliasEl = document.getElementById("meta-alias");
+  if (!force && appState._manualAlias) return;
+  const composed = window.MTnetProjects ? window.MTnetProjects.composeSaveName(quoteVal, projVal) : (quoteVal && projVal ? `${quoteVal} - ${projVal}` : quoteVal || projVal);
+  if (force) appState._manualAlias = false;
+  appState.alias = composed;
+  if (aliasEl) aliasEl.value = composed;
+}
+
+function handleManualAliasChange() {
+  const aliasEl = document.getElementById("meta-alias");
+  const curVal = aliasEl ? aliasEl.value : "";
+  const quoteVal = (document.getElementById("meta-quote-id")?.value ?? appState.metadata.quote_id ?? "").trim();
+  const projVal = (document.getElementById("meta-project")?.value ?? appState.metadata.project ?? "").trim();
+  appState.alias = curVal;
+  appState._manualAlias = window.MTnetProjects ? !window.MTnetProjects.isAutoSaveName(curVal, quoteVal, projVal, false) : Boolean(curVal.trim());
+}
+
+function handleProjectDescChange() {
+  syncStateFromUI();
+  autoComposeProjectSaveName(false);
+}
+
+function handleManualQuoteIdChange() {
+  if (appState && appState.metadata) appState.metadata._manualFolio = true;
+  syncStateFromUI();
+  autoComposeProjectSaveName(false);
+}
+
+function autoCalculateQuoteId(force = false) {
+  const comp = (document.getElementById("meta-company")?.value ?? appState.metadata.company ?? "").trim();
+  const el = document.getElementById("meta-quote-id");
+  const cur = el ? el.value.trim() : (appState.metadata.quote_id || "");
+  const rev = window.MTnetProjects ? window.MTnetProjects.parseFolioRevision(cur) : { major: "A", minor: 1 };
+  const newFolio = window.MTnetProjects ? window.MTnetProjects.calculateFolio(comp, rev.major, rev.minor) : cur;
+  if (force && appState.metadata) appState.metadata._manualFolio = false;
+  appState.metadata.quote_id = newFolio;
+  if (el) el.value = newFolio;
+  autoComposeProjectSaveName(false);
 }
 function handleCompanyChange() {
   syncStateFromUI();
   const el = document.getElementById("meta-quote-id");
   const cur = el ? el.value.trim() : "";
-  if (!cur || cur.startsWith("CCTV") || cur.match(/^[A-Z]{2,4}[A-Z]\d{4}-[A-Z]\d{2}$/i)) {
-    const revMatch = cur.match(/-([A-Z]\d{2})$/i);
-    autoCalculateQuoteId();
-    if (revMatch && el) {
-      el.value = el.value.replace(/-[A-Z]\d{2}$/i, `-${revMatch[1].toUpperCase()}`);
-      appState.metadata.quote_id = el.value;
-    }
+  const canAuto = window.MTnetProjects
+    ? window.MTnetProjects.isAutoReplaceableFolio(cur, Boolean(appState.metadata?._manualFolio))
+    : (!cur || !appState.metadata._manualFolio);
+  if (canAuto) {
+    autoCalculateQuoteId(false);
   }
 }
 function bumpQuoteRevision(kind) {
-  let q = document.getElementById("meta-quote-id").value || "CCTV-A01";
-  const m = q.match(/^(.*)-([A-Z])(\d{2})$/i);
-  if (!m) q += "-A02";
-  else if (kind === "major") q = `${m[1]}-${String.fromCharCode(m[2].toUpperCase().charCodeAt(0) + 1)}01`;
-  else q = `${m[1]}-${m[2].toUpperCase()}${String(parseInt(m[3], 10) + 1).padStart(2, "0")}`;
+  const el = document.getElementById("meta-quote-id");
+  const cur = (el ? el.value : appState.metadata.quote_id || "").trim();
+  const comp = (document.getElementById("meta-company")?.value || appState.metadata.company || "").trim();
+  const q = window.MTnetProjects ? window.MTnetProjects.bumpFolio(cur, comp, kind).folio : cur;
   appState.metadata.quote_id = q;
-  document.getElementById("meta-quote-id").value = q;
+  if (el) el.value = q;
+  autoComposeProjectSaveName(false);
 }
 
 async function importPunctualQuoteFile() {
@@ -2498,14 +2550,27 @@ async function downloadCctvDeliverable(fmt) {
 function confirmNewCctvProject() {
   if (!confirm("¿Iniciar un proyecto CCTV nuevo?")) return;
   state.projectId = null; state.zones = []; state.cameras = []; state.idfs = []; state.walls = []; state.routes = []; state.blindSpots = []; state.selectedCamId = null; state.lastDesign = null; state.hyperRenderB64 = null;
+  appState._manualAlias = false;
+  appState.metadata.company = "";
+  appState.metadata.project = "";
+  appState.metadata._manualFolio = false;
+  appState.metadata.quote_id = window.MTnetProjects ? window.MTnetProjects.calculateFolio("") : "CCTV-A01";
+  appState.alias = window.MTnetProjects ? window.MTnetProjects.composeSaveName(appState.metadata.quote_id, "") : appState.metadata.quote_id;
   appState.items = []; appState.travel_table.rows = []; appState.manual_category_costs = DEFAULT_MANUAL_CATS();
   document.getElementById("cctv-engineering-note").style.display = "none";
+  populateFinancialUIFromAppState();
   recalculate(false); renderZoneListSidebar(); renderRouteListSidebar(); renderCctvInspector(); renderCameraListSidebar(); drawCctvCanvas();
 }
 async function saveCurrentCctvProject() {
   syncStateFromUI();
+  if (!String(appState.alias || "").trim() && window.MTnetProjects) {
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+    const aliasEl = document.getElementById("meta-alias");
+    if (aliasEl) aliasEl.value = appState.alias;
+  }
   const payload = {
-    project_id: state.projectId, metadata: { ...appState.metadata, module: "cctv" },
+    id: state.projectId, project_id: state.projectId, alias: appState.alias || "",
+    metadata: { ...appState.metadata, module: "cctv" },
     currency_control: appState.currency_control, gp_config: appState.gp_config, manual_category_costs: appState.manual_category_costs,
     travel_table: appState.travel_table, items: appState.items, annexes: appState.annexes,
     cctv_state: {
@@ -2526,29 +2591,105 @@ async function saveCurrentCctvProject() {
     const resp = await fetch(`${API_BASE}/api/projects`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || "No se pudo guardar");
-    state.projectId = data.project?.id || state.projectId;
-    alert("✅ Proyecto CCTV guardado.");
+    state.projectId = data.id || data.project?.id || state.projectId;
+    if (typeof data.alias === "string") appState.alias = data.alias;
+    alert(`✅ Proyecto CCTV guardado. Folio: ${data.quote_id || appState.metadata.quote_id || ""}${appState.alias ? ` (${appState.alias})` : ""}`);
   } catch (err) { alert(`Error guardando: ${err.message}`); }
 }
+
+let cachedSavedCctvProjects = [];
+
+function filterSavedCctvProjects(val) {
+  const q = (val || "").toLowerCase().trim();
+  const filtered = q
+    ? cachedSavedCctvProjects.filter((p) =>
+        window.MTnetProjects
+          ? window.MTnetProjects.matchesSearch(p, q)
+          : (p.alias || "").toLowerCase().includes(q) || (p.quote_id || "").toLowerCase().includes(q) || (p.company || "").toLowerCase().includes(q) || (p.project || "").toLowerCase().includes(q)
+      )
+    : cachedSavedCctvProjects;
+  renderSavedCctvList(filtered);
+}
+
+window._onMtCctvProjectRenamed = function (pid, res) {
+  cachedSavedCctvProjects = cachedSavedCctvProjects.map((item) =>
+    item.id === pid ? { ...item, alias: res.alias ?? item.alias ?? "", project: res.project || item.project, updated_at: res.updated_at || item.updated_at } : item
+  );
+  if (state.projectId === pid) {
+    appState.alias = res.alias || "";
+    const aliasEl = document.getElementById("meta-alias");
+    if (aliasEl) aliasEl.value = appState.alias;
+    appState._manualAlias = window.MTnetProjects
+      ? !window.MTnetProjects.isAutoSaveName(appState.alias, appState.metadata?.quote_id, res.project || appState.metadata?.project, false)
+      : Boolean(appState.alias);
+    if (res.project) {
+      appState.metadata.project = res.project;
+      const el = document.getElementById("meta-project");
+      if (el) el.value = res.project;
+      const el1 = document.getElementById("cctv-project");
+      if (el1) el1.value = res.project;
+    }
+  }
+  filterSavedCctvProjects(document.getElementById("input-search-cctv-projects")?.value || "");
+};
+
+function renderSavedCctvList(projects) {
+  const listEl = document.getElementById("saved-cctv-list");
+  if (!listEl) return;
+  if (!projects.length) { listEl.innerHTML = `<div style="color:#64748B;">No hay proyectos guardados.</div>`; return; }
+  listEl.innerHTML = projects.map((p) => {
+    const aliasBadge = window.MTnetProjects ? window.MTnetProjects.buildAliasBadgeHtml(p) : "";
+    const renameBtn = window.MTnetProjects ? window.MTnetProjects.buildRenameButtonHtml(p.id) : "";
+    const renameEditor = window.MTnetProjects ? window.MTnetProjects.buildRenameEditorHtml(p, "_onMtCctvProjectRenamed") : "";
+    return `<div style="padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#FFFFFF;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div style="flex:1;min-width:0;">${aliasBadge}<div><strong>${escapeHtml(p.quote_id)}</strong> — ${escapeHtml(p.company)}</div><div style="font-size:11.5px;color:#64748B;">${escapeHtml(p.project)} · ${p.items_count} partidas</div></div>
+        <div style="display:flex;gap:6px;align-items:center;">${renameBtn}<button type="button" onclick="loadSavedCctvProject('${p.id}')" class="tool-btn active">Cargar</button><button type="button" onclick="deleteSavedCctvProject('${p.id}', event)" style="background:#FFFFFF;color:#DC2626;border:1px solid #FECACA;border-radius:6px;padding:5px 8px;cursor:pointer;" title="Eliminar proyecto">🗑️</button></div>
+      </div>
+      ${renameEditor}
+    </div>`;
+  }).join("");
+}
+
 async function openSavedCctvProjects() {
   const modal = document.getElementById("modal-saved-cctv"), listEl = document.getElementById("saved-cctv-list");
   modal.style.display = "flex"; listEl.innerHTML = "Cargando...";
   try {
     const resp = await fetch(`${API_BASE}/api/projects`), data = await resp.json(), projects = data.projects || [];
-    if (!projects.length) { listEl.innerHTML = `<div style="color:#64748B;">No hay proyectos guardados.</div>`; return; }
-    listEl.innerHTML = projects.map((p) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #CBD5E1;border-radius:8px;"><div><strong>${escapeHtml(p.quote_id)}</strong> — ${escapeHtml(p.company)}<div style="font-size:11.5px;color:#64748B;">${escapeHtml(p.project)} · ${p.items_count} partidas</div></div><button type="button" onclick="loadSavedCctvProject('${p.id}')" class="tool-btn active">Cargar</button></div>`).join("");
-  } catch (err) { listEl.innerHTML = `Error: ${err.message}`; }
+    cachedSavedCctvProjects = projects;
+    filterSavedCctvProjects(document.getElementById("input-search-cctv-projects")?.value || "");
+  } catch (err) { listEl.innerHTML = `Error: ${escapeHtml(err.message)}`; }
 }
+
+async function deleteSavedCctvProject(pid, event) {
+  if (event) event.stopPropagation();
+  if (!confirm("¿Seguro que deseas eliminar este proyecto guardado?")) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects/${pid}`, { method: "DELETE" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    await openSavedCctvProjects();
+  } catch (err) { alert(`Error eliminando: ${err.message}`); }
+}
+
 async function loadSavedCctvProject(pid) {
   try {
     const resp = await fetch(`${API_BASE}/api/projects/${pid}`), data = await resp.json(), p = data.project || data;
-    state.projectId = p.id; Object.assign(appState.metadata, p.metadata || {});
-    if (p.currency_control) Object.assign(appState.currency_control, p.currency_control);
-    if (p.gp_config) Object.assign(appState.gp_config, p.gp_config);
-    if (p.manual_category_costs) appState.manual_category_costs = p.manual_category_costs;
-    if (p.travel_table) appState.travel_table = p.travel_table;
-    if (Array.isArray(p.items)) appState.items = p.items;
-    const cs = p.cctv_state;
+    const src = (p && p.payload && typeof p.payload === "object") ? p.payload : p;
+    state.projectId = p.id || pid;
+    appState.alias = p.alias || src.alias || "";
+    Object.assign(appState.metadata, src.metadata || {});
+    appState._manualAlias = window.MTnetProjects
+      ? !window.MTnetProjects.isAutoSaveName(appState.alias, appState.metadata?.quote_id, appState.metadata?.project, false)
+      : Boolean(appState.alias);
+    if (!appState.alias && window.MTnetProjects) {
+      appState.alias = window.MTnetProjects.composeSaveName(appState.metadata?.quote_id, appState.metadata?.project);
+    }
+    if (src.currency_control) Object.assign(appState.currency_control, src.currency_control);
+    if (src.gp_config) Object.assign(appState.gp_config, src.gp_config);
+    if (src.manual_category_costs) appState.manual_category_costs = src.manual_category_costs;
+    if (src.travel_table) appState.travel_table = src.travel_table;
+    if (Array.isArray(src.items)) appState.items = src.items;
+    const cs = src.cctv_state;
     if (cs) {
       setProjectMode(cs.projectMode || "new_plant");
       if (cs.cameraBrand && document.getElementById("pref-camera-brand")) document.getElementById("pref-camera-brand").value = cs.cameraBrand;

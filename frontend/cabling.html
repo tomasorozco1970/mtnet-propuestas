@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261118_v13" onerror="this.href='styles.css?v=20261118_v13'">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218_v14" onerror="this.href='styles.css?v=20261218_v14'">
   <style>
     .scs-step-nav {
       display: flex;
@@ -238,11 +238,11 @@
           <div style="display:flex;flex-direction:column;gap:12px;">
             <div>
               <label style="font-size:11.5px;font-weight:700;color:#475569;">Cliente / Empresa:</label>
-              <input type="text" id="scs-company" class="form-control" value="" placeholder="Ej. Gobierno del Estado, Cliente..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <input type="text" id="scs-company" class="form-control" value="" placeholder="Ej. Gobierno del Estado, Cliente..." oninput="syncScsStep1Inputs('company')" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div>
-              <label style="font-size:11.5px;font-weight:700;color:#475569;">Nombre del Proyecto:</label>
-              <input type="text" id="scs-project" class="form-control" value="" placeholder="Ej. Cableado de Red Piso 4..." style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <label style="font-size:11.5px;font-weight:700;color:#475569;">Descripción del Proyecto:</label>
+              <input type="text" id="scs-project" class="form-control" value="" placeholder="Ej. Cableado de Red Piso 4..." oninput="syncScsStep1Inputs('project')" style="width:100%;padding:8px 10px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
               <div>
@@ -738,8 +738,15 @@
                   <input type="text" id="meta-company" class="form-control" value="" placeholder="Ej. Gobierno del Estado, Cliente..." oninput="handleCompanyChange()" />
                 </div>
                 <div class="form-group">
-                  <label>Proyecto (C16)</label>
-                  <input type="text" id="meta-project" class="form-control" value="" placeholder="Ej. Cableado Estructurado, Escalerilla y Fibra MPO" oninput="syncStateFromUI()" />
+                  <label>Descripción del Proyecto (C16)</label>
+                  <input type="text" id="meta-project" class="form-control" value="" placeholder="Ej. Cableado Estructurado, Escalerilla y Fibra MPO" oninput="handleProjectDescChange()" />
+                </div>
+                <div class="form-group">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+                    <label style="margin:0;">Nombre del Proyecto (Guardado)</label>
+                    <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoComposeProjectSaveName(true)" title="Generar automáticamente: Folio - Descripción del proyecto">⚡ Auto</span>
+                  </div>
+                  <input type="text" id="meta-alias" class="form-control" value="" maxlength="200" placeholder="Ej. GLE1026-A01 - Descripción del proyecto" oninput="handleManualAliasChange()" style="font-weight:600;" />
                 </div>
                 <div class="form-group">
                   <label>Alcance (C17)</label>
@@ -834,7 +841,7 @@
             </div>
 
             <div class="table-responsive">
-              <table class="mt-table">
+              <table class="mt-table" style="min-width:1420px;">
                 <thead>
                   <tr>
                     <th id="th-col-idx" style="width:32px;text-align:center;">#</th>
@@ -846,10 +853,11 @@
                     <th id="th-col-price" style="width:84px;text-align:right;">P. Unit. (USD)</th>
                     <th id="th-col-amount" style="width:92px;text-align:right;">Monto (USD)</th>
                     <th id="th-col-ctype" class="cost-col-hdr" style="width:90px;">Tipo Costo (J)</th>
-                    <th id="th-col-cusd" class="cost-col-hdr" style="width:94px;text-align:right;">Costo USD + ∑</th>
-                    <th id="th-col-cmxn" class="cost-col-hdr" style="width:94px;text-align:right;">Costo MXN + ∑</th>
-                    <th id="th-col-tot-usd" class="cost-col-hdr" style="width:80px;text-align:right;">Costo Total USD</th>
-                    <th id="th-col-tot-mxn" class="cost-col-hdr" style="width:84px;text-align:right;">Costo Total MN</th>
+                    <th id="th-col-cusd" class="cost-col-hdr" style="width:94px;text-align:right;" title="Costo unitario capturado en USD (+ sub-costos)">Costo Unit. USD + ∑</th>
+                    <th id="th-col-tot-usd" class="cost-col-hdr" style="width:88px;text-align:right;" title="Costo Total en USD = Costo Unit. USD × Cant.">Costo Total USD</th>
+                    <th id="th-col-cmxn" class="cost-col-hdr" style="width:94px;text-align:right;" title="Costo unitario capturado en MXN (+ sub-costos)">Costo Unit. MXN + ∑</th>
+                    <th id="th-col-tot-mxn" class="cost-col-hdr" style="width:92px;text-align:right;" title="Costo Total en MXN = Costo Unit. MXN × Cant.">Costo Total MXN</th>
+                    <th id="th-col-tot-prop" class="cost-col-hdr" style="width:96px;text-align:right;" title="Costo Total Combinado (USD + MXN) convertido a la moneda de la propuesta">Costo Total (USD)</th>
                     <th id="th-col-gp" class="cost-col-hdr" style="width:56px;text-align:right;">GP (K)</th>
                     <th class="cost-col-hdr" style="width:22px;"></th>
                   </tr>
@@ -921,8 +929,8 @@
                   </div>
                 </div>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($52 USD)</button>
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($78 USD)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($45 USD)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($60 USD)</button>
                   <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('Gasto Adicional')">+ Gasto Adicional / Flete</button>
                 </div>
               </div>
@@ -1181,14 +1189,14 @@
               <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
                 <span style="color:#334155;">MT Service Cost (T2)</span>
                 <div style="display:flex;align-items:center;gap:3px;">
-                  <input type="number" step="1" id="rate-mt-serv" class="form-control" style="width:54px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="52" oninput="syncStateFromUI()" />
+                  <input type="number" step="1" id="rate-mt-serv" class="form-control" style="width:54px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="45" oninput="syncStateFromUI()" />
                   <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">USD</span>
                 </div>
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;background:#F8FAFC;border-radius:5px;font-size:11.5px;">
                 <span style="color:#334155;">MT Service Cloud (T3)</span>
                 <div style="display:flex;align-items:center;gap:3px;">
-                  <input type="number" step="1" id="rate-mt-cloud" class="form-control" style="width:54px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="78" oninput="syncStateFromUI()" />
+                  <input type="number" step="1" id="rate-mt-cloud" class="form-control" style="width:54px;padding:2px 4px;font-size:11.5px;text-align:right;font-weight:700;" value="60" oninput="syncStateFromUI()" />
                   <span style="font-size:11px;font-weight:700;color:var(--mt-slate);">USD</span>
                 </div>
               </div>
@@ -1436,7 +1444,7 @@
         <button type="button" onclick="closeSavedProjectsModal()" style="background:none;border:none;color:#FFFFFF;font-size:20px;cursor:pointer;">&times;</button>
       </div>
       <div style="padding:14px 20px;border-bottom:1px solid #E2E8F0;display:flex;gap:8px;align-items:center;">
-        <input type="text" id="input-search-projects" class="form-control" placeholder="Buscar por cliente, folio o título..." oninput="filterSavedProjects(this.value)" style="flex:1;" />
+        <input type="text" id="input-search-projects" class="form-control" placeholder="Buscar por referencia, cliente, folio o título..." oninput="filterSavedProjects(this.value)" style="flex:1;" />
         <button type="button" class="btn btn-secondary btn-xs" onclick="fetchAndRenderSavedProjects()">🔄 Actualizar</button>
       </div>
       <div id="list-saved-projects" style="padding:16px 20px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:10px;background:#F8FAFC;"></div>
@@ -1665,8 +1673,10 @@
     </div>
   </div>
 
-  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
-  <script src="/assets/cabling.js?v=20261210_v37"></script>
-  <script src="/assets/exec_approval.js?v=20261210_v8" onerror="this.src='exec_approval.js?v=20261210_v8'"></script>
+  <script src="/assets/auth.js?v=20261217_v1" onerror="this.src='auth.js?v=20261217_v1'"></script>
+  <script src="/assets/table_resize.js?v=20261218_v1" onerror="this.src='table_resize.js?v=20261218_v1'"></script>
+  <script src="/assets/project_rename.js?v=20261218_v2" onerror="this.src='project_rename.js?v=20261218_v2'"></script>
+  <script src="/assets/cabling.js?v=20261218_v5"></script>
+  <script src="/assets/exec_approval.js?v=20261217_v1" onerror="this.src='exec_approval.js?v=20261217_v1'"></script>
 </body>
 </html>

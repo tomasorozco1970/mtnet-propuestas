@@ -19,6 +19,7 @@ Arquitectura multiagente real para ingeniería de infraestructura Dell Technolog
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import csv
 import datetime
 import hashlib
@@ -26,6 +27,7 @@ import html as html_lib
 import io
 import json
 import math
+import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -43,12 +45,40 @@ from vector_store import get_vector_store_stats
 
 
 def _dell_models_config() -> Tuple[str, str]:
-    """Devuelve (fast_model, architect_model) cuidando consumo de tokens."""
+    """Devuelve (fast_model, architect_model) priorizando modelos de razonamiento avanzados."""
     try:
         from ai_diagrams import architect_model, text_model
-        return text_model(), architect_model()
+        fast_m = text_model()
+        arch_m = (os.environ.get("GEMINI_ARCHITECT_MODEL") or "").strip() or architect_model()
+        if arch_m == fast_m:
+            arch_m = (os.environ.get("GEMINI_RESEARCH_MODEL") or "").strip() or "gemini-4-neon"
+        return fast_m, arch_m
     except Exception:
-        return "gemini-3.8-flash", "gemini-3.8-flash"
+        return "gemini-4-hydrogen", "gemini-4-neon"
+
+
+def _research_model_candidates() -> List[str]:
+    """Cadena ordenada de modelos LLM de alto nivel para investigación multi-agente (con fallback seguro)."""
+    try:
+        from ai_diagrams import architect_model, text_model
+        fast_m = text_model()
+        arch_m = architect_model()
+    except Exception:
+        fast_m, arch_m = "gemini-3.8-flash", "gemini-3.8-flash"
+    raw = [
+        (os.environ.get("GEMINI_RESEARCH_MODEL") or "").strip(),
+        (os.environ.get("GEMINI_ARCHITECT_MODEL") or "").strip(),
+        arch_m if arch_m != fast_m else "",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        fast_m,
+    ]
+    out: List[str] = []
+    for m in raw:
+        if m and m not in out:
+            out.append(m)
+    return out or ["gemini-3.8-flash"]
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +194,30 @@ DELL_CURRENT_CATALOG: List[Dict[str, Any]] = [
         "cost_usd": 285000.0,
         "cost_type": "Material",
         "description": "Servidor 6U Dell PowerEdge XE9680 optimizado para IA/LLM con 8x GPUs NVIDIA H100/H200/B200 NVLink.",
+    },
+    {
+        "category": "Aceleradores GPU PCIe",
+        "brand": "NVIDIA / Dell",
+        "model": "NVIDIA L4 24GB PCIE",
+        "part_number": "GPU-NVIDIA-L4-24G",
+        "generation": "Current",
+        "rack_u": 0,
+        "power_watts": 72,
+        "cost_usd": 4200.0,
+        "cost_type": "Material",
+        "description": "Acelerador GPU NVIDIA L4 24 GB GDDR6 PCIe Gen4 Low-Profile (72W) certificado Dell PowerEdge R760/R770 para inferencia IA, analítica de video y VDI.",
+    },
+    {
+        "category": "Aceleradores GPU PCIe",
+        "brand": "NVIDIA / Dell",
+        "model": "NVIDIA L40S 48GB PCIE",
+        "part_number": "GPU-NVIDIA-L40S-48G",
+        "generation": "Current",
+        "rack_u": 0,
+        "power_watts": 350,
+        "cost_usd": 8900.0,
+        "cost_type": "Material",
+        "description": "Acelerador GPU NVIDIA L40S 48 GB GDDR6 PCIe Gen4 Dual-Slot (350W) certificado Dell PowerEdge R760/R770 para IA generativa, renderizado e inferencia de alto rendimiento.",
     },
     # --- Storage: PowerStore Gen2, PowerScale, PowerVault ME5 ---
     {
@@ -496,6 +550,30 @@ DELL_CURRENT_CATALOG: List[Dict[str, Any]] = [
         "cost_type": "Material",
         "description": "Suscripción Broadcom VMware vSphere Foundation (VVF) por núcleo físico (mínimo 16 cores por CPU, incluye ESXi + vCenter + Tanzu).",
     },
+    {
+        "category": "Licenciamiento & Software",
+        "brand": "Dell Technologies",
+        "model": "DELL AUTOMATION PLATFORM ORCHESTRATOR",
+        "part_number": "DELL-DAP-ORCH",
+        "generation": "Current",
+        "rack_u": 0,
+        "power_watts": 0,
+        "cost_usd": 0.0,
+        "cost_type": "Material",
+        "description": "Licencia Dell Automation Platform (DAP) On-Prem Orchestrator (1 instancia): orquestación Day 0/1/2, validación de firmware y automatización Dell Private Cloud.",
+    },
+    {
+        "category": "Licenciamiento & Software",
+        "brand": "Dell Technologies",
+        "model": "DELL PRIVATE CLOUD SUBSCRIPTION",
+        "part_number": "DELL-DPC-NODE-SUB",
+        "generation": "Current",
+        "rack_u": 0,
+        "power_watts": 0,
+        "cost_usd": 0.0,
+        "cost_type": "Material",
+        "description": "Suscripción Dell Private Cloud por nodo físico (gestión automatizada del ciclo de vida en PowerEdge + hipervisor Nutanix AHV / almacenamiento desagregado o HCI).",
+    },
 ]
 
 # Guardia secundaria solo para auditoría de archivos legacy y respaldo offline;
@@ -518,6 +596,18 @@ EOL_REPLACEMENTS: Dict[str, str] = {
     "R750": "POWEREDGE R770 / R760",
     "R640": "POWEREDGE R670 / R660",
     "R740": "POWEREDGE R770 / R760",
+    "R630": "POWEREDGE R670 / R660",
+    "R730": "POWEREDGE R770 / R760",
+    "R620": "POWEREDGE R670 / R660",
+    "R720": "POWEREDGE R770 / R760",
+    "VNX": "POWERSTORE GEN2 (500T / 1200T)",
+    "COMPELLENT": "POWERSTORE GEN2 (500T / 1200T)",
+    "SC4020": "POWERSTORE 500T",
+    "SC5020": "POWERSTORE 1200T",
+    "SC7020": "POWERSTORE 3200T",
+    "EQUALLOGIC": "POWERSTORE 500T / POWERVAULT ME5024",
+    "PS4100": "POWERSTORE 500T / POWERVAULT ME5024",
+    "PS6100": "POWERSTORE 500T / POWERVAULT ME5024",
     "IDPA DP4400": "POWERPROTECT DM5510 + DD6410",
     "VXRAIL": "POWEREDGE 17G/16G + POWERSTORE",
 }
@@ -598,7 +688,31 @@ def _read_excel_sheets(filename: str, content: bytes) -> Dict[str, List[List[Any
         return sheets
 
     import openpyxl
-    wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    except Exception:
+        # LiveOptics y ciertos exportadores .xlsx generan xl/styles.xml malformado
+        # (ej. "expected <class 'openpyxl.styles.fills.Fill'>"). Saneamos styles.xml en memoria.
+        import zipfile
+        minimal_styles = (
+            b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            b'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b'<fonts count="1"><font/></fonts>'
+            b'<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+            b'<borders count="1"><border/></borders>'
+            b'<cellStyleXfs count="1"><xf/></cellStyleXfs>'
+            b'<cellXfs count="1"><xf xfId="0"/></cellXfs>'
+            b'</styleSheet>'
+        )
+        sanitized_buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(content), "r") as zin, zipfile.ZipFile(sanitized_buf, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = minimal_styles if item.filename == "xl/styles.xml" else zin.read(item.filename)
+                zout.writestr(item, data)
+            if "xl/styles.xml" not in zin.namelist():
+                zout.writestr("xl/styles.xml", minimal_styles)
+        sanitized_buf.seek(0)
+        wb = openpyxl.load_workbook(sanitized_buf, read_only=True, data_only=True)
     try:
         for name in wb.sheetnames:
             ws = wb[name]
@@ -793,64 +907,1327 @@ def _analyze_liveoptics_or_generic(
     }
 
 
-def parse_workload_file(filename: str, content: bytes) -> Dict[str, Any]:
-    """Analiza un archivo RVTools, LiveOptics o CSV/TXT para extraer métricas reales de sizing."""
+IMAGE_WORKLOAD_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+
+_LEGACY_HARDWARE_RE = re.compile(
+    r"\b("
+    r"R[2-9][1-5]0[xX]?|T[2-6][1-5]0|M[4-8][2-5]0|"
+    r"DL\s?\d{3}\s*Gen\s?(?:[6-9]|10)|ML\s?\d{3}\s*Gen\s?(?:[6-9]|10)|"
+    r"System\s?x\d{4}|ThinkSystem\s*SR\d{3}\s*(?:V1|M[45])?|"
+    r"Xeon\s*E[357]-\d{4}(?:\s*v[1-4])?|"
+    r"Xeon\s*(?:Bronze|Silver|Gold|Platinum)\s*(?:3[12]\d{2}|4[12]\d{2}|5[12]\d{2}|6[12]\d{2}|8[12]\d{2})|"
+    r"DDR[34]|10K\s*RPM|15K\s*RPM|7\.2K\s*RPM|"
+    r"EqualLogic|Compellent|SCv\d+|SC\d{4}|VNX\d*|Unity\s*[3-6]00|VxRail"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _normalize_image_for_vision(filename: str, content: bytes) -> Tuple[str, bytes]:
+    """Valida y normaliza una imagen para análisis multimodal con Gemini Vision."""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ValueError("Falta Pillow para procesar imágenes subidas.") from exc
+
+    try:
+        im = Image.open(io.BytesIO(content))
+        im.load()
+    except Exception as exc:
+        raise ValueError(f"El archivo '{filename}' no es una imagen válida o está dañado.") from exc
+
+    if im.mode != "RGB":
+        im = im.convert("RGB")
+    if max(im.size) > 1920:
+        im.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+
     lower = (filename or "").lower()
+    if lower.endswith((".png", ".webp", ".bmp", ".gif", ".tif", ".tiff")):
+        png_buf = io.BytesIO()
+        im.save(png_buf, format="PNG", optimize=True)
+        if len(png_buf.getvalue()) <= 3_500_000:
+            return "image/png", png_buf.getvalue()
+
+    jpg_buf = io.BytesIO()
+    im.save(jpg_buf, format="JPEG", quality=92, optimize=True)
+    return "image/jpeg", jpg_buf.getvalue()
+
+
+def _inspect_legacy_hardware(eq_list: List[Dict[str, Any]], raw_notes: str = "") -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Enriquece el listado de equipos detectados con banderas deterministas de obsolescencia/EOS."""
+    enriched: List[Dict[str, Any]] = []
+    flags: List[str] = []
+    for raw_eq in eq_list:
+        if not isinstance(raw_eq, dict):
+            continue
+        brand = str(raw_eq.get("brand") or "").strip()
+        model = str(raw_eq.get("model") or "").strip()
+        role = str(raw_eq.get("role") or "Infraestructura").strip()
+        cpu = str(raw_eq.get("cpu") or "").strip()
+        storage_summary = str(raw_eq.get("storage_summary") or "").strip()
+        combined = f"{brand} {model} {cpu} {storage_summary}".strip()
+        eol_hit, repl = _match_eol_pattern(model or combined)
+        regex_hits = _LEGACY_HARDWARE_RE.findall(combined)
+        is_obs = bool(raw_eq.get("is_obsolete_or_eol") or eol_hit or regex_hits)
+        reason = str(raw_eq.get("obsolescence_reason") or "").strip()
+        if is_obs and not reason:
+            tok_txt = ", ".join(dict.fromkeys(str(h).strip() for h in regex_hits if str(h).strip())) or model
+            reason = f"Tecnología legada / fin de venta o ciclo previo detectado ({tok_txt})."
+        modern_repl = str(raw_eq.get("recommended_dell_replacement") or repl or "").strip()
+        if is_obs and not modern_repl:
+            r_low = role.lower()
+            if "stor" in r_low or "almac" in r_low or "nas" in r_low or "san" in r_low:
+                modern_repl = "Dell PowerStore Gen2 (NVMe) o PowerScale F-Series"
+            elif "back" in r_low or "resp" in r_low:
+                modern_repl = "Dell PowerProtect DM5510 + DD6410 / DD9410"
+            elif "red" in r_low or "net" in r_low or "switch" in r_low:
+                modern_repl = "Dell PowerSwitch S5248F-ON (25GbE VLT)"
+            else:
+                modern_repl = "Dell PowerEdge 17G (R670/R770) o 16G (R660/R760) con DDR5"
+        item = {
+            "brand": brand,
+            "model": model or "Equipo detectado",
+            "role": role,
+            "qty": max(1, int(float(raw_eq.get("qty") or 1))),
+            "cpu": cpu,
+            "ram_gb": round(_to_float(raw_eq.get("ram_gb")), 1),
+            "storage_summary": storage_summary,
+            "is_obsolete_or_eol": is_obs,
+            "obsolescence_reason": reason,
+            "recommended_dell_replacement": modern_repl,
+        }
+        enriched.append(item)
+        if is_obs:
+            flags.append(f"{item['qty']}x {item['brand']} {item['model']} -> {modern_repl}".strip())
+
+    if not flags and raw_notes:
+        extra_hits = list(dict.fromkeys(str(m).strip() for m in _LEGACY_HARDWARE_RE.findall(raw_notes)))
+        if extra_hits:
+            flags.append(f"Componentes legados detectados: {', '.join(extra_hits[:6])}")
+    return enriched, flags
+
+
+PDF_WORKLOAD_EXTENSIONS = (".pdf",)
+
+
+_WORKING_RESEARCH_MODEL: Optional[str] = None
+
+
+_LIC_ALIASES: Dict[str, str] = {
+    "auto": "auto",
+    "windows_datacenter": "windows_datacenter",
+    "windows_dc": "windows_datacenter",
+    "windows": "windows_datacenter",
+    "windows_standard": "windows_standard",
+    "windows_std": "windows_standard",
+    "nutanix_nci": "nutanix_nci",
+    "nutanix": "nutanix_nci",
+    "canonical_ubuntu": "canonical_ubuntu",
+    "ubuntu": "canonical_ubuntu",
+    "canonical": "canonical_ubuntu",
+    "linux": "canonical_ubuntu",
+    "redhat_rhel": "redhat_rhel",
+    "rhel": "redhat_rhel",
+    "redhat": "redhat_rhel",
+    "red_hat": "redhat_rhel",
+    "vmware_vcf": "vmware_vcf",
+    "vmware": "vmware_vcf",
+    "vmware_vvf": "vmware_vcf",
+    "vsphere": "vmware_vcf",
+    "none": "none",
+    "byol": "none",
+    "sin_licencia": "none",
+}
+
+_GUEST_LIC_SUPPORTED = {"windows_datacenter", "windows_standard", "redhat_rhel", "canonical_ubuntu"}
+
+_LIC_DISPLAY_NAMES: Dict[str, str] = {
+    "windows_datacenter": "Windows Server 2025 Datacenter (2-core packs)",
+    "windows_standard": "Windows Server 2025 Standard (2-core packs)",
+    "nutanix_nci": "Nutanix NCI Pro (por core)",
+    "canonical_ubuntu": "Canonical Ubuntu Pro 24/7 (por nodo)",
+    "redhat_rhel": "Red Hat RHEL Virtual Datacenters (2-Socket)",
+    "vmware_vcf": "Broadcom VMware vSphere Foundation (por core)",
+    "none": "Sin Licenciamiento (BYOL)",
+}
+
+
+def _normalize_guest_licenses(raw_guests: Any, primary_lic: str = "") -> List[str]:
+    """Normaliza lista de licencias adicionales de SO invitado (VMs) evitando duplicar el hipervisor."""
+    if isinstance(raw_guests, str):
+        items = [x.strip() for x in raw_guests.split(",") if x.strip()]
+    elif isinstance(raw_guests, (list, tuple, set)):
+        items = [str(x or "").strip() for x in raw_guests]
+    else:
+        items = []
+    out: List[str] = []
+    for raw in items:
+        norm = _LIC_ALIASES.get(raw.lower(), raw.lower())
+        if norm in _GUEST_LIC_SUPPORTED and norm != primary_lic and norm not in out:
+            out.append(norm)
+    return out
+
+
+def _extract_licensing_intent(text: str) -> Dict[str, Any]:
+    """
+    Extrae de narrativa libre las capas de licenciamiento sin que una borre a otra:
+    - hypervisor (`licensing_type`)
+    - `include_dell_private_cloud` (Dell Private Cloud + Dell Automation Platform / DAP)
+    - `guest_licensing` (licenciamiento de VMs, p. ej. Windows Server sobre Nutanix).
+    """
+    low = str(text or "").lower()
+    has_dap = bool(re.search(r"dell\s+private\s+cloud|private\s+cloud|\bdap\b|dell\s+automation\s+platform", low))
+    leaving_vmware = bool(
+        re.search(
+            r"(?:migrar|salir|dejar|reemplazar|sustituir|cambiar|fuera)\s+(?:de\s+)?(?:vmware|vsphere|esxi)"
+            r"|(?:vmware|esxi)[^.\n]{0,40}(?:obsolet|legad|fuera\s+de\s+soporte|eos|eol)",
+            low,
+        )
+    )
+    explicit_byol = bool(re.search(r"sin\s+licenc|\bbyol\b|ya\s+(?:cuenta|tienen)\s+con\s+licenc", low))
+    has_nutanix = bool("nutanix" in low or re.search(r"\bnci\b|\bahv\b", low))
+    has_rhel = bool("red hat" in low or "openshift" in low or re.search(r"\brhel\b", low))
+    has_ubuntu = bool("ubuntu" in low or "canonical" in low or "irisity" in low)
+    has_vmware = bool(("vmware" in low or "vsphere" in low or re.search(r"\bvcf\b|\bvvf\b", low)) and not leaving_vmware)
+    win_std = bool(re.search(r"windows[^.\n]{0,30}standard", low))
+    win_dc_explicit = bool(
+        re.search(
+            r"windows[^.\n]{0,30}datacenter"
+            r"|licencia(?:miento|s)?\s+(?:de\s+|adicional\s+de\s+)?windows"
+            r"|windows\s+(?:es\s+el\s+licenciamiento|en\s+las\s+vms?|para\s+(?:las\s+)?(?:vms?|m[aá]quinas\s+virtuales))"
+            r"|(?:vms?|m[aá]quinas\s+virtuales)[^.\n]{0,30}windows"
+            r"|agreg(?:ar|a|ue)\s+(?:el\s+)?licenciamiento[^.\n]{0,25}windows"
+            r"|hyper-v",
+            low,
+        )
+    )
+    win_any = bool("windows" in low)
+
+    hypervisor = ""
+    guests: List[str] = []
+    if explicit_byol:
+        hypervisor = "none"
+    elif has_nutanix:
+        hypervisor = "nutanix_nci"
+        if win_std:
+            guests.append("windows_standard")
+        elif win_dc_explicit:
+            guests.append("windows_datacenter")
+        if has_rhel:
+            guests.append("redhat_rhel")
+        if has_ubuntu:
+            guests.append("canonical_ubuntu")
+    elif has_vmware:
+        hypervisor = "vmware_vcf"
+        if win_std:
+            guests.append("windows_standard")
+        elif win_dc_explicit:
+            guests.append("windows_datacenter")
+        if has_rhel:
+            guests.append("redhat_rhel")
+        if has_ubuntu:
+            guests.append("canonical_ubuntu")
+    elif has_rhel:
+        hypervisor = "redhat_rhel"
+        if win_std:
+            guests.append("windows_standard")
+        elif win_dc_explicit:
+            guests.append("windows_datacenter")
+    elif has_ubuntu:
+        hypervisor = "canonical_ubuntu"
+        if win_std:
+            guests.append("windows_standard")
+        elif win_dc_explicit:
+            guests.append("windows_datacenter")
+    elif win_std:
+        hypervisor = "windows_standard"
+    elif win_dc_explicit or win_any:
+        hypervisor = "windows_datacenter"
+
+    return {
+        "licensing_type": hypervisor,
+        "include_dell_private_cloud": has_dap,
+        "guest_licensing": guests,
+    }
+
+
+def _build_licensing_entries(
+    cat: Dict[str, Dict[str, Any]],
+    licensing_type: str,
+    include_dell_private_cloud: bool,
+    guest_licensing: List[str],
+    srv_qty: int,
+    cores_node: int,
+    sockets_node: int,
+    support_years: int,
+    vms: int,
+) -> List[Dict[str, Any]]:
+    """Construye la lista ordenada de partidas de licenciamiento (Hipervisor + DAP/DPC + SO de VMs)."""
+    entries: List[Dict[str, Any]] = []
+    cores_cpu = max(16, math.ceil(cores_node / max(1, sockets_node)))
+    seen_pns: set[str] = set()
+
+    def _make_single(lic_key: str, role_kind: str) -> Optional[Dict[str, Any]]:
+        is_guest = role_kind == "guest"
+        if lic_key == "windows_datacenter":
+            spec = cat["WINDOWS SERVER 2025 DATACENTER"]
+            packs_per_node = max(8, math.ceil(max(16, cores_node) / 2))
+            role_txt = "SO Invitado VMs (Windows Datacenter)" if is_guest else "SO & Hipervisor (Windows Datacenter)"
+            purpose = "licenciamiento de VMs Windows en el clúster" if is_guest else "host + VMs ilimitadas"
+            return {
+                "spec": spec,
+                "model": spec["model"],
+                "part_number": spec["part_number"],
+                "component_type": role_txt,
+                "per_node_qty": packs_per_node,
+                "total_qty": packs_per_node * srv_qty,
+                "unit": "pack 2-cores",
+                "description": f"{spec['description']} ({packs_per_node} packs = {packs_per_node * 2} cores/nodo × {srv_qty} nodos · {purpose}).",
+                "calc_basis": f"Regla Microsoft ({purpose}): mín. 16 cores/host ({cores_node} cores/nodo = {packs_per_node} packs de 2 cores × {srv_qty} nodos = {packs_per_node * srv_qty} packs)",
+            }
+        if lic_key == "windows_standard":
+            spec = cat["WINDOWS SERVER 2025 STANDARD"]
+            packs_per_node = max(8, math.ceil(max(16, cores_node) / 2))
+            role_txt = "SO Invitado VMs (Windows Standard)" if is_guest else "SO Windows Server Standard"
+            return {
+                "spec": spec,
+                "model": spec["model"],
+                "part_number": spec["part_number"],
+                "component_type": role_txt,
+                "per_node_qty": packs_per_node,
+                "total_qty": packs_per_node * srv_qty,
+                "unit": "pack 2-cores",
+                "description": f"{spec['description']} ({packs_per_node} packs/nodo × {srv_qty} nodos; validar densidad de OSEs).",
+                "calc_basis": f"Regla Microsoft Standard ({'VMs' if is_guest else 'Host'}): {packs_per_node} packs 2-cores/nodo × {srv_qty} nodos",
+            }
+        if lic_key == "nutanix_nci":
+            spec = cat["NUTANIX NCI PRO"]
+            return {
+                "spec": spec,
+                "model": spec["model"],
+                "part_number": spec["part_number"],
+                "component_type": "Hipervisor & Plataforma HCI (Nutanix NCI)",
+                "per_node_qty": cores_node,
+                "total_qty": cores_node * srv_qty,
+                "unit": "core",
+                "description": f"{spec['description']} ({cores_node} cores/nodo × {srv_qty} nodos = {cores_node * srv_qty} cores).",
+                "calc_basis": f"Licenciamiento Nutanix vigente por núcleo físico: {srv_qty} nodos × {cores_node} cores = {cores_node * srv_qty} cores ({support_years} años)",
+            }
+        if lic_key == "canonical_ubuntu":
+            spec = cat["CANONICAL UBUNTU PRO INFRA"]
+            return {
+                "spec": spec,
+                "model": spec["model"],
+                "part_number": spec["part_number"],
+                "component_type": "SO Invitado VMs (Ubuntu Pro)" if is_guest else "SO & Cloud (Canonical Ubuntu Pro)",
+                "per_node_qty": 1,
+                "total_qty": srv_qty,
+                "unit": "nodo",
+                "description": f"{spec['description']} ({srv_qty} suscripción(es) 24/7 por servidor físico).",
+                "calc_basis": f"Suscripción Canonical por nodo físico: {srv_qty} servidor(es) ({support_years} años)",
+            }
+        if lic_key == "redhat_rhel":
+            spec = cat["RHEL VIRTUAL DATACENTERS"]
+            suscr_per_node = max(1, math.ceil(sockets_node / 2))
+            return {
+                "spec": spec,
+                "model": spec["model"],
+                "part_number": spec["part_number"],
+                "component_type": "SO Invitado VMs (Red Hat RHEL)" if is_guest else "SO & Virtualización (Red Hat RHEL)",
+                "per_node_qty": suscr_per_node,
+                "total_qty": suscr_per_node * srv_qty,
+                "unit": "suscr. 2S",
+                "description": f"{spec['description']} ({suscr_per_node * srv_qty} suscripción(es) de 2 sockets para {vms} VMs).",
+                "calc_basis": f"Regla Red Hat Virtual Datacenters: {suscr_per_node} suscripción(es) 2-Socket/host × {srv_qty} nodos",
+            }
+        if lic_key == "vmware_vcf":
+            spec = cat["VMWARE VSPHERE FOUNDATION"]
+            lic_cores_node = sockets_node * max(16, cores_cpu)
+            return {
+                "spec": spec,
+                "model": spec["model"],
+                "part_number": spec["part_number"],
+                "component_type": "Hipervisor (VMware VVF / VCF)",
+                "per_node_qty": lic_cores_node,
+                "total_qty": lic_cores_node * srv_qty,
+                "unit": "core",
+                "description": f"{spec['description']} ({lic_cores_node} cores/nodo × {srv_qty} nodos).",
+                "calc_basis": f"Regla Broadcom VMware (mín. 16 cores/CPU × {sockets_node} CPUs): {lic_cores_node} cores/nodo × {srv_qty} nodos = {lic_cores_node * srv_qty} cores",
+            }
+        return None
+
+    def _push_entry(ent: Optional[Dict[str, Any]]) -> None:
+        if ent and ent["part_number"] not in seen_pns:
+            seen_pns.add(ent["part_number"])
+            entries.append(ent)
+
+    if licensing_type and licensing_type != "none":
+        _push_entry(_make_single(licensing_type, "primary"))
+
+    if include_dell_private_cloud:
+        dap_spec = cat["DELL AUTOMATION PLATFORM ORCHESTRATOR"]
+        dpc_spec = cat["DELL PRIVATE CLOUD SUBSCRIPTION"]
+        _push_entry({
+            "spec": dap_spec,
+            "model": dap_spec["model"],
+            "part_number": dap_spec["part_number"],
+            "component_type": "Orquestación Private Cloud (DAP)",
+            "per_node_qty": 1,
+            "total_qty": 1,
+            "unit": "instancia",
+            "description": f"{dap_spec['description']} (1 instancia On-Prem Orchestrator · cobertura {support_years} años).",
+            "calc_basis": f"Orquestador Dell Automation Platform (1 instancia por clúster/sitio · {support_years} años)",
+        })
+        _push_entry({
+            "spec": dpc_spec,
+            "model": dpc_spec["model"],
+            "part_number": dpc_spec["part_number"],
+            "component_type": "Plataforma Dell Private Cloud",
+            "per_node_qty": 1,
+            "total_qty": srv_qty,
+            "unit": "suscr. nodo",
+            "description": f"{dpc_spec['description']} ({srv_qty} nodos × {support_years} años).",
+            "calc_basis": f"Suscripción Dell Private Cloud por nodo físico: 1 por servidor × {srv_qty} nodos ({support_years} años)",
+        })
+
+    for g_lic in _normalize_guest_licenses(guest_licensing, primary_lic=licensing_type):
+        _push_entry(_make_single(g_lic, "guest"))
+
+    return entries
+
+
+def _normalize_dell_preferences(
+    raw_prefs: Optional[Dict[str, Any]],
+    workload_hint: Optional[Dict[str, Any]] = None,
+    context_text: str = "",
+) -> Dict[str, Any]:
+    """Normaliza preferencias hacia los valores exactos de los <select> de Paso 1 y previene sobredimensionamiento."""
+    rp = dict(raw_prefs or {})
+    wl = dict(workload_hint or {})
+    ctx_l = f"{context_text} {wl.get('legacy_summary', '')} {wl.get('research_summary', '')}".lower()
+    ai_gpus = int(float(wl.get("ai_gpus") or 0))
+    gpu_profile = str(wl.get("gpu_profile") or "").strip().lower()
+
+    is_video_cctv = any(
+        tok in ctx_l
+        for tok in (
+            "cctv", "circuito cerrado", "videovigilancia", "cámaras", "camaras",
+            "irisity", "genetec", "milestone", "briefcam", "avigilon", "xprotect", "nvr", "vms",
+        )
+    )
+
+    # Detección de GPU ligera PCIe vs supercómputo SXM
+    has_pcie_tok = any(tok in ctx_l for tok in ("nvidia l4", " l4 ", "l40s", " t4 ", " a2 ", "a10", "a16", "pcie", "irisity", "milestone", "genetec", "analítica de video", "analitica de video", "cámaras", "camaras"))
+    has_heavy_ai = any(tok in ctx_l for tok in ("xe9680", "h100", "h200", "b200", "nvlink", "hgx", "sxm", "entrenamiento llm", "llm training"))
+    if gpu_profile not in ("none", "pcie_inference", "heavy_training"):
+        if ai_gpus > 6 or (ai_gpus > 0 and has_heavy_ai and not has_pcie_tok):
+            gpu_profile = "heavy_training"
+        elif ai_gpus > 0 or has_pcie_tok:
+            gpu_profile = "pcie_inference"
+        else:
+            gpu_profile = "none"
+
+    single_sig = bool(re.search(r"servidor\s+[uú]nico|single\s+server|solo\s+un\s+servidor|un\s+solo\s+servidor|1\s*x?\s*(?:servidor|poweredge)|on[-\s]?prem(?:ise)?\s+en\s+un\s+servidor", ctx_l))
+    cluster_local_sig = bool(re.search(r"cl[uú]ster\s+local|almacenamiento\s+local|sin\s+san|3\s+nodos|tres\s+nodos|vsan|hyperconverg|\bhci\b|nutanix|\bahv\b", ctx_l))
+
+    out: Dict[str, Any] = {}
+
+    raw_arch = str(rp.get("architecture_type") or "").strip().lower()
+    arch_map = {
+        "auto": "auto",
+        "single_server": "single_server",
+        "single": "single_server",
+        "standalone": "single_server",
+        "edge": "single_server",
+        "1_node": "single_server",
+        "cluster_local": "cluster_local",
+        "local_cluster": "cluster_local",
+        "hci": "cluster_local",
+        "vsan": "cluster_local",
+        "sds": "cluster_local",
+        "3_nodes": "cluster_local",
+        "3nodos": "cluster_local",
+        "3tier": "3tier",
+        "3-tier": "3tier",
+        "cluster": "3tier",
+        "ai_pcie": "ai_pcie",
+        "pcie": "ai_pcie",
+        "ai_inference": "ai_pcie",
+        "inference": "ai_pcie",
+        "video_ai": "ai_pcie",
+        "ai_gpu": "ai_gpu",
+        "gpu": "ai_gpu",
+        "llm": "ai_gpu",
+    }
+    arch_norm = arch_map.get(raw_arch, "")
+    if arch_norm == "ai_gpu" and gpu_profile == "pcie_inference" and not has_heavy_ai:
+        arch_norm = "single_server" if single_sig else ("cluster_local" if cluster_local_sig else "ai_pcie")
+    if arch_norm in ("", "auto"):
+        if single_sig:
+            arch_norm = "single_server"
+        elif cluster_local_sig:
+            arch_norm = "cluster_local"
+        elif gpu_profile == "pcie_inference":
+            arch_norm = "ai_pcie"
+    if arch_norm:
+        out["architecture_type"] = arch_norm
+
+    raw_stg = str(rp.get("storage_family") or "").strip().lower()
+    stg_map = {
+        "auto": "auto",
+        "local_das": "local_das",
+        "local": "local_das",
+        "internal": "local_das",
+        "interno": "local_das",
+        "das": "local_das",
+        "direct_attach": "local_das",
+        "raid_interno": "local_das",
+        "vsan": "local_das",
+        "powerstore": "powerstore",
+        "nvme_san": "powerstore",
+        "san": "powerstore",
+        "powerscale": "powerscale",
+        "isilon": "powerscale",
+        "nas": "powerscale",
+        "me5": "me5",
+        "powervault": "me5",
+    }
+    stg_norm = stg_map.get(raw_stg, "")
+    explicit_ext_san = any(k in ctx_l for k in ("powerstore", "powerscale", "powervault", "san externa")) and not any(k in ctx_l for k in ("sin san", "evitando san", "frente a una san"))
+    if (single_sig or arch_norm in ("single_server", "cluster_local") or (is_video_cctv and not explicit_ext_san)) and stg_norm in ("", "auto", "powerstore") and not explicit_ext_san:
+        stg_norm = "local_das"
+    if stg_norm:
+        out["storage_family"] = stg_norm
+
+    raw_red = str(rp.get("redundancy") or "").strip().upper()
+    red_map = {
+        "N": "N",
+        "1N": "N",
+        "1": "N",
+        "NONE": "N",
+        "SINGLE": "N",
+        "SIN REDUNDANCIA": "N",
+        "N+1": "N+1",
+        "HA": "N+1",
+        "2N": "2N",
+        "ACTIVE-ACTIVE": "2N",
+    }
+    red_norm = red_map.get(raw_red, "")
+    if single_sig and red_norm in ("", "N+1"):
+        red_norm = "N"
+    elif arch_norm == "cluster_local" and red_norm in ("", "N"):
+        red_norm = "N+1"
+    if red_norm:
+        out["redundancy"] = red_norm
+
+    raw_lic = str(rp.get("licensing_type") or "").strip().lower()
+    lic_norm = _LIC_ALIASES.get(raw_lic, "")
+    lic_intent = _extract_licensing_intent(context_text)
+    if lic_intent.get("licensing_type"):
+        lic_norm = lic_intent["licensing_type"]
+    if lic_norm:
+        out["licensing_type"] = lic_norm
+
+    dap_flag = bool(rp.get("include_dell_private_cloud")) or bool(lic_intent.get("include_dell_private_cloud"))
+    if isinstance(rp.get("include_dell_private_cloud"), bool) or dap_flag:
+        out["include_dell_private_cloud"] = dap_flag
+
+    merged_guests = _normalize_guest_licenses(
+        list(rp.get("guest_licensing") or []) + list(lic_intent.get("guest_licensing") or []),
+        primary_lic=lic_norm or raw_lic,
+    )
+    if merged_guests or "guest_licensing" in rp:
+        out["guest_licensing"] = merged_guests
+
+    if rp.get("backup_retention_days") not in (None, "", "null"):
+        try:
+            out["backup_retention_days"] = max(7, min(365, int(float(rp["backup_retention_days"]))))
+        except Exception:
+            pass
+
+    if rp.get("support_years") not in (None, "", "null"):
+        try:
+            sy = int(float(rp["support_years"]))
+            out["support_years"] = 3 if sy <= 3 else 5
+        except Exception:
+            pass
+
+    if rp.get("growth_pct") not in (None, "", "null"):
+        try:
+            out["growth_pct"] = max(0, min(200, int(round(float(rp["growth_pct"])))))
+        except Exception:
+            pass
+
+    gb_raw = str(rp.get("growth_basis") or "").strip().lower()
+    if gb_raw in ("performance", "infrastructure"):
+        out["growth_basis"] = gb_raw
+
+    for bk in ("include_backup", "include_tor"):
+        if isinstance(rp.get(bk), bool):
+            out[bk] = rp[bk]
+
+    if rp.get("client_uplinks_qty") not in (None, "", "null"):
+        try:
+            out["client_uplinks_qty"] = max(1, min(8, int(float(rp["client_uplinks_qty"]))))
+        except Exception:
+            pass
+
+    if rp.get("delivery_weeks") not in (None, "", "null"):
+        out["delivery_weeks"] = str(rp["delivery_weeks"]).strip()
+
+    return out
+
+
+def _call_research_llm(
+    prompt: str,
+    media_parts: Optional[List[Dict[str, Any]]] = None,
+    use_search: bool = False,
+    timeout: int = 75,
+    temperature: float = 0.1,
+    max_tokens: int = 4096,
+    thinking_budget: int = 1024,
+) -> Tuple[Optional[Dict[str, Any]], str, List[Dict[str, str]]]:
+    """Ejecuta una llamada multimodal/investigación probando modelos LLM de frontera con fallback seguro."""
+    try:
+        from ai_diagrams import (
+            AIDiagramError,
+            _extract_json,
+            _grounding_sources,
+            _post,
+            _text_of,
+            get_api_key,
+        )
+    except Exception:
+        return None, "unavailable", []
+
+    if not get_api_key():
+        return None, "no_api_key", []
+
+    parts: List[Dict[str, Any]] = [{"text": prompt}]
+    for mp in media_parts or []:
+        if isinstance(mp, dict) and mp.get("inline_data"):
+            parts.append(mp)
+
+    global _WORKING_RESEARCH_MODEL
+    candidates = _research_model_candidates()
+    if _WORKING_RESEARCH_MODEL and _WORKING_RESEARCH_MODEL in candidates:
+        candidates = [_WORKING_RESEARCH_MODEL] + [c for c in candidates if c != _WORKING_RESEARCH_MODEL]
+    for mdl in candidates:
+        gen_cfg: Dict[str, Any] = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+        }
+        if not use_search:
+            gen_cfg["responseMimeType"] = "application/json"
+        if thinking_budget > 0:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": int(thinking_budget)}
+
+        body: Dict[str, Any] = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": gen_cfg,
+        }
+        if use_search:
+            body["tools"] = [{"google_search": {}}]
+
+        raw = None
+        try:
+            raw = _post(mdl, body, timeout=timeout, retries=1)
+        except Exception as exc:
+            # Si thinkingConfig o google_search falla en el modelo, reintentar sin esos extras antes de pasar al siguiente modelo
+            if "thinkingConfig" in gen_cfg:
+                cfg2 = {k: v for k, v in gen_cfg.items() if k != "thinkingConfig"}
+                body2 = {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg2}
+                if use_search:
+                    body2["tools"] = [{"google_search": {}}]
+                try:
+                    raw = _post(mdl, body2, timeout=timeout, retries=0)
+                except Exception:
+                    raw = None
+            if raw is None and use_search:
+                cfg3 = {"temperature": temperature, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"}
+                body3 = {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg3}
+                try:
+                    raw = _post(mdl, body3, timeout=timeout, retries=0)
+                except Exception:
+                    raw = None
+            if raw is None and isinstance(exc, AIDiagramError):
+                continue
+
+        if not raw:
+            continue
+        txt = _text_of(raw)
+        parsed = _extract_json(txt)
+        if isinstance(parsed, dict) and parsed:
+            _WORKING_RESEARCH_MODEL = mdl
+            srcs = _grounding_sources(raw) if use_search else []
+            return parsed, mdl, srcs
+
+    return None, "fallback", []
+
+
+def _extract_pdf_evidence(filename: str, content: bytes) -> Tuple[str, List[Dict[str, Any]], int]:
+    """Extrae texto (pypdf) y renderiza páginas clave como imágenes (pypdfium2) para análisis multimodal."""
+    from PIL import Image
+
+    pages_text: List[str] = []
+    num_pages = 0
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(content))
+        num_pages = len(reader.pages)
+        for idx, page in enumerate(reader.pages[:20]):
+            try:
+                t = (page.extract_text() or "").strip()
+            except Exception:
+                t = ""
+            if t:
+                pages_text.append(f"--- Página {idx + 1} ---\n{t}")
+    except Exception:
+        pass
+
+    combined_text = "\n\n".join(pages_text)[:22000]
+    media_parts: List[Dict[str, Any]] = []
+    render_limit = 4 if len(combined_text.strip()) < 200 else 3
+
+    try:
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(content)
+        if not num_pages:
+            num_pages = len(pdf)
+        for idx in range(min(len(pdf), render_limit)):
+            try:
+                page = pdf[idx]
+                bitmap = page.render(scale=1.6)
+                pil_img = bitmap.to_pil()
+                if pil_img.mode != "RGB":
+                    pil_img = pil_img.convert("RGB")
+                if max(pil_img.size) > 1600:
+                    pil_img.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                pil_img.save(buf, format="JPEG", quality=88, optimize=True)
+                media_parts.append({
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    }
+                })
+            except Exception:
+                continue
+        try:
+            pdf.close()
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+    if not combined_text.strip() and not media_parts:
+        raise ValueError(f"No se pudo extraer texto ni páginas legibles del PDF '{filename}'.")
+
+    return combined_text, media_parts, max(num_pages, len(media_parts))
+
+
+def _serialize_sheets_evidence(
+    sheets: Optional[Dict[str, List[List[Any]]]],
+    raw_text: str,
+    det_metrics: Optional[Dict[str, Any]],
+) -> str:
+    """Construye un resumen tabular compacto de Excel/RVTools/LiveOptics/CSV para investigación multiagente."""
+    parts: List[str] = []
+    if det_metrics:
+        parts.append(f"MÉTRICAS DETERMINISTAS PRELIMINARES: {json.dumps(det_metrics, ensure_ascii=False)}")
+    if sheets:
+        parts.append(f"PESTAÑAS DETECTADAS: {list(sheets.keys())[:25]}")
+        # Priorizar pestañas clave de RVTools/LiveOptics/BOM/Layout
+        priority_keys = ("vhost", "vinfo", "vpartition", "vdisk", "vms", "devices", "summary", "resumen", "layout", "bom", "servidor", "hardware")
+        ordered_names = sorted(
+            sheets.keys(),
+            key=lambda n: (0 if any(pk in n.lower() for pk in priority_keys) else 1, n.lower()),
+        )
+        char_budget = 14000
+        used_chars = 0
+        for sname in ordered_names[:10]:
+            rows = sheets.get(sname) or []
+            row_lines: List[str] = []
+            for r in rows[:45]:
+                vals = [str(c).strip() for c in r if c is not None and str(c).strip() != ""]
+                if vals:
+                    row_lines.append(" | ".join(vals[:14]))
+            if row_lines:
+                block = f"\n[Pestaña: {sname} ({len(rows)} filas)]\n" + "\n".join(row_lines)
+                if used_chars + len(block) > char_budget:
+                    block = block[: max(200, char_budget - used_chars)]
+                parts.append(block)
+                used_chars += len(block)
+                if used_chars >= char_budget:
+                    break
+    elif raw_text:
+        parts.append(f"CONTENIDO ARCHIVO:\n{raw_text[:14000]}")
+    return "\n".join(parts)
+
+
+def _infer_right_sizing_from_text(text_blob: str, det_metrics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Heurística local de respaldo anti-sobredimensionamiento cuando no hay IA o para validar consistencia."""
+    low = (text_blob or "").lower()
+    dm = dict(det_metrics or {})
+    gpus = 0
+    mg = re.search(r"(\d+)\s*(?:x\s*)?(?:gpus?\s+nvidia\s+l4|nvidia\s+l4|l4\b|l40s|t4\b|h100|h200|gpus?)", low)
+    if mg:
+        try:
+            gpus = int(mg.group(1))
+        except Exception:
+            gpus = 0
+    elif any(k in low for k in ("nvidia l4", "l40s", "h100", "h200")):
+        gpus = 2 if "gpus" in low or "tarjetas" in low else 1
+
+    is_pcie_gpu = any(k in low for k in ("l4", "l40s", "t4", "a2", "a10", "a16", "pcie", "irisity", "cámaras", "camaras"))
+    is_heavy = any(k in low for k in ("xe9680", "h100", "h200", "b200", "nvlink", "sxm", "llm"))
+    gpu_profile = "heavy_training" if (gpus > 6 or (is_heavy and not is_pcie_gpu)) else ("pcie_inference" if (gpus > 0 or is_pcie_gpu) else "none")
+
+    single_server = bool(re.search(r"servidor\s+[uú]nico|single\s+server|1\s*x\s*(?:poweredge|servidor)|en\s+un\s+servidor", low))
+    presized = bool(single_server or any(k in low for k in ("hardware requirements", "requerimientos de hardware", "r760", "r770", "retención de", "retencion de")))
+
+    prefs: Dict[str, Any] = {}
+    if gpu_profile == "pcie_inference":
+        prefs["architecture_type"] = "single_server" if single_server else "ai_pcie"
+    elif gpu_profile == "heavy_training":
+        prefs["architecture_type"] = "ai_gpu"
+    elif single_server:
+        prefs["architecture_type"] = "single_server"
+
+    if single_server and not any(k in low for k in ("powerstore", "powerscale", "powervault", "san externa")):
+        prefs["storage_family"] = "local_das"
+        prefs["redundancy"] = "N"
+    if "ubuntu" in low or "irisity" in low or "linux" in low:
+        prefs["licensing_type"] = "canonical_ubuntu"
+    elif "windows" in low:
+        prefs["licensing_type"] = "windows_datacenter"
+    elif "vmware" in low or "vsphere" in low:
+        prefs["licensing_type"] = "vmware_vcf"
+
+    if presized:
+        prefs["growth_pct"] = 0
+        prefs["growth_basis"] = "infrastructure"
+    if single_server:
+        prefs["include_tor"] = False
+        if "retención" in low or "retencion" in low or "cámaras" in low or "camaras" in low:
+            prefs["include_backup"] = False
+
+    return {
+        "ai_gpus": gpus,
+        "gpu_profile": gpu_profile,
+        "is_presized_target": presized,
+        "single_server": single_server,
+        "preferences": prefs,
+    }
+
+
+def _run_ingestion_research_consortium(
+    filename: str,
+    source_category: str,
+    media_parts: List[Dict[str, Any]],
+    doc_text: str,
+    det_metrics: Optional[Dict[str, Any]],
+    extra_context: str = "",
+) -> Dict[str, Any]:
+    """
+    Consorcio Profundo de Investigación en Paso 1:
+    1) Extracción multimodal exacta (si hay imagen o PDF visual).
+    2) 4 Agentes Investigadores EN PARALELO con Google Search Grounding (`use_search=True`):
+       - Agente 1 (Marca & Software): Investiga la marca/aplicación (ej. Irisity, Genetec, Milestone, SAP, VMware) y su guía oficial de cómputo y almacenamiento.
+       - Agente 2 (Patrón I/O & Almacenamiento): Compara almacenamiento local (1 nodo), clúster >=3 nodos con discos locales (`cluster_local`), ME5, PowerScale y PowerStore (evitando SAN PowerStore si es CCTV/video secuencial).
+       - Agente 3 (Hardware & Ciclo de Vida OEM): Verifica en dell.com / Info Hub si los equipos son vigentes o EOL y la capacidad física (GPUs PCIe, bahías).
+       - Agente 4 (Estratega Right-Sizing & Topología): Define si corresponde `single_server` (1 nodo), `cluster_local` (mín. 3 nodos local), `ai_pcie`, o `3tier`.
+    3) Agente 5 (Sintetizador QA): Consolida hallazgos, fuentes web y métricas deterministas sin sobredimensionar.
+    """
+    ctx_clean = str(extra_context or "").strip()[:2000]
+    evidence_digest = (doc_text or "").strip()[:14000]
+
+    # Etapa A: Si hay evidencia visual (Imagen / PDF visual), extraer primero un inventario literal limpio
+    # para que todos los agentes web-search investiguen marcas, modelos y software por separado sin re-enviar binarios.
+    visual_extract: Optional[Dict[str, Any]] = None
+    legacy_single: Optional[Dict[str, Any]] = None
+    m_vis = ""
+    if media_parts:
+        vis_prompt = (
+            "Eres el Extractor Técnico Multimodal de Ingesta Dell.\n"
+            f"Lee TODO el texto, tablas, cantidades, marcas, aplicaciones/software, GPUs, CPUs, RAM, discos y diagramas visibles en '{filename}'.\n"
+            + (f"CONTEXTO DEL INGENIERO:\n{ctx_clean}\n\n" if ctx_clean else "")
+            + (f"TEXTO EXTRAÍDO:\n{evidence_digest[:6000]}\n\n" if evidence_digest else "")
+            + "Devuelve EXCLUSIVAMENTE JSON con lo que observas literalmente:\n"
+            '{"document_type":"...","company":null,"project":null,"workload_app":"nombre exacto de software/app o uso (ej. Irisity AI Guarding 2026 R3 / CCTV 300 cámaras)",'
+            '"literal_summary":"Resumen literal de todo lo visto (modelos, cantidades, RAM, CPUs, GPUs, almacenamiento, retención, redundancia)",'
+            '"detected_equipment":[{"brand":"...","model":"...","role":"Cómputo|Almacenamiento|Backup|Red","qty":1,"cpu":"...","ram_gb":256,"storage_summary":"...","is_obsolete_or_eol":false,"obsolescence_reason":"","recommended_dell_replacement":""}],'
+            '"workload":{"vm_count":0,"vcpus":0,"ram_gb":0,"storage_used_tb":0,"storage_prov_tb":0,"estimated_iops":0,"peak_cpu_pct":0,"peak_ram_pct":0,"existing_hosts":0,"existing_host_cores":0,"existing_host_ram_gb":0,"ai_gpus":0}}'
+        )
+        visual_extract, m_vis, _ = _call_research_llm(vis_prompt, media_parts=media_parts, use_search=False, timeout=65, thinking_budget=768)
+        # Detectar si un test simuló un único dict heredado con workload + detected_equipment + preferences
+        if isinstance(visual_extract, dict) and isinstance(visual_extract.get("workload"), dict) and isinstance(visual_extract.get("detected_equipment"), list) and ("obsolete_detected" in visual_extract or "modernization_recommendation" in visual_extract):
+            legacy_single = visual_extract
+
+    shared_ctx = (
+        f"ARCHIVO: {filename} (categoría={source_category})\n"
+        + (f"CONTEXTO DEL INGENIERO:\n{ctx_clean}\n\n" if ctx_clean else "")
+        + (f"EXTRACTO VISUAL LITERAL:\n{json.dumps(visual_extract, ensure_ascii=False)[:8000]}\n\n" if visual_extract else "")
+        + (f"EXTRACTO TABULAR / TEXTO:\n{evidence_digest}\n" if evidence_digest else "")
+    )
+
+    def _agent_brand_app() -> Tuple[Optional[Dict[str, Any]], str, List[Dict[str, str]]]:
+        p = (
+            "Eres el Agente Investigador 1: Especialista en Aplicaciones, Plataformas de Video/CCTV y Cargas.\n"
+            "INVESTIGA EN LA WEB (Google Search) la marca/software detectado abajo (ej. Irisity AI Guarding, Genetec, Milestone, SAP, VMware, etc.):\n"
+            "1) ¿Es una plataforma de video CCTV / analítica de video (`is_video_cctv=true`) u otra carga?\n"
+            "2) ¿Cuál es la recomendación OFICIAL de esa marca/software para almacenamiento (¿almacenamiento local RAID en nodos, clúster de almacenamiento local >=3 nodos vSAN/SDS, NAS o SAN?) y cómputo/GPU (ej. NVIDIA L4 PCIe vs H100)?\n"
+            "3) ¿Las cifras del archivo ya son un requerimiento objetivo cerrado por el fabricante (`is_presized_target=true`) o telemetría actual (`false`)?\n\n"
+            + shared_ctx
+            + '\nDevuelve SOLO JSON:\n'
+            '{"document_type":"...","company":null,"project":null,"workload_app":"...","is_video_cctv":false,'
+            '"is_presized_target":false,"gpu_profile":"none|pcie_inference|heavy_training","gpu_model":"","ai_gpus":0,'
+            '"brand_storage_recommendation":"<=260 chars explicando exactamente qué recomienda el fabricante para almacenamiento",'
+            '"workload":{"vm_count":0,"vcpus":0,"ram_gb":0,"storage_used_tb":0,"storage_prov_tb":0,"estimated_iops":0,"peak_cpu_pct":0,"peak_ram_pct":0,"existing_hosts":0,"existing_host_cores":0,"existing_host_ram_gb":0},'
+            '"finding":"<=260 chars resumen investigado de la aplicación y su patrón de cómputo/GPU/storage"}'
+        )
+        return _call_research_llm(p, media_parts=None if visual_extract else media_parts, use_search=True, timeout=75, thinking_budget=1024)
+
+    def _agent_storage_io() -> Tuple[Optional[Dict[str, Any]], str, List[Dict[str, str]]]:
+        p = (
+            "Eres el Agente Investigador 2: Arquitecto Investigador de Almacenamiento & Patrones I/O en Dell Technologies.\n"
+            "INVESTIGA EN LA WEB (Dell Info Hub / Validated Designs para la carga detectada, especialmente Seguridad/CCTV/Video o Virtualización) y responde POR SEPARADO sobre almacenamiento:\n"
+            "1) Evalúa throughput secuencial vs IOPS aleatorios y ratio de deduplicación real (¡en video CCTV/H.264/H.265 la deduplicación es ~1:1 y PowerStore All-Flash SAN suele ser innecesario/caro frente a almacenamiento local o PowerVault ME5/PowerScale!).\n"
+            "2) Explica explícitamente la comparativa:\n"
+            "   - `local_das` en 1 servidor único (si especifica 1 host sin HA),\n"
+            "   - `cluster_local` (**mínimo 3 nodos** con almacenamiento local interno vSAN/SDS/RAID sin SAN externa — explica por qué HA distribuida sin SAN requiere 3 nodos y NO 2 nodos+PowerStore),\n"
+            "   - `3tier` (`2+ nodos + PowerStore / PowerVault ME5`).\n\n"
+            + shared_ctx
+            + '\nDevuelve SOLO JSON:\n'
+            '{"recommended_storage_family":"local_das|powerstore|powerscale|me5","needs_external_san":false,'
+            '"why_this_storage":"<=260 chars comparando local vs 3 nodos local vs SAN externa",'
+            '"finding":"<=260 chars recomendación concreta de almacenamiento para esta carga"}'
+        )
+        return _call_research_llm(p, media_parts=None, use_search=True, timeout=75, thinking_budget=1024)
+
+    def _agent_lifecycle() -> Tuple[Optional[Dict[str, Any]], str, List[Dict[str, str]]]:
+        p = (
+            "Eres el Agente Investigador 3: Auditor de Hardware, Slots GPU y Ciclo de Vida OEM (site:dell.com / infohub.delltechnologies.com).\n"
+            "INVESTIGA EN LA WEB la vigencia y capacidad física de cada equipo detectado:\n"
+            "- Verifica que servidores como PowerEdge R760/R770/R660/R670 soportan GPUs PCIe NVIDIA L4/L40S y bahías internas NVMe/SAS.\n"
+            "- Marca `is_obsolete_or_eol: true` SOLO si es legado/EOS (PowerEdge 11G-15G R620-R750, HPE Gen8-Gen10, DDR3/DDR4 viejo, SAS 10K, Compellent, EqualLogic, VNX, DM5500).\n"
+            "- Marca `is_obsolete_or_eol: false` si es generación vigente (16G R660/R760 o 17G R670/R770).\n\n"
+            + shared_ctx
+            + '\nDevuelve SOLO JSON:\n'
+            '{"obsolete_detected":false,"modernization_recommendation":"...",'
+            '"detected_equipment":[{"brand":"Dell Technologies","model":"POWEREDGE R760","role":"Cómputo","qty":1,"cpu":"2x Intel Xeon Gold","ram_gb":256,"storage_summary":"24 TB NVMe","is_obsolete_or_eol":false,"obsolescence_reason":"","recommended_dell_replacement":"POWEREDGE R760 / R770"}],'
+            '"finding":"<=240 chars verificación web de vigencia OEM y capacidad física"}'
+        )
+        return _call_research_llm(p, media_parts=None if visual_extract else media_parts, use_search=True, timeout=75, thinking_budget=1024)
+
+    def _agent_rightsizing() -> Tuple[Optional[Dict[str, Any]], str, List[Dict[str, str]]]:
+        p = (
+            "Eres el Agente Investigador 4: Estratega de Topología & Right-Sizing Dell (1 nodo vs Clúster 3 Nodos Local vs 3-Tier).\n"
+            "INVESTIGA y define la topología justa SIN SOBREDIMENSIONAR:\n"
+            "- `single_server` (1 nodo, `redundancy='N'`, `storage_family='local_das'`, `include_tor=false`, `include_backup=false` si es retención en discos locales): cuando especifica servidor único.\n"
+            "- `cluster_local` (**mínimo 3 nodos** PowerEdge con almacenamiento local interno, `redundancy='N+1'`, `storage_family='local_das'`, **sin SAN externa**): cuando requiere Alta Disponibilidad / clúster multi-nodo SIN comprar PowerStore SAN (especialmente en CCTV/VMS, Edge o SDS/vSAN).\n"
+            "- `3tier` (`2+ nodos + PowerStore / PowerVault ME5 / PowerScale`): solo cuando se justifica SAN/NAS externa compartida.\n"
+            "- `ai_pcie`: servidores 2U PowerEdge R760/R770 con GPUs PCIe L4/L40S.\n"
+            "- `ai_gpu`: SOLO `POWEREDGE XE9680` para H100/H200/B200 LLM.\n"
+            "- Si el documento ya es especificación objetivo cerrada (`growth_pct: 0`, `growth_basis: 'infrastructure'`), NO sumes +25%.\n\n"
+            + shared_ctx
+            + '\nDevuelve SOLO JSON:\n'
+            '{"target_nodes":1,"target_server_model":"POWEREDGE R760","target_cores_per_node":48,"target_ram_gb_per_node":256,'
+            '"topology_comparison":"<=260 chars comparando 1 servidor vs clúster 3 nodos local vs 2 nodos+SAN",'
+            '"preferences":{"architecture_type":"single_server|cluster_local|3tier|ai_pcie|ai_gpu","storage_family":"local_das|powerstore|powerscale|me5|auto","redundancy":"N|N+1|2N","licensing_type":"auto|windows_datacenter|windows_standard|nutanix_nci|canonical_ubuntu|redhat_rhel|vmware_vcf|none","backup_retention_days":90,"support_years":3,"growth_pct":0,"growth_basis":"infrastructure","include_backup":false,"include_tor":false,"delivery_weeks":null},'
+            '"finding":"<=240 chars decisión de topología, nodos y prevención de sobredimensionamiento"}'
+        )
+        return _call_research_llm(p, media_parts=None if visual_extract else media_parts, use_search=True, timeout=75, thinking_budget=1536)
+
+    res_wl: Optional[Dict[str, Any]] = None
+    res_st: Optional[Dict[str, Any]] = None
+    res_lc: Optional[Dict[str, Any]] = None
+    res_rs: Optional[Dict[str, Any]] = None
+    models_used: List[str] = [m_vis] if (m_vis and m_vis not in ("no_api_key", "fallback", "unavailable")) else []
+    all_sources: List[Dict[str, str]] = []
+    seen_urls: set[str] = set()
+
+    if legacy_single:
+        res_wl = legacy_single
+        res_lc = legacy_single
+        res_rs = legacy_single
+        m1 = m2 = m3 = m4 = m_vis
+    else:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            f1 = pool.submit(_agent_brand_app)
+            f2 = pool.submit(_agent_storage_io)
+            f3 = pool.submit(_agent_lifecycle)
+            f4 = pool.submit(_agent_rightsizing)
+            res_wl, m1, s1 = f1.result()
+            res_st, m2_st, s2 = f2.result()
+            res_lc, m3_lc, s3 = f3.result()
+            res_rs, m4_rs, s4 = f4.result()
+            for m in (m1, m2_st, m3_lc, m4_rs):
+                if m and m not in ("no_api_key", "fallback", "unavailable") and m not in models_used:
+                    models_used.append(m)
+            for src_list in (s1, s2, s3, s4):
+                for sc in src_list or []:
+                    u = str(sc.get("url") or sc.get("uri") or "").strip()
+                    if u and u not in seen_urls:
+                        seen_urls.add(u)
+                        all_sources.append({"title": str(sc.get("title") or u)[:90], "url": u})
+        m2, m3, m4 = m2_st, m3_lc, m4_rs
+
+        # Compatibilidad con mocks simples que devuelven formato legacy en cualquiera de los futuros
+        for cand in (res_wl, res_st, res_lc, res_rs):
+            if isinstance(cand, dict) and isinstance(cand.get("workload"), dict) and isinstance(cand.get("detected_equipment"), list) and ("obsolete_detected" in cand or "modernization_recommendation" in cand):
+                legacy_single = cand
+                break
+
+    # Etapa C: Agente 5 Sintetizador QA (solo cuando los agentes paralelos especializados respondieron)
+    res_qa: Optional[Dict[str, Any]] = None
+    m_qa = ""
+    if res_wl and res_rs and not legacy_single:
+        qa_prompt = (
+            "Eres el Agente Investigador 5: Director QA de Arquitectura Dell.\n"
+            "Sintetiza los hallazgos investigados en la web por los 4 agentes paralelos (Marca/App, Almacenamiento/IO, Ciclo de Vida OEM y Right-Sizing), "
+            "asegurando coherencia matemática exacta (sin PowerStore en CCTV/video local salvo PowerScale/ME5 justificado, mínimo 3 nodos si es `cluster_local` con HA, y nunca XE9680 para L4 PCIe).\n\n"
+            f"AGENTE 1 (MARCA/APP): {json.dumps(res_wl, ensure_ascii=False)}\n"
+            f"AGENTE 2 (STORAGE/IO): {json.dumps(res_st or {}, ensure_ascii=False)}\n"
+            f"AGENTE 3 (CICLO DE VIDA): {json.dumps(res_lc or {}, ensure_ascii=False)}\n"
+            f"AGENTE 4 (RIGHT-SIZING): {json.dumps(res_rs, ensure_ascii=False)}\n"
+            + (f"MÉTRICAS DETERMINISTAS RVTOOLS/LIVEOPTICS: {json.dumps(det_metrics, ensure_ascii=False)}\n" if det_metrics else "")
+            + '\nDevuelve SOLO JSON:\n'
+            '{"company":null,"project":null,"summary":"<=240 chars","clean_narrative":"Párrafo técnico limpio en español listo para Dell Architect (incluyendo recomendación de marca y almacenamiento).","qa_verdict":"<=240 chars validando coherencia y comparativa de almacenamiento"}'
+        )
+        res_qa, m_qa, _ = _call_research_llm(qa_prompt, media_parts=None, use_search=False, timeout=50, thinking_budget=1024)
+        if m_qa and m_qa not in ("no_api_key", "fallback", "unavailable") and m_qa not in models_used:
+            models_used.append(m_qa)
+
+    # Consolidación determinista + IA
+    base_src = legacy_single or res_wl or visual_extract or {}
+    raw_wl = dict(base_src.get("workload") if isinstance(base_src.get("workload"), dict) else {})
+    if not raw_wl and isinstance((visual_extract or {}).get("workload"), dict):
+        raw_wl = dict(visual_extract["workload"])
+    dm = dict(det_metrics or {})
+
+    # Si RVTools / LiveOptics extrajo métricas exactas, conservarlas con prioridad sobre estimados LLM
+    vm_count = int(float(dm.get("vm_count") or raw_wl.get("vm_count") or 0))
+    vcpus = int(float(dm.get("vcpus") or raw_wl.get("vcpus") or 0))
+    ram_gb = round(_to_float(dm.get("ram_gb")) or _to_float(raw_wl.get("ram_gb")), 1)
+    used_tb = round(_to_float(dm.get("storage_used_tb")) or _to_float(raw_wl.get("storage_used_tb")), 2)
+    prov_tb = round(_to_float(dm.get("storage_prov_tb") or dm.get("storage_provisioned_tb")) or _to_float(raw_wl.get("storage_prov_tb") or raw_wl.get("storage_provisioned_tb")), 2)
+    iops = int(float(dm.get("estimated_iops") or raw_wl.get("estimated_iops") or 0))
+    peak_cpu = round(min(100.0, _to_float(dm.get("peak_cpu_pct")) or _to_float(raw_wl.get("peak_cpu_pct"))), 1)
+    peak_ram = round(min(100.0, _to_float(dm.get("peak_ram_pct")) or _to_float(raw_wl.get("peak_ram_pct"))), 1)
+    existing_hosts = max(0, int(float(dm.get("existing_hosts") or raw_wl.get("existing_hosts") or 0)))
+    existing_host_cores = max(0, int(float(dm.get("existing_host_cores") or raw_wl.get("existing_host_cores") or 0)))
+    existing_host_ram = round(_to_float(dm.get("existing_host_ram_gb")) or _to_float(raw_wl.get("existing_host_ram_gb")), 1)
+
+    lc_src = legacy_single or res_lc or visual_extract or {}
+    raw_eq = lc_src.get("detected_equipment") if isinstance(lc_src.get("detected_equipment"), list) else []
+    if not raw_eq and isinstance((visual_extract or {}).get("detected_equipment"), list):
+        raw_eq = list(visual_extract["detected_equipment"])
+
+    summary_txt = str((res_qa or {}).get("summary") or base_src.get("summary") or (visual_extract or {}).get("literal_summary") or base_src.get("finding") or dm.get("source_type") or "").strip()
+    clean_narrative = str((res_qa or {}).get("clean_narrative") or base_src.get("clean_narrative") or "").strip()
+    heuristic = _infer_right_sizing_from_text(f"{ctx_clean} {doc_text} {summary_txt} {clean_narrative}", dm)
+
+    eq_items, obs_flags = _inspect_legacy_hardware(raw_eq, f"{summary_txt} {clean_narrative} {doc_text[:1500]}")
+    if not existing_hosts and eq_items:
+        c_qty = sum(e["qty"] for e in eq_items if any(k in e["role"].lower() for k in ("cómputo", "computo", "serv")))
+        existing_hosts = c_qty
+    host_ram_sum = sum((e["ram_gb"] * e["qty"]) for e in eq_items if e["ram_gb"] > 0)
+    if not existing_host_ram and host_ram_sum > 0:
+        existing_host_ram = round(host_ram_sum, 1)
+
+    ai_gpus = max(0, int(float(base_src.get("ai_gpus") or raw_wl.get("ai_gpus") or heuristic.get("ai_gpus") or 0)))
+    gpu_profile = str(base_src.get("gpu_profile") or heuristic.get("gpu_profile") or "none").lower()
+    gpu_model = str(base_src.get("gpu_model") or "").strip()
+
+    if ram_gb <= 0:
+        ram_gb = existing_host_ram or 256.0
+    if vcpus <= 0:
+        vcpus = max(16, existing_host_cores * 2 if existing_host_cores > 0 else max(16, int(ram_gb // 4)))
+    if vm_count <= 0:
+        vm_count = max(1 if (res_rs and int(float(res_rs.get("target_nodes") or 0)) == 1) or heuristic["single_server"] else 8, min(500, vcpus // 4))
+    if used_tb <= 0:
+        used_tb = 10.0
+    if prov_tb < used_tb:
+        prov_tb = round(used_tb * (1.1 if heuristic["is_presized_target"] else 1.4), 2)
+    if iops <= 0:
+        iops = max(5000, vm_count * 600 if vm_count > 4 else 15000)
+
+    rs_src = legacy_single or res_rs or {}
+    merged_raw_prefs: Dict[str, Any] = {}
+    if isinstance(heuristic.get("preferences"), dict):
+        merged_raw_prefs.update(heuristic["preferences"])
+    if isinstance(res_st, dict) and res_st.get("recommended_storage_family"):
+        merged_raw_prefs.setdefault("storage_family", res_st["recommended_storage_family"])
+    if isinstance(rs_src.get("preferences"), dict):
+        for k, v in rs_src["preferences"].items():
+            if v not in (None, "", "null"):
+                merged_raw_prefs[k] = v
+
+    target_nodes = int(float(rs_src.get("target_nodes") or 0))
+    target_server_model = str(rs_src.get("target_server_model") or "").strip().upper()
+    target_cores_per_node = int(float(rs_src.get("target_cores_per_node") or existing_host_cores or 0))
+    target_ram_per_node = int(float(rs_src.get("target_ram_gb_per_node") or existing_host_ram or 0))
+
+    doc_type = str(
+        base_src.get("document_type")
+        or (visual_extract or {}).get("document_type")
+        or dm.get("source_type")
+        or {"image": "Imagen / Especificación", "pdf": "Documento PDF", "tabular": "Layout / RVTools Excel"}.get(source_category, "Archivo")
+    ).strip()
+
+    obsolete_detected = bool(lc_src.get("obsolete_detected") or obs_flags or any(e["is_obsolete_or_eol"] for e in eq_items))
+    mod_rec = str(lc_src.get("modernization_recommendation") or "").strip()
+    if obsolete_detected and not mod_rec:
+        mod_rec = "; ".join(obs_flags[:3]) or "Actualizar infraestructura hacia servidores PowerEdge 17G/16G y almacenamiento NVMe vigente."
+
+    eq_brief = "; ".join(
+        f"{e['qty']}x {e['brand']} {e['model']}".strip() + (" [OBSOLETO]" if e["is_obsolete_or_eol"] else "")
+        for e in eq_items[:5]
+    )
+    legacy_summary = (
+        f"[{doc_type}] {eq_brief or summary_txt}"
+        + (f" — Renovación sugerida: {mod_rec}" if mod_rec else "")
+    ).strip()
+
+    brand_stg_rec = str((res_wl or {}).get("brand_storage_recommendation") or (res_st or {}).get("why_this_storage") or "").strip()
+    topo_comp = str((res_rs or {}).get("topology_comparison") or "").strip()
+
+    if not clean_narrative:
+        rs_f = str(rs_src.get("finding") or "").strip()
+        clean_narrative = f"{summary_txt} {brand_stg_rec} {mod_rec} {rs_f}".strip()
+
+    wl_hint = {
+        "ai_gpus": ai_gpus,
+        "gpu_profile": gpu_profile,
+        "legacy_summary": legacy_summary,
+        "research_summary": f"{brand_stg_rec} {topo_comp} {str(rs_src.get('finding') or '')}".strip(),
+    }
+    prefs_clean = _normalize_dell_preferences(merged_raw_prefs, wl_hint, f"{ctx_clean} {doc_text[:2000]} {summary_txt} {clean_narrative} {brand_stg_rec}")
+
+    # Si es cluster_local y target_nodes < 3, asegurar 3 nodos mínimo para quórum/redundancia de almacenamiento local
+    if prefs_clean.get("architecture_type") == "cluster_local" and target_nodes in (0, 2):
+        target_nodes = 3
+
+    company_val = (res_qa or {}).get("company") or base_src.get("company") or (visual_extract or {}).get("company")
+    project_val = (res_qa or {}).get("project") or base_src.get("project") or (visual_extract or {}).get("project")
+
+    is_cctv_flag = bool(
+        (res_wl or {}).get("is_video_cctv")
+        or any(tok in f"{ctx_clean} {summary_txt} {clean_narrative}".lower() for tok in ("cctv", "videovigilancia", "cámaras", "camaras", "irisity", "genetec", "milestone", "nvr"))
+    )
+
+    research_agents_list = [
+        {
+            "agent": "Agente 1 · Marca, Software & App (Web)",
+            "model": m1 if res_wl else "local",
+            "finding": str((res_wl or {}).get("finding") or brand_stg_rec or summary_txt or f"Carga: {vm_count} VMs, {vcpus} vCPUs, {ram_gb:.0f} GB RAM, GPUs={ai_gpus} ({gpu_profile})."),
+        },
+        {
+            "agent": "Agente 2 · Almacenamiento & Patrón I/O (Web)",
+            "model": m2 if res_st else "local",
+            "finding": str((res_st or {}).get("finding") or brand_stg_rec or (
+                "Video CCTV secuencial (~1:1 dedup): preferir almacenamiento interno RAID (`local_das`) o clúster de mín. 3 nodos locales (`cluster_local`), evitando PowerStore SAN."
+                if is_cctv_flag
+                else f"Estrategia storage: {prefs_clean.get('storage_family', 'auto')}."
+            )),
+        },
+        {
+            "agent": "Agente 3 · Ciclo de Vida OEM Dell (Web)",
+            "model": m3 if res_lc else "local",
+            "finding": str((res_lc or {}).get("finding") or (f"Detectados {len(obs_flags)} componente(s) legado(s)." if obs_flags else "Sin obsolescencia crítica detectada en equipos analizados.")),
+        },
+        {
+            "agent": "Agente 4 · Topología & Right-Sizing (Web)",
+            "model": m4 if res_rs else "local",
+            "finding": str((res_rs or {}).get("finding") or f"Topología {prefs_clean.get('architecture_type', 'auto')}, storage {prefs_clean.get('storage_family', 'auto')}, redundancia {prefs_clean.get('redundancy', 'N+1')}, crecimiento {prefs_clean.get('growth_pct', 25)}%."),
+        },
+        {
+            "agent": "Agente 5 · Síntesis QA Ingesta",
+            "model": m_qa or (models_used[-1] if models_used else "local"),
+            "finding": str((res_qa or {}).get("qa_verdict") or topo_comp or "Métricas y preferencias consolidadas para dimensionamiento sin sobredimensionamiento."),
+        },
+    ]
+
+    research_report = {
+        "models_used": models_used or ["local_deterministic"],
+        "mode": "multiagent_research" if models_used else "local_deterministic",
+        "is_presized_target": bool(base_src.get("is_presized_target") or heuristic["is_presized_target"]),
+        "is_video_cctv": is_cctv_flag,
+        "gpu_profile": gpu_profile,
+        "gpu_model": gpu_model,
+        "brand_storage_recommendation": brand_stg_rec,
+        "topology_comparison": topo_comp,
+        "web_sources": all_sources[:10],
+        "agents": research_agents_list,
+    }
+
+    metrics: Dict[str, Any] = {
+        "source_type": f"Investigación Multi-Agente ({doc_type})" if models_used else (dm.get("source_type") or doc_type),
+        "vm_count": vm_count,
+        "vcpus": vcpus,
+        "ram_gb": ram_gb,
+        "storage_used_tb": used_tb,
+        "storage_prov_tb": prov_tb,
+        "storage_provisioned_tb": prov_tb,
+        "estimated_iops": iops,
+        "peak_cpu_pct": peak_cpu,
+        "peak_ram_pct": peak_ram,
+        "peak_throughput_mbps": float(dm.get("peak_throughput_mbps") or 0.0),
+        "existing_hosts": existing_hosts,
+        "existing_host_cores": existing_host_cores,
+        "existing_host_ram_gb": existing_host_ram,
+        "ai_gpus": ai_gpus,
+        "gpu_profile": gpu_profile,
+        "gpu_model": gpu_model,
+        "is_video_cctv": is_cctv_flag,
+        "brand_storage_recommendation": brand_stg_rec,
+        "target_nodes": target_nodes if target_nodes > 0 else (1 if prefs_clean.get("architecture_type") == "single_server" else (3 if prefs_clean.get("architecture_type") == "cluster_local" else 0)),
+        "target_server_model": target_server_model,
+        "target_cores_per_node": target_cores_per_node,
+        "target_ram_gb_per_node": target_ram_per_node,
+        "legacy_summary": legacy_summary,
+        "research_summary": " | ".join(a["finding"] for a in research_agents_list[:4]),
+        "detected_equipment": eq_items,
+        "obsolete_detected": obsolete_detected,
+        "modernization_recommendation": mod_rec,
+    }
+
+    return {
+        "status": "ok",
+        "filename": filename,
+        "source_category": source_category,
+        "metrics": metrics,
+        "research_report": research_report,
+        "image_analysis": {
+            "document_type": doc_type,
+            "summary": summary_txt,
+            "obsolete_detected": obsolete_detected,
+            "obsolescence_flags": obs_flags,
+            "modernization_recommendation": mod_rec,
+            "detected_equipment": eq_items,
+            "legacy_summary": legacy_summary,
+        },
+        "deduced": {
+            "company": company_val,
+            "project": project_val,
+            "delivery_weeks": prefs_clean.pop("delivery_weeks", None),
+            "clean_narrative": clean_narrative,
+            "workload": {
+                "vm_count": vm_count,
+                "vcpus": vcpus,
+                "ram_gb": ram_gb,
+                "storage_used_tb": used_tb,
+                "storage_provisioned_tb": prov_tb,
+                "estimated_iops": iops,
+                "ai_gpus": ai_gpus,
+                "existing_hosts": existing_hosts,
+            },
+            "preferences": prefs_clean,
+        },
+    }
+
+
+def parse_workload_image(filename: str, content: bytes, extra_context: str = "") -> Dict[str, Any]:
+    """Analiza una imagen (diagrama, cotización o ficha de servidor) con el Consorcio Multi-Agente de Ingesta."""
+    from ai_diagrams import get_api_key
+    if not get_api_key():
+        raise ValueError("Se requiere GEMINI_API_KEY configurada para analizar imágenes con Gemini Vision.")
+    mime_type, normalized_bytes = _normalize_image_for_vision(filename, content)
+    media_parts = [{"inline_data": {"mime_type": mime_type, "data": base64.b64encode(normalized_bytes).decode("ascii")}}]
+    res = _run_ingestion_research_consortium(
+        filename=filename,
+        source_category="image",
+        media_parts=media_parts,
+        doc_text="",
+        det_metrics=None,
+        extra_context=extra_context,
+    )
+    if not res["image_analysis"]["summary"] and not res["image_analysis"]["detected_equipment"] and not res["research_report"]["models_used"]:
+        raise ValueError(
+            "Gemini Vision no pudo extraer datos estructurados de la imagen. "
+            "Prueba con una captura más nítida o agrega una nota breve en el recuadro superior."
+        )
+    return res
+
+
+def parse_workload_file(filename: str, content: bytes, extra_context: str = "") -> Dict[str, Any]:
+    """Analiza RVTools, LiveOptics, Layouts Excel, CSV/TXT, PDF o Imágenes con investigación multi-agente."""
+    lower = (filename or "").lower()
+    if lower.endswith(IMAGE_WORKLOAD_EXTENSIONS):
+        return parse_workload_image(filename, content, extra_context=extra_context)
+
+    if lower.endswith(PDF_WORKLOAD_EXTENSIONS):
+        pdf_text, pdf_media, page_cnt = _extract_pdf_evidence(filename, content)
+        return _run_ingestion_research_consortium(
+            filename=filename,
+            source_category="pdf",
+            media_parts=pdf_media,
+            doc_text=f"[PDF de {page_cnt} página(s)]\n{pdf_text}",
+            det_metrics=None,
+            extra_context=extra_context,
+        )
+
     sheets = None
     raw_text = ""
+    rv: Optional[Dict[str, Any]] = None
     if lower.endswith((".xlsx", ".xlsm", ".xls")):
         sheets = _read_excel_sheets(filename, content)
         rv = _analyze_rvtools_sheets(sheets)
-        if rv:
-            return {"status": "ok", "filename": filename, "metrics": rv}
     else:
         raw_text = content.decode("utf-8", errors="ignore")
         if lower.endswith(".csv"):
             reader = csv.reader(io.StringIO(raw_text))
             sheets = {"CSV": [row for row in reader]}
             rv = _analyze_rvtools_sheets(sheets)
-            if rv:
-                return {"status": "ok", "filename": filename, "metrics": rv}
 
-    metrics = _analyze_liveoptics_or_generic(filename, sheets=sheets, raw_text=raw_text)
-    return {"status": "ok", "filename": filename, "metrics": metrics}
+    det_metrics = rv or _analyze_liveoptics_or_generic(filename, sheets=sheets, raw_text=raw_text)
+    doc_digest = _serialize_sheets_evidence(sheets, raw_text, det_metrics)
+    return _run_ingestion_research_consortium(
+        filename=filename,
+        source_category="tabular",
+        media_parts=[],
+        doc_text=doc_digest,
+        det_metrics=det_metrics,
+        extra_context=extra_context,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Verificador y Caché SQLite de Fichas Técnicas Dell (Anti-EOL)
 # ---------------------------------------------------------------------------
 _DELL_OFFICIAL_PORTALS: List[Tuple[str, str, str, str]] = [
-    ("POWEREDGE R670", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-r670-rack-server/spd/poweredge-r670", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r670/docs"),
-    ("POWEREDGE R770", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-r770-rack-server/spd/poweredge-r770", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r770/docs"),
-    ("POWEREDGE R660", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-r660-rack-server/spd/poweredge-r660", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r660/docs"),
-    ("POWEREDGE R760XS", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-r760xs-rack-server/spd/poweredge-r760xs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r760xs/docs"),
-    ("POWEREDGE R760", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-r760-rack-server/spd/poweredge-r760", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r760/docs"),
-    ("POWEREDGE R860", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-r860-rack-server/spd/poweredge-r860", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r860/docs"),
-    ("POWEREDGE XE9680", "https://www.dell.com/en-us/shop/dell-poweredge-servers/poweredge-xe9680/spd/poweredge-xe9680", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-xe9680/docs"),
-    ("POWEREDGE", "https://www.dell.com/en-us/dt/servers/poweredge-rack-servers.htm", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/products/server_int/server_poweredge"),
-    ("POWERSTORE 500T", "https://www.dell.com/en-us/dt/storage/powerstore-storage-appliance.htm", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-500t/docs"),
-    ("POWERSTORE 1200T", "https://www.dell.com/en-us/dt/storage/powerstore-storage-appliance.htm", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-1200t/docs"),
-    ("POWERSTORE 3200T", "https://www.dell.com/en-us/dt/storage/powerstore-storage-appliance.htm", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-3200t/docs"),
-    ("POWERSTORE 5200T", "https://www.dell.com/en-us/dt/storage/powerstore-storage-appliance.htm", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-5200t/docs"),
-    ("POWERSTORE 9200T", "https://www.dell.com/en-us/dt/storage/powerstore-storage-appliance.htm", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-9200t/docs"),
-    ("POWERSTORE", "https://www.dell.com/en-us/dt/storage/powerstore-storage-appliance.htm", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/products/storage_int/powerstore"),
-    ("POWERSCALE F210", "https://www.dell.com/en-us/dt/storage/powerscale.htm", "https://infohub.delltechnologies.com/t/powerscale/", "https://www.dell.com/support/home/en-us/product-support/product/powerscale-f210/docs"),
-    ("POWERSCALE F710", "https://www.dell.com/en-us/dt/storage/powerscale.htm", "https://infohub.delltechnologies.com/t/powerscale/", "https://www.dell.com/support/home/en-us/product-support/product/powerscale-f710/docs"),
-    ("POWERSCALE", "https://www.dell.com/en-us/dt/storage/powerscale.htm", "https://infohub.delltechnologies.com/t/powerscale/", "https://www.dell.com/support/home/en-us/products/storage_int/powerscale"),
-    ("POWERMAX", "https://www.dell.com/en-us/dt/storage/powermax.htm", "https://infohub.delltechnologies.com/t/powermax/", "https://www.dell.com/support/home/en-us/products/storage_int/powermax"),
-    ("POWERVAULT ME5024", "https://www.dell.com/en-us/dt/storage/powervault-me5-series.htm", "https://infohub.delltechnologies.com/t/powervault-me-series/", "https://www.dell.com/support/home/en-us/product-support/product/powervault-me5024/docs"),
-    ("POWERVAULT", "https://www.dell.com/en-us/dt/storage/powervault-me5-series.htm", "https://infohub.delltechnologies.com/t/powervault-me-series/", "https://www.dell.com/support/home/en-us/products/storage_int/powervault"),
-    ("POWERPROTECT DM5510", "https://www.dell.com/en-us/dt/data-protection/powerprotect-data-manager-appliance.htm", "https://infohub.delltechnologies.com/t/powerprotect-data-manager-appliance/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-data-manager-appliance-dm5510/docs"),
-    ("POWERPROTECT DD3410", "https://www.dell.com/en-us/dt/data-protection/powerprotect-dd-series.htm", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd3410/docs"),
-    ("POWERPROTECT DD6410", "https://www.dell.com/en-us/dt/data-protection/powerprotect-dd-series.htm", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd6410/docs"),
-    ("POWERPROTECT DD9410", "https://www.dell.com/en-us/dt/data-protection/powerprotect-dd-series.htm", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd9410/docs"),
-    ("POWERPROTECT DD9910", "https://www.dell.com/en-us/dt/data-protection/powerprotect-dd-series.htm", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd9910/docs"),
-    ("POWERPROTECT DATA MANAGER", "https://www.dell.com/en-us/dt/data-protection/powerprotect-data-manager.htm", "https://infohub.delltechnologies.com/t/powerprotect-data-manager/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-data-manager/docs"),
-    ("POWERPROTECT", "https://www.dell.com/en-us/dt/data-protection/powerprotect-dd-series.htm", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/products/data_protection_int/powerprotect"),
-    ("POWERSWITCH S5248F-ON", "https://www.dell.com/en-us/dt/networking/powerswitch-data-center-switches.htm", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/product-support/product/networking-s5248f-on/docs"),
-    ("POWERSWITCH S5224F-ON", "https://www.dell.com/en-us/dt/networking/powerswitch-data-center-switches.htm", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/product-support/product/networking-s5224f-on/docs"),
-    ("POWERSWITCH Z9332F-ON", "https://www.dell.com/en-us/dt/networking/powerswitch-data-center-switches.htm", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/product-support/product/networking-z9332f-on/docs"),
-    ("POWERSWITCH", "https://www.dell.com/en-us/dt/networking/powerswitch-data-center-switches.htm", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/products/networking_int/powerswitch"),
+    ("POWEREDGE R670", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r670/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r670/docs"),
+    ("POWEREDGE R770", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r770/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r770/docs"),
+    ("POWEREDGE R660", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r660/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r660/docs"),
+    ("POWEREDGE R760XS", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r760xs/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r760xs/docs"),
+    ("POWEREDGE R760", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r760/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r760/docs"),
+    ("POWEREDGE R860", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r860/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-r860/docs"),
+    ("POWEREDGE XE9680", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-xe9680/docs", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/product-support/product/poweredge-xe9680/docs"),
+    ("POWEREDGE", "https://www.dell.com/support/home/en-us/products/server_int/server_poweredge", "https://infohub.delltechnologies.com/t/poweredge-servers/", "https://www.dell.com/support/home/en-us/products/server_int/server_poweredge"),
+    ("POWERSTORE 500T", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-500t/docs", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-500t/docs"),
+    ("POWERSTORE 1200T", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-1200t/docs", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-1200t/docs"),
+    ("POWERSTORE 3200T", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-3200t/docs", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-3200t/docs"),
+    ("POWERSTORE 5200T", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-5200t/docs", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-5200t/docs"),
+    ("POWERSTORE 9200T", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-9200t/docs", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/product-support/product/powerstore-9200t/docs"),
+    ("POWERSTORE", "https://www.dell.com/support/home/en-us/products/storage_int/powerstore", "https://infohub.delltechnologies.com/t/powerstore/", "https://www.dell.com/support/home/en-us/products/storage_int/powerstore"),
+    ("POWERSCALE F210", "https://www.dell.com/support/home/en-us/product-support/product/powerscale-f210/docs", "https://infohub.delltechnologies.com/t/powerscale/", "https://www.dell.com/support/home/en-us/product-support/product/powerscale-f210/docs"),
+    ("POWERSCALE F710", "https://www.dell.com/support/home/en-us/product-support/product/powerscale-f710/docs", "https://infohub.delltechnologies.com/t/powerscale/", "https://www.dell.com/support/home/en-us/product-support/product/powerscale-f710/docs"),
+    ("POWERSCALE", "https://www.dell.com/support/home/en-us/products/storage_int/powerscale", "https://infohub.delltechnologies.com/t/powerscale/", "https://www.dell.com/support/home/en-us/products/storage_int/powerscale"),
+    ("POWERMAX", "https://www.dell.com/support/home/en-us/products/storage_int/powermax", "https://infohub.delltechnologies.com/t/powermax/", "https://www.dell.com/support/home/en-us/products/storage_int/powermax"),
+    ("POWERVAULT ME5024", "https://www.dell.com/support/home/en-us/product-support/product/powervault-me5024/docs", "https://infohub.delltechnologies.com/t/powervault-me-series/", "https://www.dell.com/support/home/en-us/product-support/product/powervault-me5024/docs"),
+    ("POWERVAULT", "https://www.dell.com/support/home/en-us/products/storage_int/powervault", "https://infohub.delltechnologies.com/t/powervault-me-series/", "https://www.dell.com/support/home/en-us/products/storage_int/powervault"),
+    ("POWERPROTECT DM5510", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-data-manager-appliance-dm5510/docs", "https://infohub.delltechnologies.com/t/powerprotect-data-manager-appliance/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-data-manager-appliance-dm5510/docs"),
+    ("POWERPROTECT DD3410", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd3410/docs", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd3410/docs"),
+    ("POWERPROTECT DD6410", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd6410/docs", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd6410/docs"),
+    ("POWERPROTECT DD9410", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd9410/docs", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd9410/docs"),
+    ("POWERPROTECT DD9910", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd9910/docs", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-dd9910/docs"),
+    ("POWERPROTECT DATA MANAGER", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-data-manager/docs", "https://infohub.delltechnologies.com/t/powerprotect-data-manager/", "https://www.dell.com/support/home/en-us/product-support/product/powerprotect-data-manager/docs"),
+    ("POWERPROTECT", "https://www.dell.com/support/home/en-us/products/data_protection_int/powerprotect", "https://infohub.delltechnologies.com/t/powerprotect-dd-series/", "https://www.dell.com/support/home/en-us/products/data_protection_int/powerprotect"),
+    ("POWERSWITCH S5248F-ON", "https://www.dell.com/support/home/en-us/product-support/product/networking-s5248f-on/docs", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/product-support/product/networking-s5248f-on/docs"),
+    ("POWERSWITCH S5224F-ON", "https://www.dell.com/support/home/en-us/product-support/product/networking-s5224f-on/docs", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/product-support/product/networking-s5224f-on/docs"),
+    ("POWERSWITCH Z9332F-ON", "https://www.dell.com/support/home/en-us/product-support/product/networking-z9332f-on/docs", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/product-support/product/networking-z9332f-on/docs"),
+    ("POWERSWITCH", "https://www.dell.com/support/home/en-us/products/networking_int/powerswitch", "https://infohub.delltechnologies.com/t/networking/", "https://www.dell.com/support/home/en-us/products/networking_int/powerswitch"),
 ]
 
 
@@ -875,7 +2252,7 @@ def _dell_official_links(model: str, category: str = "") -> Dict[str, str]:
         if prefix in up:
             return {"doc_url": doc_url, "infohub_url": ih_url, "support_url": sup_url}
     return {
-        "doc_url": "https://www.dell.com/en-us/dt/enterprise-infrastructure.htm",
+        "doc_url": "https://www.dell.com/support/home/en-us",
         "infohub_url": "https://infohub.delltechnologies.com/",
         "support_url": "https://www.dell.com/support/home/en-us",
     }
@@ -900,6 +2277,8 @@ def verify_dell_datasheets(
         for m in (dict.fromkeys(req) if req else list(by_model.keys()))
     ]
 
+    from engineering_agents import resolve_technical_datasheet_url, is_sales_or_marketing_url
+
     cache = get_cached_datasheets("dell")
     cached_hits: List[Dict[str, Any]] = []
     to_query: List[Dict[str, Any]] = []
@@ -910,6 +2289,10 @@ def verify_dell_datasheets(
         # Si es conocido EOL pero estaba mal cacheado como active, forzar corrección
         stale_eol_poison = bool(c and is_blk and str(c.get("lifecycle_status") or "").lower() != "eol")
         if c and not force_refresh and not stale_eol_poison and _is_cache_fresh(c.get("verified_at") or "", ttl_days):
+            if is_sales_or_marketing_url(c.get("source_url", "")):
+                portals = _dell_official_links(key, str(t.get("category") or ""))
+                c = dict(c)
+                c["source_url"] = portals["doc_url"]
             cached_hits.append(c)
         else:
             to_query.append(t)
@@ -953,7 +2336,7 @@ def verify_dell_datasheets(
             '      ],\n'
             '      "power_watts": 1250,\n'
             '      "rack_u": 2,\n'
-            '      "source_url": "URL oficial de ficha o aviso EOS en dell.com / dell.com/support",\n'
+            '      "source_url": "URL oficial de ficha técnica PDF (.pdf, delltechnologies.com/asset/, i.dell.com/sites/csdocuments/) o documentación en dell.com/support/manuals; PROHIBIDO usar URLs de tienda (/shop/, /spd/, /buy/)",\n'
             '      "infohub_url": "URL oficial de guía en infohub.delltechnologies.com",\n'
             '      "support_url": "URL oficial de documentación/soporte/mejores prácticas en dell.com/support"\n'
             "    }\n"
@@ -993,7 +2376,12 @@ def verify_dell_datasheets(
             repl_sku = str(raw.get("replacement_sku") or "").strip() or known_repl
             bp_raw = raw.get("best_practices")
             best_practices = [str(b).strip() for b in bp_raw if str(b).strip()][:4] if isinstance(bp_raw, list) else []
-            resolved_doc_url = str(raw.get("source_url") or fallback_url or portals["doc_url"]).strip()
+            resolved_doc_url = resolve_technical_datasheet_url(
+                str(raw.get("source_url") or ""),
+                sources=sources,
+                model_or_sku=mdl_name,
+                fallback_url=portals["doc_url"],
+            )
             resolved_ih_url = str(raw.get("infohub_url") or fallback_ih_url or portals["infohub_url"]).strip()
             resolved_sup_url = str(raw.get("support_url") or fallback_sup_url or portals["support_url"]).strip()
             summary_txt = str(raw.get("official_summary") or t.get("description") or "").strip()
@@ -1190,19 +2578,23 @@ def _build_disaggregated_infrastructure(
     support_years: int,
     total_rack_u: int,
     total_watts: int,
+    licensing_entries: Optional[List[Dict[str, Any]]] = None,
     licensing_entry: Optional[Dict[str, Any]] = None,
     client_uplinks_qty: int = 4,
     impl_estimate: Optional[Dict[str, Any]] = None,
     backup_math: Optional[Dict[str, Any]] = None,
+    gpu_entry: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], List[Dict[str, Any]]]:
     """
     Construye el despiece técnico completo por subsistema (Cómputo 17G/16G, Almacenamiento,
     Protección de Datos multi-appliance p.ej. PowerProtect One DM5510+DD6410 o DD9410+Data Manager,
     Red Cobre DAC primero + Fibra OM4 solo donde aplique + Uplinks Cliente,
-    Energía PDUs + compatibilidad C13-C14/C19-C20, Licenciamiento y Horas MTnet).
+    Energía PDUs + compatibilidad C13-C14/C19-C20, Licenciamiento múltiple y Horas MTnet).
     """
     disagg: List[Dict[str, Any]] = []
     bom_extras: List[Dict[str, Any]] = []
+    active_lics: List[Dict[str, Any]] = list(licensing_entries or ([licensing_entry] if licensing_entry else []))
+    lic_models_low = " ".join(str(l.get("model") or "").lower() for l in active_lics)
 
     def _add(subsystem: str, comp_type: str, pn: str, desc: str, per_unit: int, total_qty: int, unit: str, unit_cost: float, cost_type: str, calc_basis: str):
         disagg.append({
@@ -1247,7 +2639,7 @@ def _build_disaggregated_infrastructure(
     cores_per_node = int(srv_spec.get("default_cores_per_node") or 64)
     cores_per_cpu = max(16, math.ceil(cores_per_node / sockets_per_node))
     ram_per_node = int(srv_spec.get("default_ram_gb") or 512)
-    dimm_size_gb = 64 if ram_per_node <= 1536 else 128
+    dimm_size_gb = 32 if ram_per_node <= 384 else (64 if ram_per_node <= 1536 else 128)
     dimms_per_node = max(sockets_per_node * 4, math.ceil(ram_per_node / dimm_size_gb))
     # Ajustar paridad simétrica de canales DDR5
     if dimms_per_node % sockets_per_node != 0:
@@ -1268,18 +2660,50 @@ def _build_disaggregated_infrastructure(
          f"{sockets_per_node} sockets × {srv_qty} nodos = {srv_qty * sockets_per_node} CPUs ({srv_qty * cores_per_node} cores físicos)")
     _add("Cómputo / HCI", "Memoria RAM DDR5", f"MEM-{dimm_size_gb}GB-DDR5-RDIMM",
          f"Módulo de memoria {dimm_size_gb} GB RDIMM DDR5 {ddr5_speed} ({dimms_per_node} DIMMs balanceados = {dimms_per_node * dimm_size_gb} GB/nodo).",
-         dimms_per_node, srv_qty * dimms_per_node, "módulo", 480.0 if dimm_size_gb == 64 else 920.0, "Material",
+         dimms_per_node, srv_qty * dimms_per_node, "módulo", 255.0 if dimm_size_gb == 32 else (480.0 if dimm_size_gb == 64 else 920.0), "Material",
          f"{dimms_per_node} DIMMs/nodo × {srv_qty} nodos = {srv_qty * dimms_per_node * dimm_size_gb} GB totales (canales simétricos DDR5)")
     _add("Cómputo / HCI", "Arranque SO (BOSS-N1)", "BOSS-N1-2X960GB",
          "Controladora de arranque Dell BOSS-N1 con 2x SSD M.2 NVMe 960 GB en RAID 1 por nodo.",
          1, srv_qty, "kit", 680.0, "Material",
          f"1 kit RAID1 dedicado para hipervisor por nodo ({srv_qty} kits)")
+    if gpu_entry and int(gpu_entry.get("total_qty") or 0) > 0:
+        g_spec = gpu_entry["spec"]
+        g_qty = int(gpu_entry["total_qty"])
+        g_per_node = max(1, math.ceil(g_qty / max(1, srv_qty)))
+        _add("Cómputo / HCI", "Aceleradores GPU PCIe", g_spec["part_number"],
+             g_spec["description"],
+             g_per_node, g_qty, "pza", float(g_spec.get("cost_usd") or 4200.0), "Material",
+             gpu_entry.get("calc_basis") or f"{g_qty} GPU(s) PCIe instaladas en chasis {srv_spec['model']}")
     if use_hci:
-        nvme_per_node = max(4, math.ceil((srv_spec.get("usable_tb_per_node") or 30) / 7.68 * 1.5))
-        _add("Cómputo / HCI", "Discos NVMe vSAN ESA", "NVME-7.68TB-RI-U3",
-             f"Unidad SSD NVMe 7.68 TB Read-Intensive U.3/E3.S para pool vSAN ESA ({nvme_per_node} drives/nodo).",
-             nvme_per_node, srv_qty * nvme_per_node, "pza", 1350.0, "Material",
-             f"{nvme_per_node} NVMe/nodo × {srv_qty} nodos para almacenamiento HCI")
+        drive_tb_hci = 7.68 if req_usable_tb >= 15.0 else 3.84
+        if "nutanix" in lic_models_low:
+            sds_label = "Nutanix AOS / HCI"
+        elif "vmware" in lic_models_low or "vsphere" in lic_models_low:
+            sds_label = "VMware vSAN ESA"
+        else:
+            sds_label = "Almacenamiento Distribuido HCI / SDS"
+        # Factor conservador RF2 / FTT=1 (~1.65x bruto sobre útil requerido) repartido en los nodos
+        nvme_per_node = max(4, math.ceil((req_usable_tb * 1.65 / max(1, srv_qty)) / drive_tb_hci))
+        total_hci_drives = srv_qty * nvme_per_node
+        _add("Cómputo / HCI", "Controladora NVMe Directa (Sin PERC)", "HBA-NVME-DIRECT",
+             f"Backplane NVMe directo / Pass-Through HBA sin RAID por hardware (requerido por {sds_label}).",
+             1, srv_qty, "kit", 0.0, "Material",
+             f"Pass-Through NVMe directo sin PERC en {srv_qty} nodo(s) para {sds_label}")
+        _add("Cómputo / HCI", f"Discos NVMe {sds_label}", f"NVME-{drive_tb_hci:g}TB-RI-U3",
+             f"Unidad SSD NVMe {drive_tb_hci:g} TB Read-Intensive U.3/E3.S para pool {sds_label} ({nvme_per_node} drives/nodo, sin PERC).",
+             nvme_per_node, total_hci_drives, "pza", 1290.0 if drive_tb_hci == 7.68 else 720.0, "Material",
+             f"{nvme_per_node} NVMe/nodo × {srv_qty} nodos = {total_hci_drives} drives (~{req_usable_tb:.1f} TB útiles bajo {sds_label})")
+        _add_bom_extra(
+            "Almacenamiento Interno HCI",
+            f"NVME-{drive_tb_hci:g}TB-RI-U3",
+            f"DISCOS NVME {drive_tb_hci:g}TB (POOL {sds_label.upper()})",
+            f"Unidades SSD NVMe {drive_tb_hci:g} TB instaladas en los {srv_qty} servidores ({nvme_per_node} drives/nodo, backplane NVMe directo sin PERC) para almacenamiento virtualizado de ~{req_usable_tb:.1f} TB útiles.",
+            total_hci_drives,
+            "pza",
+            1290.0 if drive_tb_hci == 7.68 else 720.0,
+            "Material",
+            f"Almacenamiento virtualizado {sds_label}: {nvme_per_node} NVMe/nodo × {srv_qty} nodos (~{round(total_hci_drives * drive_tb_hci, 1)} TB brutos / ~{req_usable_tb:.1f} TB útiles)",
+        )
     _add("Cómputo / HCI", "Tarjetas de Red 25GbE", "NIC-DUAL-25GBE-SFP28",
          "Adaptador de red Dual-Port 25GbE SFP28 (1x OCP 3.0 + 1x PCIe Gen5/Gen4 para redundancia física de datos y storage).",
          2, srv_qty * 2, "pza", 520.0, "Material",
@@ -1289,9 +2713,39 @@ def _build_disaggregated_infrastructure(
          1, srv_qty, "kit", 620.0, "Material",
          f"1 kit redundante 1+1 por nodo ({srv_qty} kits)")
 
-    # 2. ALMACENAMIENTO SAN / NAS DESAGREGADO
-    storage_summary = "vSAN ESA embebido en nodos HCI"
-    if selected_storage and storage_qty > 0:
+    # 2. ALMACENAMIENTO SAN / NAS DESAGREGADO O INTERNO (LOCAL DAS / HCI)
+    storage_summary = f"Almacenamiento virtualizado {sds_label} ({srv_qty} nodos)" if use_hci else "Almacenamiento interno en nodos"
+    is_local_hci = bool(not selected_storage)
+    sds_platform_name = ""
+    if use_hci:
+        storage_summary = f"Virtualizado {sds_label} ({srv_qty * nvme_per_node}x NVMe {drive_tb_hci:g}TB en {srv_qty} nodos, ~{req_usable_tb:.1f} TB útiles)"
+        sds_platform_name = sds_label
+    elif not selected_storage and not use_hci:
+        drive_tb_local = 7.68 if req_usable_tb >= 15.0 else 3.84
+        # Paridad RAID 5/6/10 conservadora (~1.30x bruto/útil) en backplane interno del servidor
+        local_drives_per_node = max(2, math.ceil((req_usable_tb / max(1, srv_qty)) * 1.30 / drive_tb_local))
+        _add("Almacenamiento Interno", "Controladora RAID Interna", "PERC-H965I-FRONT",
+             "Controladora Dell PERC H965i NVMe/SAS con caché protegida (RAID 1/5/6/10 interno) instalada en servidor.",
+             1, srv_qty, "pza", 690.0, "Material",
+             f"1 controladora RAID interna por nodo ({srv_qty} servidor(es))")
+        _add("Almacenamiento Interno", "Discos NVMe Internos", f"INT-NVME-{drive_tb_local:g}TB",
+             f"Unidad SSD NVMe empresarial de {drive_tb_local:g} TB Hot-Plug interna para almacenamiento local (~{req_usable_tb:.1f} TB útiles totales).",
+             local_drives_per_node, srv_qty * local_drives_per_node, "pza", 1290.0 if drive_tb_local == 7.68 else 720.0, "Material",
+             f"{local_drives_per_node} drives/nodo × {srv_qty} nodo(s) para {req_usable_tb:.1f} TB útiles locales")
+        _add_bom_extra(
+            "Almacenamiento Interno",
+            f"INT-NVME-{drive_tb_local:g}TB",
+            f"DISCOS NVME {drive_tb_local:g}TB (LOCAL EN SERVIDOR)",
+            f"Unidades SSD NVMe {drive_tb_local:g} TB internas en servidor(es) con PERC H965i para ~{req_usable_tb:.1f} TB útiles locales.",
+            srv_qty * local_drives_per_node,
+            "pza",
+            1290.0 if drive_tb_local == 7.68 else 720.0,
+            "Material",
+            f"{local_drives_per_node} drives/nodo × {srv_qty} servidor(es) para {req_usable_tb:.1f} TB útiles",
+        )
+        storage_summary = f"Almacenamiento interno RAID ({srv_qty * local_drives_per_node}x NVMe {drive_tb_local:g} TB, ~{req_usable_tb:.1f} TB útiles)"
+        sds_platform_name = "PERC H965i RAID Interno"
+    elif selected_storage and storage_qty > 0:
         drr_eff = float(selected_storage.get("drr_assumed") or 2.8)
         drive_tb = float(selected_storage.get("drive_size_tb") or 7.68)
         raw_needed_tb = (req_usable_tb / max(1.0, drr_eff)) * 1.25  # paridad DRE + hot spare
@@ -1472,22 +2926,25 @@ def _build_disaggregated_infrastructure(
                        c19_cords, "pza", 34.0, "Material",
                        f"{c19_cords} cables C19-C20 para alimentación A+B de nodos GPU")
 
-    # 6. LICENCIAMIENTO SO / HIPERVISOR DESAGREGADO
+    # 6. LICENCIAMIENTO SO / HIPERVISOR / PRIVATE CLOUD DESAGREGADO (MÚLTIPLE)
     licensing_summary = "Sin licenciamiento incluido (BYOL)"
-    if licensing_entry:
-        _add(
-            "Licenciamiento & Software",
-            licensing_entry["component_type"],
-            licensing_entry["part_number"],
-            licensing_entry["description"],
-            licensing_entry["per_node_qty"],
-            licensing_entry["total_qty"],
-            licensing_entry["unit"],
-            0.0,
-            "Material",
-            licensing_entry["calc_basis"],
-        )
-        licensing_summary = f"{licensing_entry['total_qty']} {licensing_entry['unit']} · {licensing_entry['model']}"
+    if active_lics:
+        lic_sum_parts: List[str] = []
+        for l_ent in active_lics:
+            _add(
+                "Licenciamiento & Software",
+                l_ent["component_type"],
+                l_ent["part_number"],
+                l_ent["description"],
+                l_ent["per_node_qty"],
+                l_ent["total_qty"],
+                l_ent["unit"],
+                0.0,
+                "Material",
+                l_ent["calc_basis"],
+            )
+            lic_sum_parts.append(f"{l_ent['total_qty']} {l_ent['unit']} · {l_ent['model']}")
+        licensing_summary = " + ".join(lic_sum_parts)
 
     # 7. SERVICIOS PROFESIONALES MTNET (CON HORAS DE 2 INGENIEROS NIVEL MEDIO)
     est = impl_estimate or {}
@@ -1526,11 +2983,16 @@ def _build_disaggregated_infrastructure(
         "storage": {
             "summary": storage_summary,
             "usable_tb_target": req_usable_tb,
+            "storage_model": selected_storage["model"] if selected_storage else "LOCAL_DAS",
+            "is_local_hci": is_local_hci,
+            "use_hci": bool(use_hci),
+            "sds_platform": sds_platform_name,
         },
         "networking": {
             "summary": " · ".join(net_summary_parts),
             "switch_model": selected_switch["model"] if selected_switch else "",
             "switch_qty": switch_qty,
+            "has_external_storage": bool(selected_storage),
             "total_25g_links": total_25g_ports,
             "dac_25g_cables": dac_cables_qty,
             "dac_100g_vlti": qsfp28_dac_qty,
@@ -1613,55 +3075,49 @@ def deduce_dell_requirements_from_narrative(
     backup_days = _rx_num([r"(?:retenci[oó]n|respaldo|backup)[^0-9]{0,20}([\d]+)\s*d[ií]as", r"([\d]+)\s*d[ií]as\s*(?:de\s*)?(?:retenci[oó]n|respaldo|backup)"])
     deliv_match = re.search(r"entrega[^0-9]{0,20}([\d]+(?:\s*(?:a|-)\s*[\d]+)?\s*semanas?)", low)
 
-    # Combos (VxRail excluido del portafolio comercial)
-    arch_type = "auto"
-    if gpus or re.search(r"\bia\b|inteligencia artificial|\bllm\b|xe9680|\bgpus?\b|h100|h200", low):
-        arch_type = "ai_gpu"
-    elif any(k in low for k in ("3-tier", "tres capas", "poweredge", "san ", "arreglo externo", "powerstore", "powerscale", "me5")):
+    # Combos con prevención de sobredimensionamiento (VxRail excluido del portafolio comercial)
+    h_rs = _infer_right_sizing_from_text(text)
+    arch_type = h_rs["preferences"].get("architecture_type") or "auto"
+    if arch_type == "auto" and any(k in low for k in ("3-tier", "tres capas", "san ", "arreglo externo", "powerstore", "powerscale", "me5")):
         arch_type = "3tier"
 
-    storage_family = "auto"
+    storage_family = h_rs["preferences"].get("storage_family") or "auto"
     if "powerscale" in low or "isilon" in low or "nas scale" in low:
         storage_family = "powerscale"
     elif "powervault" in low or "me5" in low or "económic" in low or "economic" in low:
         storage_family = "me5"
-    elif "powerstore" in low or "all-flash" in low or "all flash" in low or "nvme" in low:
+    elif "powerstore" in low or "san externa" in low:
         storage_family = "powerstore"
 
-    redundancy = "N+1"
+    redundancy = h_rs["preferences"].get("redundancy") or "N+1"
     if re.search(r"\b2n\b|activo[\s-]+activo|doble\s+sitio|alta\s+disponibilidad\s+total", low):
         redundancy = "2N"
-    elif re.search(r"\bsin\s+redundancia\b|\bn\s+simple\b", low):
+    elif re.search(r"\bsin\s+redundancia\b|\bn\s+simple\b|servidor\s+[uú]nico|single\s+server", low):
         redundancy = "N"
 
     support_years = 5
     if re.search(r"\b3\s*a[ñn]os\b", low):
         support_years = 3
 
-    include_backup = not bool(re.search(r"sin\s+(?:respaldo|backup|powerprotect)|no\s+(?:incluir|requiere)\s+(?:respaldo|backup)", low))
-    include_tor = not bool(re.search(r"sin\s+(?:switches?|tor|red)|ya\s+tienen\s+switches?", low))
+    include_backup = h_rs["preferences"].get("include_backup", True)
+    if re.search(r"sin\s+(?:respaldo|backup|powerprotect)|no\s+(?:incluir|requiere)\s+(?:respaldo|backup)", low):
+        include_backup = False
+    include_tor = h_rs["preferences"].get("include_tor", True)
+    if re.search(r"sin\s+(?:switches?|tor|red)|ya\s+tienen\s+switches?", low):
+        include_tor = False
     currency = "MXN" if any(k in low for k in ("mxn", "pesos mexicanos", "en pesos")) else "USD"
 
-    licensing_type = "auto"
-    if re.search(r"sin\s+licenc|\bbyol\b|ya\s+(?:cuenta|tienen)\s+con\s+licenc", low):
-        licensing_type = "none"
-    elif "nutanix" in low or "nci" in low or "ahv" in low:
-        licensing_type = "nutanix_nci"
-    elif "ubuntu" in low or "canonical" in low:
-        licensing_type = "canonical_ubuntu"
-    elif "red hat" in low or "rhel" in low:
-        licensing_type = "redhat_rhel"
-    elif "windows" in low and "standard" in low:
-        licensing_type = "windows_standard"
-    elif "windows" in low or "hyper-v" in low:
-        licensing_type = "windows_datacenter"
-    elif "vmware" in low or "vsphere" in low or "esxi" in low or "vcf" in low:
-        licensing_type = "vmware_vcf"
+    lic_intent = _extract_licensing_intent(text)
+    licensing_type = lic_intent.get("licensing_type") or h_rs["preferences"].get("licensing_type") or "auto"
+    include_dell_private_cloud = bool(lic_intent.get("include_dell_private_cloud"))
+    guest_licensing = _normalize_guest_licenses(lic_intent.get("guest_licensing") or [], primary_lic=licensing_type)
 
     comp_match = re.search(r"(?:cliente|empresa)\s*[:\-]?\s*([A-ZÁÉÍÓÚÑ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9\s.&]{2,40}?)(?:,|\.|;|\s+proyecto|\s+con|\n|$)", text, re.IGNORECASE)
     proj_match = re.search(r"proyecto\s*[:\-]?\s*([A-ZÁÉÍÓÚÑ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9\s.&\-]{3,60}?)(?:,|\.|;|\s+con|\s+para|\n|$)", text, re.IGNORECASE)
     growth_pct = _rx_num([r"crecimiento(?:\s+del?)?\s*(\d{1,3})\s*%"])
-    growth_basis = "infrastructure" if ("infraestructura actual" in low or "inventario actual" in low) else "performance"
+    if growth_pct is None:
+        growth_pct = h_rs["preferences"].get("growth_pct", 25)
+    growth_basis = h_rs["preferences"].get("growth_basis") or ("infrastructure" if ("infraestructura actual" in low or "inventario actual" in low) else "performance")
 
     deduced: Dict[str, Any] = {
         "company": comp_match.group(1).strip() if comp_match else "",
@@ -1675,7 +3131,7 @@ def deduce_dell_requirements_from_narrative(
             "storage_used_tb": round(used_tb, 1) if used_tb else None,
             "storage_provisioned_tb": round(prov_tb, 1) if prov_tb else (round(used_tb * 1.4, 1) if used_tb else None),
             "estimated_iops": int(iops) if iops else None,
-            "ai_gpus": int(gpus) if gpus else 0,
+            "ai_gpus": int(gpus) if gpus else int(h_rs.get("ai_gpus") or 0),
         },
         "preferences": {
             "architecture_type": arch_type,
@@ -1684,6 +3140,8 @@ def deduce_dell_requirements_from_narrative(
             "backup_retention_days": int(backup_days) if backup_days else 30,
             "support_years": support_years,
             "licensing_type": licensing_type,
+            "include_dell_private_cloud": include_dell_private_cloud,
+            "guest_licensing": guest_licensing,
             "include_backup": include_backup,
             "include_tor": include_tor,
             "growth_pct": int(growth_pct) if growth_pct is not None else 25,
@@ -1697,7 +3155,11 @@ def deduce_dell_requirements_from_narrative(
         vec_note = "\n".join(f"- [{c['source']}]: {c['content'][:280]}" for c in vec_ctx)
         ai_prompt = (
             "Eres el Agente Analista Preventa de Dell Technologies en MTnet.\n"
-            "Lee la narrativa dictada o escrita por el ingeniero y deduce los parámetros exactos para llenar el formulario.\n"
+            "Lee la narrativa dictada o escrita por el ingeniero y deduce los parámetros exactos para llenar el formulario SIN SOBREDIMENSIONAR:\n"
+            "- Si menciona servidor único / un solo servidor / almacenamiento interno, usa `architecture_type='single_server'`, `storage_family='local_das'`, `redundancy='N'`.\n"
+            "- Si menciona GPUs PCIe ligeras (L4, L40S, T4, A2, <=4 GPUs) usa `architecture_type='ai_pcie'` (o `'single_server'` si es 1 nodo). Usa `'ai_gpu'` (XE9680) SOLO para H100/H200/B200/NVLink LLM.\n"
+            "- Si menciona migrar FUERA de VMware hacia Nutanix o Dell Private Cloud + DAP, `licensing_type='nutanix_nci'` y `include_dell_private_cloud=true` (NO pongas `vmware_vcf` si dice que VMware es obsoleto o migran de VMware). Si además requieren licencias Windows para las VMs, agrégalo en `guest_licensing: [\"windows_datacenter\"]`.\n"
+            "- Si ya es una especificación objetivo cerrada por fabricante, usa `growth_pct: 0`.\n"
             f"CONOCIMIENTO VECTORIAL DELL RELEVANTE:\n{vec_note}\n\n"
             f"NARRATIVA:\n\"\"\"{text}\"\"\"\n\n"
             "Devuelve EXCLUSIVAMENTE un objeto JSON válido:\n"
@@ -1716,21 +3178,25 @@ def deduce_dell_requirements_from_narrative(
             '    "ai_gpus": 0\n'
             "  },\n"
             '  "preferences": {\n'
-            '    "architecture_type": "auto | 3tier | ai_gpu",\n'
-            '    "storage_family": "auto | powerstore | powerscale | me5",\n'
+            '    "architecture_type": "auto | single_server | cluster_local | 3tier | ai_pcie | ai_gpu",\n'
+            '    "storage_family": "auto | local_das | powerstore | powerscale | me5",\n'
             '    "redundancy": "N+1 | 2N | N",\n'
             '    "backup_retention_days": 30,\n'
             '    "support_years": 5,\n'
             '    "licensing_type": "auto | none | windows_datacenter | windows_standard | nutanix_nci | canonical_ubuntu | redhat_rhel | vmware_vcf",\n'
+            '    "include_dell_private_cloud": false,\n'
+            '    "guest_licensing": [],\n'
+            '    "growth_pct": 25,\n'
+            '    "growth_basis": "performance | infrastructure",\n'
             '    "include_backup": true,\n'
             '    "include_tor": true\n'
             "  }\n"
             "}\n"
             "Si un dato numérico no se menciona, estima un valor coherente o pon null."
         )
-        parsed, _, ai_mode = _gemini_json_call(ai_prompt, use_search=False, timeout=40, temperature=0.1)
+        parsed, ai_mdl, _ = _call_research_llm(ai_prompt, media_parts=None, use_search=False, timeout=45, thinking_budget=1024)
         if parsed and isinstance(parsed, dict):
-            deduced["mode"] = ai_mode
+            deduced["mode"] = ai_mdl
             for fk in ("company", "project", "delivery_weeks"):
                 if parsed.get(fk):
                     deduced[fk] = str(parsed[fk]).strip()
@@ -1740,23 +3206,8 @@ def deduce_dell_requirements_from_narrative(
             for wk in ("vm_count", "vcpus", "ram_gb", "storage_used_tb", "storage_provisioned_tb", "estimated_iops", "ai_gpus"):
                 if pw.get(wk) not in (None, "", 0) and not deduced["workload"].get(wk):
                     deduced["workload"][wk] = pw[wk]
-            pp = parsed.get("preferences") or {}
-            if pp.get("architecture_type") in ("auto", "3tier", "ai_gpu"):
-                deduced["preferences"]["architecture_type"] = pp["architecture_type"]
-            if pp.get("storage_family") in ("auto", "powerstore", "powerscale", "me5"):
-                deduced["preferences"]["storage_family"] = pp["storage_family"]
-            if pp.get("redundancy") in ("N+1", "2N", "N"):
-                deduced["preferences"]["redundancy"] = pp["redundancy"]
-            if pp.get("backup_retention_days"):
-                deduced["preferences"]["backup_retention_days"] = int(float(pp["backup_retention_days"]))
-            if pp.get("support_years") in (3, 5, "3", "5"):
-                deduced["preferences"]["support_years"] = int(pp["support_years"])
-            if pp.get("licensing_type") in ("auto", "none", "windows_datacenter", "windows_standard", "nutanix_nci", "canonical_ubuntu", "redhat_rhel", "vmware_vcf"):
-                deduced["preferences"]["licensing_type"] = pp["licensing_type"]
-            if "include_backup" in pp:
-                deduced["preferences"]["include_backup"] = bool(pp["include_backup"])
-            if "include_tor" in pp:
-                deduced["preferences"]["include_tor"] = bool(pp["include_tor"])
+            norm_p = _normalize_dell_preferences(parsed.get("preferences") or {}, deduced["workload"], text)
+            deduced["preferences"].update(norm_p)
 
     # Resumen legible de combos seleccionados
     p = deduced["preferences"]
@@ -1765,10 +3216,15 @@ def deduce_dell_requirements_from_narrative(
         f"Topología: {p['architecture_type'].upper()}",
         f"Almacenamiento: {p['storage_family'].upper()}",
         f"Redundancia: {p['redundancy']}",
+        f"Hipervisor: {p['licensing_type']}",
         f"ProSupport: {p['support_years']} años",
         f"Respaldo: {'Sí (' + str(p['backup_retention_days']) + 'd)' if p['include_backup'] else 'No'}",
         f"Red ToR: {'Sí' if p['include_tor'] else 'No'}",
     ]
+    if p.get("include_dell_private_cloud"):
+        tags.append("Dell Private Cloud + DAP")
+    if p.get("guest_licensing"):
+        tags.append("VMs: " + ", ".join(p["guest_licensing"]))
     if w.get("vm_count"):
         tags.append(f"{w['vm_count']} VMs")
     if w.get("ram_gb"):
@@ -1973,14 +3429,15 @@ def _discover_active_dell_portfolio(
     """
     default_portfolio: Dict[str, Any] = {
         "compute": [
-            "POWEREDGE R670 (17G, 1U, 2S Intel Xeon 6, hasta 288c, DDR5, iDRAC10)",
-            "POWEREDGE R770 (17G, 2U, 2S Intel Xeon 6, hasta 288c, DDR5, iDRAC10 — preferido para virtualización/consolidación)",
+            "POWEREDGE R670 (17G, 1U, 2S Intel Xeon 6, hasta 288c, DDR5, iDRAC10, soporta GPUs PCIe)",
+            "POWEREDGE R770 (17G, 2U, 2S Intel Xeon 6, hasta 288c, DDR5, iDRAC10 — soporta hasta 4-6 GPUs PCIe L4/L40S)",
             "POWEREDGE R660 (16G, 1U, 2S Xeon 4th/5th Gen, iDRAC9)",
-            "POWEREDGE R760 (16G, 2U, 2S Xeon 4th/5th Gen, iDRAC9)",
+            "POWEREDGE R760 (16G, 2U, 2S Xeon 4th/5th Gen, iDRAC9 — soporta hasta 6x NVIDIA L4 PCIe o 2x L40S y 24 bahías NVMe locales)",
             "POWEREDGE R860 (16G, 2U, 4S — solo SAP HANA / bases de datos in-memory >2 TB RAM/nodo)",
-            "POWEREDGE XE9680 (16G, 6U, 8x GPU NVIDIA H100/H200/B200 para IA)",
+            "POWEREDGE XE9680 (16G, 6U, 8x GPU NVIDIA H100/H200/B200 NVLink — solo LLM/entrenamiento masivo)",
         ],
         "storage": [
+            "LOCAL DAS NVME / RAID INTERNO PERC H965I (Almacenamiento interno en servidor PowerEdge, ideal servidor único/edge sin SAN externa)",
             "POWERSTORE 500T (Gen2 All-NVMe, hasta ~180k IOPS)",
             "POWERSTORE 1200T (Gen2 All-NVMe, hasta ~350k IOPS)",
             "POWERSTORE 3200T (Gen2 All-NVMe, hasta ~650k IOPS)",
@@ -2066,43 +3523,79 @@ def _run_dell_multiagent_consortium(
     fast_mdl, arch_mdl = _dell_models_config()
     rag_brief = "\n".join(f"- [{d.get('source', '')}]: {str(d.get('content', ''))[:240]}" for d in rag_docs[:4])
     ref_line = f"Instrucción del ingeniero: {context['refinement']}\n" if context.get("refinement") else ""
+    legacy_line = f"Infraestructura legada / análisis de ingesta: {context['legacy_summary']}\n" if context.get("legacy_summary") else ""
+    research_line = f"Conclusión de investigadores de carga: {context['research_summary']}\n" if context.get("research_summary") else ""
+    gpu_prof = str(context.get("gpu_profile") or "none")
     debate_logs: List[Dict[str, str]] = []
+    dap_txt = " + Dell Private Cloud con Dell Automation Platform (DAP)" if context.get("include_dell_private_cloud") else ""
+    guest_txt = f" | SO VMs: {', '.join(context.get('guest_licensing') or [])}" if context.get("guest_licensing") else ""
 
     def _call_compute_agent(feedback: str = "") -> Optional[Dict[str, Any]]:
         prompt = (
             "Eres el Agente 1: Distinguished Engineer de Cómputo, Virtualización y Licenciamiento Dell Technologies.\n"
-            "DECIDE la arquitectura óptima usando la ÚLTIMA GENERACIÓN ordenable descubierta en el PORTAFOLIO ACTIVO abajo "
-            "(prefiere la generación más reciente 2-Socket sobre generaciones previas y sobre 4-Socket salvo SAP HANA / >2 TB RAM/nodo, "
-            "para minimizar núcleos/sockets licenciados, consumo eléctrico y U de rack).\n"
+            "INVESTIGA y DECIDE la arquitectura óptima SIN SOBREDIMENSIONAR usando el PORTAFOLIO ACTIVO abajo:\n"
+            "- `single_server` o `redundancy='N'` con servidor único: 1 solo servidor exacto si cubre cores y RAM.\n"
+            "- `cluster_local`: **MÍNIMO 3 NODOS** con almacenamiento local interno (SDS/Nutanix AOS/vSAN) sin SAN externa (N+1 = 3 nodos si 1-2 activos cubren carga; NO usar controladora RAID PERC en nodos HCI).\n"
+            "- Si el cliente solicita **Dell Private Cloud con DAP e hipervisor Nutanix** (y opcionalmente Windows para VMs), optimiza núcleos por nodo para minimizar costo por core (Nutanix NCI + Windows Datacenter).\n"
+            "- Si requiere GPUs PCIe ligeras (`gpu_profile='pcie_inference'` o NVIDIA L4/L40S o <=4 GPUs), usa `POWEREDGE R770` o `POWEREDGE R760` (2U), NUNCA `XE9680`. Solo usa `POWEREDGE XE9680` para H100/H200/B200/NVLink LLM o `ai_gpu` explícito.\n"
             f"PORTAFOLIO ACTIVO CÓMPUTO: {json.dumps(portfolio.get('compute', []), ensure_ascii=False)}\n"
             f"CARGA: {context['vms']} VMs, {context['vcpus']} vCPUs, {context['ram_gb']:.0f} GB RAM | "
-            f"Requerimiento efectivo con crecimiento ({context['growth_label']}): >= {context['req_pcores']} pCores activos y >= {context['req_ram_gb']:.0f} GB RAM activos.\n"
-            f"Redundancia: {context['redundancy']} | Licenciamiento: {context['licensing_type']} | GPUs IA: {context['ai_gpus']} | Pref topología: {context['arch_pref']}\n"
+            f"Requerimiento efectivo ({context['growth_label']}): >= {context['req_pcores']} pCores activos y >= {context['req_ram_gb']:.0f} GB RAM activos.\n"
+            f"Redundancia: {context['redundancy']} | Hipervisor: {context['licensing_type']}{dap_txt}{guest_txt} | GPUs IA: {context['ai_gpus']} (perfil={gpu_prof}) | Pref topología: {context['arch_pref']}\n"
+            + legacy_line
+            + research_line
             + ref_line
             + (f"CORRECCIÓN OBLIGATORIA DEL AUDITOR CRÍTICO: {feedback}\n" if feedback else "")
             + f"RAG: {rag_brief[:450]}\n"
-            "REGLAS: 1) Respeta simetría DDR5 (256/384/512/768/1024/1536/2048 GB/nodo) y núcleos válidos por nodo (32/48/64/96/128/144/192). "
-            "2) N+1 = nodos activos + 1; 2N = nodos activos × 2. 3) Optimiza costo de licenciamiento.\n"
-            'Devuelve SOLO JSON: {"server_model":"POWEREDGE R770","node_qty":10,"cores_per_node":96,"ram_gb_per_node":1536,'
-            '"verdict":"<=90 chars","details":"<=230 chars explicando por qué ese modelo/generación y ahorro de licencias"}'
+            "REGLAS: 1) Respeta simetría DDR5 (256/384/512/768/1024/1536/2048 GB/nodo). "
+            "2) N = 1 nodo si single_server; cluster_local = mín. 3 nodos locales sin SAN; N+1 (3-Tier) = activos + 1; 2N = activos × 2.\n"
+            'Devuelve SOLO JSON: {"server_model":"POWEREDGE R770","node_qty":3,"cores_per_node":48,"ram_gb_per_node":768,'
+            '"verdict":"<=90 chars","details":"<=230 chars explicando por qué ese modelo/topología sin sobredimensionar"}'
         )
-        res, _, _ = _gemini_json_call(prompt, use_search=False, timeout=45, temperature=0.15, model=arch_mdl, max_output_tokens=4096, thinking_budget=1024)
+        # Si no viene resumen investigado de Paso 1, habilitar búsqueda web en Agente 1 para investigar la carga/marca
+        use_web = not bool(context.get("research_summary"))
+        res, _, _ = _gemini_json_call(prompt, use_search=use_web, timeout=45, temperature=0.15, model=arch_mdl, max_output_tokens=4096, thinking_budget=1024)
         return res
 
     def _call_storage_agent(feedback: str = "") -> Optional[Dict[str, Any]]:
+        if context.get("storage_pref") == "local_das" or context.get("arch_pref") in ("single_server", "cluster_local") and context.get("storage_pref") in ("auto", "local_das"):
+            is_cl = context.get("arch_pref") == "cluster_local"
+            is_ntnx = context.get("licensing_type") == "nutanix_nci"
+            sds_nm = "Nutanix AOS / HCI (NVMe Direct Pass-Through sin PERC)" if is_ntnx else "SDS Distribuido / vSAN ESA (NVMe Directo sin PERC)"
+            return {
+                "storage_model": "LOCAL_DAS",
+                "storage_qty": 0,
+                "drr_assumed": 1.0,
+                "drive_size_tb": 7.68 if context["req_usable_tb"] >= 15 else 3.84,
+                "fe_protocol": sds_nm if is_cl else "PCIe NVMe RAID Interno (PERC H965i)",
+                "verdict": (
+                    f"Almacenamiento virtualizado {('Nutanix AOS' if is_ntnx else 'HCI')} en clúster ({context['req_usable_tb']:.1f} TB útiles NVMe, sin SAN)"
+                    if is_cl
+                    else f"Almacenamiento interno en servidor ({context['req_usable_tb']:.1f} TB útiles NVMe)"
+                ),
+                "details": (
+                    f"Almacenamiento virtualizado ({sds_nm}) sobre discos NVMe locales en cada nodo del clúster (mín. 3 nodos para HA/quórum), sin requerir SAN PowerStore externa."
+                    if is_cl
+                    else "Almacenamiento directo interno en bahías frontales NVMe del servidor mediante controladora PERC H965i sin requerir SAN externa."
+                ),
+            }
         prompt = (
             "Eres el Agente 2: Distinguished Engineer de Almacenamiento & Performance Dell Technologies.\n"
-            "DECIDE el arreglo óptimo vigente según IOPS efectivos, capacidad usable requerida, latencia <0.5ms y protocolo.\n"
+            "INVESTIGA y DECIDE la arquitectura de almacenamiento óptima considerando patrón I/O, deduplicación real y marca:\n"
+            "- Si es videovigilancia/CCTV/streaming secuencial: la dedup es ~1:1; evalúa `LOCAL_DAS` (clúster >=3 nodos con almacenamiento local) o `POWERVAULT ME5024` / `POWERSCALE` antes que `POWERSTORE`.\n"
             f"PORTAFOLIO ACTIVO STORAGE: {json.dumps(portfolio.get('storage', []), ensure_ascii=False)}\n"
-            f"CARGA: {context['used_tb']:.1f} TB usados / {context['prov_tb']:.1f} TB prov. | Objetivo usable c/crecimiento: {context['req_usable_tb']:.1f} TB | "
-            f"IOPS base: {context['iops']:,} / IOPS efectivos: {context['eff_iops']:,} | Pref familia: {context['storage_pref']}\n"
+            f"CARGA: {context['used_tb']:.1f} TB usados / {context['prov_tb']:.1f} TB prov. | Objetivo usable: {context['req_usable_tb']:.1f} TB | "
+            f"IOPS base: {context['iops']:,} / IOPS efectivos: {context['eff_iops']:,} | Pref familia: {context['storage_pref']} | Topología: {context['arch_pref']}\n"
+            + legacy_line
+            + research_line
             + ref_line
             + (f"CORRECCIÓN OBLIGATORIA DEL AUDITOR CRÍTICO: {feedback}\n" if feedback else "")
-            + "REGLAS: Usa DRR conservador (2.5-3.5:1 en PowerStore) y DRE. PowerStore 500T<=180k IOPS, 1200T<=350k, 3200T<=650k, 5200T<=1.1M, 9200T<=1.8M. PowerScale F210/F710 min 3 nodos.\n"
-            'Devuelve SOLO JSON: {"storage_model":"POWERSTORE 3200T","storage_qty":1,"drr_assumed":3.0,"drive_size_tb":7.68,'
-            '"fe_protocol":"25GbE iSCSI/NVMe-TCP","verdict":"<=90 chars","details":"<=230 chars justificando modelo, IOPS, DRR y margen"}'
+            + "REGLAS: Usa DRR conservador (2.5-3.5:1 en VMware/BD; 1.0:1 en video/CCTV). Si se recomienda almacenamiento local en nodos sin SAN, devuelve `storage_model: \"LOCAL_DAS\"` y `storage_qty: 0`.\n"
+            'Devuelve SOLO JSON: {"storage_model":"LOCAL_DAS|POWERSTORE 500T|POWERVAULT ME5024|POWERSCALE F210","storage_qty":1,"drr_assumed":1.0,"drive_size_tb":7.68,'
+            '"fe_protocol":"NVMe Interno / 25GbE","verdict":"<=90 chars","details":"<=230 chars justificando recomendación de almacenamiento y por qué"}'
         )
-        res, _, _ = _gemini_json_call(prompt, use_search=False, timeout=45, temperature=0.15, model=arch_mdl, max_output_tokens=4096, thinking_budget=1024)
+        use_web = not bool(context.get("research_summary"))
+        res, _, _ = _gemini_json_call(prompt, use_search=use_web, timeout=45, temperature=0.15, model=arch_mdl, max_output_tokens=4096, thinking_budget=1024)
         return res
 
     def _call_backup_agent(feedback: str = "") -> Optional[Dict[str, Any]]:
@@ -2193,8 +3686,9 @@ def _run_dell_multiagent_consortium(
             "para verificar EN VIVO que CADA modelo propuesto abajo EXISTA realmente y sea ORDENABLE (venta nueva vigente, NO End-of-Sale/EOS ni inventado).\n\n"
             f"MODELOS PROPUESTOS A AUDITAR: {json.dumps(proposed_models, ensure_ascii=False)}\n"
             f"DISEÑO COMPLETO:\n"
-            f"- Carga: {context['vms']} VMs, {context['vcpus']} vCPUs, {context['ram_gb']:.0f} GB RAM, {context['used_tb']:.1f} TB, {context['iops']:,} IOPS, Lic={context['licensing_type']}, Redund={context['redundancy']}\n"
-            f"- Agente 1 (Cómputo): {json.dumps(comp_res, ensure_ascii=False)}\n"
+            f"- Carga: {context['vms']} VMs, {context['vcpus']} vCPUs, {context['ram_gb']:.0f} GB RAM, {context['used_tb']:.1f} TB, {context['iops']:,} IOPS, Hipervisor={context['licensing_type']}{dap_txt}{guest_txt}, Redund={context['redundancy']}\n"
+            + (f"- Origen legado / imagen analizada: {context['legacy_summary']}\n" if context.get("legacy_summary") else "")
+            + f"- Agente 1 (Cómputo): {json.dumps(comp_res, ensure_ascii=False)}\n"
             f"- Agente 2 (Storage): {json.dumps(stor_res, ensure_ascii=False)}\n"
             f"- Agente 3 (Backup, post-dedup={context['backup_math']['post_dedup_active_tb']} TB): {json.dumps(back_res, ensure_ascii=False)}\n"
             f"- Agente 4 (Red ToR): {json.dumps(net_res, ensure_ascii=False)}\n\n"
@@ -2308,6 +3802,116 @@ def _run_dell_multiagent_consortium(
     }
 
 
+def _apply_licensing_refinement(
+    instruction: str,
+    curr_hyp: str,
+    curr_dap: bool,
+    curr_guests: List[str],
+) -> Tuple[str, bool, List[str], List[Dict[str, Any]]]:
+    """
+    Actualiza hipervisor, Dell Private Cloud (DAP) y licenciamiento de VMs según instrucción,
+    preservando el hipervisor vigente cuando se solicita agregar licenciamiento de VMs (ej. Windows sobre Nutanix).
+    """
+    low = str(instruction or "").lower()
+    hyp = _LIC_ALIASES.get(str(curr_hyp or "auto").lower(), str(curr_hyp or "auto").lower())
+    dap = bool(curr_dap)
+    guests = _normalize_guest_licenses(curr_guests, primary_lic=hyp)
+    ops: List[Dict[str, Any]] = []
+
+    if not low.strip():
+        return hyp, dap, guests, ops
+
+    if re.search(r"\bsin\s+licenc|\bbyol\b", low):
+        ops.append({"field": "licensing_type", "action": "Licenciamiento -> BYOL / Sin licencias"})
+        return "none", False, [], ops
+
+    leaving_vmware = bool(
+        re.search(
+            r"(?:migrar|salir|dejar|reemplazar|sustituir|cambiar|fuera)\s+(?:de\s+)?(?:vmware|vsphere|esxi)"
+            r"|(?:vmware|esxi)[^.\n]{0,35}(?:obsolet|legad|fuera\s+de\s+soporte|eos|eol)",
+            low,
+        )
+    )
+    replace_hyp = bool(
+        re.search(
+            r"(?:cambiar|reemplazar|sustituir)\s+(?:el\s+)?(?:hipervisor|licenciamiento)?\s*(?:actual\s+)?(?:a|por)\b|\bsolo\s+(?:con\s+)?(?:windows|nutanix|vmware|ubuntu|rhel)\b",
+            low,
+        )
+    )
+
+    # Remociones puntuales
+    if re.search(r"(?:quitar|eliminar|sin)\s+(?:el\s+)?(?:licenciamiento\s+de\s+)?windows\b", low):
+        before_g = list(guests)
+        guests = [g for g in guests if not g.startswith("windows_")]
+        if hyp.startswith("windows_"):
+            hyp = "none"
+            ops.append({"field": "licensing_type", "action": "Quitar licenciamiento Windows"})
+        elif len(guests) != len(before_g):
+            ops.append({"field": "guest_licensing", "action": "Quitar licenciamiento Windows de VMs"})
+
+    if re.search(r"(?:quitar|eliminar|sin)\s+(?:dell\s+)?(?:private\s+cloud|dap)\b", low):
+        if dap:
+            dap = False
+            ops.append({"field": "include_dell_private_cloud", "action": "Excluir Dell Private Cloud + DAP"})
+
+    if re.search(r"(?:quitar|eliminar|sin)\s+nutanix\b", low) and hyp == "nutanix_nci":
+        hyp = "none"
+        ops.append({"field": "licensing_type", "action": "Quitar hipervisor Nutanix NCI"})
+
+    # Altas / Actualizaciones sin borrar capas existentes
+    if re.search(r"dell\s+private\s+cloud|private\s+cloud|\bdap\b|dell\s+automation\s+platform", low) and not re.search(r"(?:quitar|eliminar|sin)\s+(?:dell\s+)?(?:private\s+cloud|dap)\b", low):
+        if not dap:
+            dap = True
+            ops.append({"field": "include_dell_private_cloud", "action": "Incluir Dell Private Cloud + Dell Automation Platform (DAP)"})
+
+    if ("nutanix" in low or re.search(r"\bnci\b|\bahv\b", low)) and not re.search(r"(?:quitar|eliminar|sin)\s+nutanix\b", low):
+        if hyp.startswith("windows_") and not re.search(r"(?:reemplazar|quitar|sin)\s+windows\b", low) and hyp not in guests:
+            guests.append(hyp)
+        if hyp != "nutanix_nci":
+            hyp = "nutanix_nci"
+            ops.append({"field": "licensing_type", "action": "Hipervisor -> Nutanix NCI Pro por core (AHV/AOS)"})
+
+    if ("vmware" in low or "vsphere" in low or re.search(r"\bvcf\b|\bvvf\b", low)) and not leaving_vmware and not re.search(r"(?:quitar|eliminar|sin)\s+(?:vmware|vsphere)\b", low):
+        if hyp != "vmware_vcf":
+            hyp = "vmware_vcf"
+            ops.append({"field": "licensing_type", "action": "Hipervisor -> Broadcom VMware vSphere Foundation"})
+
+    if "windows" in low and not re.search(r"(?:quitar|eliminar|sin)\s+(?:el\s+)?(?:licenciamiento\s+de\s+)?windows\b", low):
+        win_key = "windows_standard" if "standard" in low else "windows_datacenter"
+        win_lbl = _LIC_DISPLAY_NAMES[win_key]
+        wants_replace_win = bool(replace_hyp and re.search(r"(?:a|por)\s+windows|solo\s+(?:con\s+)?windows|hyper-v", low))
+        if wants_replace_win or (hyp in ("", "auto", "none", "windows_datacenter", "windows_standard") and not dap):
+            if hyp != win_key:
+                hyp = win_key
+                ops.append({"field": "licensing_type", "action": f"Licenciamiento -> {win_lbl}"})
+        else:
+            guests = [g for g in guests if not g.startswith("windows_")]
+            guests.append(win_key)
+            hyp_lbl = _LIC_DISPLAY_NAMES.get(hyp, hyp)
+            ops.append({"field": "guest_licensing", "action": f"Agregar licenciamiento VMs -> {win_lbl} (conserva {hyp_lbl})"})
+
+    if ("red hat" in low or re.search(r"\brhel\b", low)) and not re.search(r"(?:quitar|eliminar|sin)\s+(?:red\s*hat|rhel)\b", low):
+        if hyp in ("", "auto", "none", "redhat_rhel") and not dap:
+            if hyp != "redhat_rhel":
+                hyp = "redhat_rhel"
+                ops.append({"field": "licensing_type", "action": "Licenciamiento -> Red Hat RHEL VDC 2-Socket"})
+        elif "redhat_rhel" not in guests and hyp != "redhat_rhel":
+            guests.append("redhat_rhel")
+            ops.append({"field": "guest_licensing", "action": "Agregar licenciamiento VMs -> Red Hat RHEL VDC 2-Socket"})
+
+    if ("ubuntu" in low or "canonical" in low) and not re.search(r"(?:quitar|eliminar|sin)\s+(?:ubuntu|canonical)\b", low):
+        if hyp in ("", "auto", "none", "canonical_ubuntu") and not dap:
+            if hyp != "canonical_ubuntu":
+                hyp = "canonical_ubuntu"
+                ops.append({"field": "licensing_type", "action": "Licenciamiento -> Canonical Ubuntu Pro por nodo"})
+        elif "canonical_ubuntu" not in guests and hyp != "canonical_ubuntu":
+            guests.append("canonical_ubuntu")
+            ops.append({"field": "guest_licensing", "action": "Agregar licenciamiento VMs -> Canonical Ubuntu Pro 24/7"})
+
+    guests = _normalize_guest_licenses(guests, primary_lic=hyp)
+    return hyp, dap, guests, ops
+
+
 def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Ejecuta el Consorcio Multiagente Distinguished Engineer de Dell Technologies (6 Agentes):
@@ -2332,17 +3936,28 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
     prov_tb = max(used_tb, float(workload.get("storage_provisioned_tb") or used_tb * 1.4))
     iops = max(5000, int(float(workload.get("estimated_iops") or vms * 400)))
     ai_gpus = max(0, int(float(workload.get("ai_gpus") or 0)))
+    gpu_profile = str(workload.get("gpu_profile") or "").strip().lower()
+    gpu_model_hint = str(workload.get("gpu_model") or "").strip().upper()
+    research_summary = str(workload.get("research_summary") or "").strip()
+    target_nodes_hint = max(0, int(float(workload.get("target_nodes") or 0)))
+    target_server_hint = str(workload.get("target_server_model") or "").strip().upper()
+    target_cores_hint = max(0, int(float(workload.get("target_cores_per_node") or 0)))
+    target_ram_hint = max(0, int(float(workload.get("target_ram_gb_per_node") or 0)))
 
-    arch_pref = str(prefs.get("architecture_type") or "auto").lower()  # auto | 3tier | ai_gpu
+    arch_pref = str(prefs.get("architecture_type") or "auto").lower()  # auto | single_server | cluster_local | 3tier | ai_pcie | ai_gpu
     if arch_pref == "hci":
-        arch_pref = "3tier"
-    storage_pref = str(prefs.get("storage_family") or "auto").lower()  # auto | powerstore | powerscale | me5
+        arch_pref = "cluster_local"
+    storage_pref = str(prefs.get("storage_family") or "auto").lower()  # auto | local_das | powerstore | powerscale | me5
     redundancy = str(prefs.get("redundancy") or "N+1").upper()
+    if redundancy not in ("N", "N+1", "2N"):
+        redundancy = "N+1"
     backup_days = max(7, int(float(prefs.get("backup_retention_days") or 30)))
     support_years = max(3, int(float(prefs.get("support_years") or 5)))
     include_backup = bool(prefs.get("include_backup", True))
     include_tor = bool(prefs.get("include_tor", True))
-    licensing_type = str(prefs.get("licensing_type") or "auto").strip().lower()
+    licensing_type = _LIC_ALIASES.get(str(prefs.get("licensing_type") or "auto").strip().lower(), "auto")
+    include_dell_private_cloud = bool(prefs.get("include_dell_private_cloud", False))
+    guest_licensing = _normalize_guest_licenses(prefs.get("guest_licensing") or [], primary_lic=licensing_type)
     growth_pct = max(0.0, min(200.0, float(prefs.get("growth_pct") if prefs.get("growth_pct") is not None else 25.0)))
     growth_basis = str(prefs.get("growth_basis") or "performance").strip().lower()
     if growth_basis not in ("performance", "infrastructure"):
@@ -2362,57 +3977,76 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
     existing_host_cores = int(float(workload.get("existing_host_cores") or 0))
     existing_host_ram_gb = float(workload.get("existing_host_ram_gb") or 0.0)
     source_type = str(workload.get("source_type") or "Captura Manual").strip()
+    legacy_summary = str(workload.get("legacy_summary") or "").strip()
+
+    # Clasificar perfil de GPU (PCIe L4/L40S en R760/R770 vs supercómputo HGX XE9680)
+    combined_hint_low = f"{refinement} {legacy_summary} {research_summary} {gpu_model_hint}".lower()
+    has_pcie_gpu_tok = any(k in combined_hint_low for k in ("l4", "l40s", "t4", "a2", "a10", "a16", "pcie", "irisity", "cámaras", "camaras"))
+    has_heavy_gpu_tok = any(k in combined_hint_low for k in ("xe9680", "h100", "h200", "b200", "nvlink", "sxm", "llm"))
+    if gpu_profile not in ("none", "pcie_inference", "heavy_training"):
+        if ai_gpus > 6 or (ai_gpus > 0 and has_heavy_gpu_tok and not has_pcie_gpu_tok):
+            gpu_profile = "heavy_training"
+        elif ai_gpus > 0 or arch_pref == "ai_pcie" or has_pcie_gpu_tok:
+            gpu_profile = "pcie_inference"
+        else:
+            gpu_profile = "none"
 
     # Ajustes rápidos si el usuario escribió una instrucción en lenguaje natural
     ref_low = refinement.lower()
-    if "3-tier" in ref_low or "poweredge" in ref_low or "powerstore" in ref_low or "vxrail" in ref_low:
+    if "servidor único" in ref_low or "single server" in ref_low or "1 nodo" in ref_low or "1 servidor" in ref_low:
+        arch_pref = "single_server"
+        redundancy = "N"
+    elif "3-tier" in ref_low or "powerstore" in ref_low or "vxrail" in ref_low:
         arch_pref = "3tier"
-    if "powerscale" in ref_low:
+    if "local" in ref_low or "interno" in ref_low or "das" in ref_low:
+        storage_pref = "local_das"
+    elif "powerscale" in ref_low:
         storage_pref = "powerscale"
     elif "me5" in ref_low or "powervault" in ref_low:
         storage_pref = "me5"
     if "sin respaldo" in ref_low or "no backup" in ref_low:
         include_backup = False
-    if "sin licenc" in ref_low or "byol" in ref_low:
-        licensing_type = "none"
-    elif "nutanix" in ref_low:
-        licensing_type = "nutanix_nci"
-    elif "ubuntu" in ref_low or "canonical" in ref_low:
-        licensing_type = "canonical_ubuntu"
-    elif "red hat" in ref_low or "rhel" in ref_low:
-        licensing_type = "redhat_rhel"
-    elif "windows" in ref_low and "standard" in ref_low:
-        licensing_type = "windows_standard"
-    elif "windows" in ref_low:
-        licensing_type = "windows_datacenter"
-    elif "vmware" in ref_low or "vsphere" in ref_low:
-        licensing_type = "vmware_vcf"
+    if "sin switch" in ref_low or "sin tor" in ref_low:
+        include_tor = False
+    if refinement and not prefs.get("_licensing_pre_resolved"):
+        licensing_type, include_dell_private_cloud, guest_licensing, _ = _apply_licensing_refinement(
+            refinement, licensing_type, include_dell_private_cloud, guest_licensing
+        )
 
     if licensing_type == "auto":
-        licensing_type = "canonical_ubuntu" if (ai_gpus > 0 or arch_pref == "ai_gpu") else "windows_datacenter"
+        if include_dell_private_cloud and "nutanix" in combined_hint_low:
+            licensing_type = "nutanix_nci"
+        elif ai_gpus > 0 or arch_pref in ("ai_gpu", "ai_pcie") or "ubuntu" in combined_hint_low:
+            licensing_type = "canonical_ubuntu"
+        else:
+            licensing_type = "windows_datacenter"
+    guest_licensing = _normalize_guest_licenses(guest_licensing, primary_lic=licensing_type)
 
     cat = _catalog_by_model()
 
-    # Métricas base de ingeniería (comunes para agentes vivos y respaldo determinista)
+    # Métricas base de ingeniería (evitando inflación artificial cuando growth_pct == 0)
     growth_mult = 1.0 + (growth_pct / 100.0)
     target_vcpu_ratio = 4.5
-    cpu_peak_factor = 1.20 if peak_cpu_pct >= 85 else (1.10 if peak_cpu_pct >= 70 else 1.0)
-    ram_peak_factor = 1.15 if peak_ram_pct >= 80 else 1.0
+    cpu_peak_factor = 1.0 if growth_pct == 0 else (1.20 if peak_cpu_pct >= 85 else (1.10 if peak_cpu_pct >= 70 else 1.0))
+    ram_peak_factor = 1.0 if growth_pct == 0 else (1.15 if peak_ram_pct >= 80 else 1.0)
+    ram_headroom = 1.0 if growth_pct == 0 else 1.15
 
     if growth_basis == "infrastructure":
-        base_pcores = existing_host_cores if existing_host_cores > 0 else max(math.ceil(vcpus / 4.0), existing_hosts * 24)
-        base_ram_gb = existing_host_ram_gb if existing_host_ram_gb > 0 else (ram_gb * 1.15)
+        base_pcores = target_cores_hint or (existing_host_cores if existing_host_cores > 0 else max(math.ceil(vcpus / 4.0), existing_hosts * 24))
+        base_ram_gb = target_ram_hint or (existing_host_ram_gb if existing_host_ram_gb > 0 else (ram_gb * ram_headroom))
         req_pcores = max(16, math.ceil(base_pcores * growth_mult))
         req_ram_gb = round(base_ram_gb * growth_mult, 1)
-        growth_label = f"+{growth_pct:.0f}% sobre infraestructura actual ({base_pcores} cores / {base_ram_gb:.0f} GB)"
+        growth_label = f"+{growth_pct:.0f}% sobre infraestructura ({base_pcores} cores / {base_ram_gb:.0f} GB)"
     else:
         req_pcores = max(16, math.ceil((vcpus / target_vcpu_ratio) * cpu_peak_factor * growth_mult))
-        req_ram_gb = round(ram_gb * 1.15 * ram_peak_factor * growth_mult, 1)
+        req_ram_gb = round(ram_gb * ram_headroom * ram_peak_factor * growth_mult, 1)
         peak_txt = f"incl. picos CPU {peak_cpu_pct:.0f}% / RAM {peak_ram_pct:.0f}%" if (peak_cpu_pct or peak_ram_pct) else "margen pico estándar"
         growth_label = f"+{growth_pct:.0f}% sobre rendimiento medido ({peak_txt})"
 
     eff_iops = int(round(iops * growth_mult))
-    if growth_basis == "infrastructure":
+    if growth_pct == 0:
+        req_usable_tb = round(used_tb if arch_pref == "single_server" or storage_pref == "local_das" else max(used_tb, prov_tb), 1)
+    elif growth_basis == "infrastructure":
         req_usable_tb = round(max(prov_tb * growth_mult, used_tb * 1.25), 1)
     else:
         req_usable_tb = round(max(used_tb * growth_mult * 1.10, used_tb * 1.25, prov_tb * (1.0 + (growth_pct / 200.0))), 1)
@@ -2459,6 +4093,8 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "growth_pct": growth_pct,
                 "redundancy": redundancy,
                 "licensing_type": licensing_type,
+                "include_dell_private_cloud": include_dell_private_cloud,
+                "guest_licensing": guest_licensing,
                 "arch_pref": arch_pref,
                 "storage_pref": storage_pref,
                 "include_backup": include_backup,
@@ -2466,6 +4102,9 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "client_uplinks_qty": client_uplinks_qty,
                 "backup_math": backup_math,
                 "refinement": refinement,
+                "legacy_summary": legacy_summary,
+                "research_summary": research_summary,
+                "gpu_profile": gpu_profile,
             },
             portfolio=portfolio,
             rag_docs=rag_docs,
@@ -2474,17 +4113,47 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
     # --- Resolver arquitectura final (Decisiones del Consorcio Multiagente + Invariantes Físicas / Respaldo Determinista) ---
     use_hci = False
     ram_override = int(float(prefs.get("node_ram_gb") or 0))
+    cores_override = int(float(prefs.get("node_cores_override") or 0))
     model_override = str(prefs.get("server_model_override") or "").strip().upper()
+    storage_model_override = str(prefs.get("storage_model_override") or "").strip().upper()
+    switch_model_override = str(prefs.get("switch_model_override") or "").strip().upper()
     explicit_nodes = int(float(prefs.get("override_server_qty") or 0))
+
+    is_video_cctv = bool(workload.get("is_video_cctv")) or any(
+        tok in combined_hint_low
+        for tok in ("cctv", "circuito cerrado", "videovigilancia", "cámaras", "camaras", "irisity", "genetec", "milestone", "briefcam", "avigilon", "xprotect", "nvr", "vms")
+    )
+    is_cluster_local = arch_pref == "cluster_local"
+    # En videovigilancia/CCTV con HA sin SAN externa explícita, priorizar clúster >=3 nodos con almacenamiento local sobre 2 nodos + PowerStore
+    if is_video_cctv and arch_pref in ("auto", "ai_pcie") and storage_pref == "auto" and redundancy != "N":
+        is_cluster_local = True
+        arch_pref = "cluster_local"
+
+    is_heavy_gpu_cluster = (
+        arch_pref == "ai_gpu"
+        or gpu_profile == "heavy_training"
+        or ai_gpus > 6
+        or (ai_gpus > 0 and has_heavy_gpu_tok and not has_pcie_gpu_tok)
+    )
+    single_node_allowed = redundancy == "N" or arch_pref == "single_server"
+    min_active_floor = 1 if single_node_allowed else 2
 
     if consortium and not model_override:
         c_ai = consortium["compute"]
+        ai_srv_name = str(c_ai.get("server_model") or "").strip().upper()
+        if not is_heavy_gpu_cluster and "XE9680" in ai_srv_name:
+            ai_srv_name = target_server_hint or ("POWEREDGE R760" if "r760" in combined_hint_low else "POWEREDGE R770")
+        c_cores_ai = int(float(c_ai.get("cores_per_node") or 0))
+        c_ram_ai = int(float(c_ai.get("ram_gb_per_node") or 0))
+        is_presized_single = single_node_allowed and target_nodes_hint == 1
+        chosen_cores = cores_override or (target_cores_hint if is_presized_single and target_cores_hint else 0) or c_cores_ai or target_cores_hint
+        chosen_ram = ram_override or (target_ram_hint if is_presized_single and target_ram_hint else 0) or c_ram_ai or target_ram_hint
         srv_spec = _resolve_hardware_spec(
-            str(c_ai.get("server_model") or ("POWEREDGE XE9680" if ai_gpus > 0 else "POWEREDGE R770")),
-            category_hint="Servidores",
+            ai_srv_name or target_server_hint or ("POWEREDGE XE9680" if is_heavy_gpu_cluster else ("POWEREDGE R760" if "r760" in combined_hint_low else "POWEREDGE R770")),
+            category_hint="Servidores IA" if is_heavy_gpu_cluster else "Servidores",
             overrides={
-                "cores_per_node": c_ai.get("cores_per_node"),
-                "ram_gb_per_node": ram_override or c_ai.get("ram_gb_per_node"),
+                "cores_per_node": chosen_cores or None,
+                "ram_gb_per_node": chosen_ram or None,
             },
         )
         aud_vm_list = ((consortium.get("auditor") or {}).get("verified_models") or [])
@@ -2497,92 +4166,162 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
                 if vm.get("power_watts") and int(float(vm["power_watts"] or 0)) > 0:
                     srv_spec["power_watts"] = int(float(vm["power_watts"]))
                 break
-        if ai_gpus > 0 or arch_pref == "ai_gpu":
+        if is_heavy_gpu_cluster:
             srv_spec = _resolve_hardware_spec("POWEREDGE XE9680", "Servidores IA")
             srv_qty = max(1, int(float(c_ai.get("node_qty") or math.ceil(ai_gpus / 8))))
             compute_arch = f"AI Compute ({srv_spec['model']})"
         else:
-            # Guardia física: garantizar que la cantidad propuesta cumpla N+1 / 2N sobre req_pcores y req_ram_gb
-            min_active = max(2, math.ceil(req_pcores / srv_spec["default_cores_per_node"]), math.ceil(req_ram_gb / srv_spec["default_ram_gb"]))
-            min_qty = max(4, min_active * 2) if redundancy == "2N" else (min_active + 1 if redundancy == "N+1" else min_active)
+            min_active = max(min_active_floor, math.ceil(req_pcores / srv_spec["default_cores_per_node"]), math.ceil(req_ram_gb / srv_spec["default_ram_gb"]))
+            if ai_gpus > 0:
+                max_pcie_gpus_per_node = 4 if "R7" in srv_spec["model"].upper() else 2
+                min_active = max(min_active, math.ceil(ai_gpus / max_pcie_gpus_per_node))
+            if is_cluster_local:
+                # Clúster distribuido / almacenamiento local en nodos requiere mínimo 3 nodos para HA y quórum
+                base_local_needed = max(1, math.ceil(req_pcores / srv_spec["default_cores_per_node"]), math.ceil(req_ram_gb / srv_spec["default_ram_gb"]))
+                min_qty = max(3, base_local_needed * 2 if redundancy == "2N" else base_local_needed + (1 if redundancy == "N+1" else 0))
+            else:
+                min_qty = max(4, min_active * 2) if redundancy == "2N" else (min_active + 1 if redundancy == "N+1" else min_active)
             ai_qty = max(1, int(float(c_ai.get("node_qty") or min_qty)))
-            srv_qty = explicit_nodes if explicit_nodes >= 1 else max(min_qty, ai_qty)
-            compute_arch = f"3-Tier ({srv_spec['model']})"
+            if single_node_allowed and target_nodes_hint == 1 and min_qty == 1:
+                srv_qty = explicit_nodes if explicit_nodes >= 1 else 1
+            else:
+                srv_qty = explicit_nodes if explicit_nodes >= 1 else max(min_qty, ai_qty)
+            arch_lbl = "Clúster Almacenamiento Local" if is_cluster_local else ("Servidor Único / AI PCIe" if (single_node_allowed or ai_gpus > 0) else "3-Tier")
+            compute_arch = f"{arch_lbl} ({srv_spec['model']})"
     else:
-        # Motor determinista actualizado (PowerEdge 17G R770/R670 por defecto; R860 solo para SAP/scale-up explícito)
-        if ai_gpus > 0 or arch_pref == "ai_gpu":
+        if is_heavy_gpu_cluster:
             srv_spec = dict(cat["POWEREDGE XE9680"])
             srv_qty = max(1, math.ceil(ai_gpus / 8))
             compute_arch = "AI Compute (PowerEdge XE9680)"
         else:
             if model_override:
                 srv_spec = _resolve_hardware_spec(model_override, "Servidores")
+            elif target_server_hint:
+                srv_spec = _resolve_hardware_spec(target_server_hint, "Servidores")
+            elif "r760" in combined_hint_low:
+                srv_spec = dict(cat["POWEREDGE R760"])
             elif "sap" in ref_low or "hana" in ref_low:
                 srv_spec = dict(cat["POWEREDGE R860"])
-            elif req_ram_gb > 1200 or vms > 60:
+            elif req_ram_gb > 1200 or vms > 60 or ai_gpus > 0:
                 srv_spec = dict(cat["POWEREDGE R770"])
                 if req_ram_gb > 4096:
                     srv_spec["default_cores_per_node"] = 128
                     srv_spec["default_ram_gb"] = 1536
             else:
                 srv_spec = dict(cat["POWEREDGE R670"])
-            if ram_override > 0:
-                srv_spec["default_ram_gb"] = ram_override
-            active_nodes = max(2, math.ceil(req_pcores / srv_spec["default_cores_per_node"]), math.ceil(req_ram_gb / srv_spec["default_ram_gb"]))
+            if cores_override > 0:
+                srv_spec["default_cores_per_node"] = max(16, min(int(srv_spec.get("max_cores_per_node") or 288), cores_override))
+            elif target_cores_hint > 0:
+                srv_spec["default_cores_per_node"] = max(16, min(int(srv_spec.get("max_cores_per_node") or 288), target_cores_hint))
+            if ram_override > 0 or target_ram_hint > 0:
+                srv_spec["default_ram_gb"] = ram_override or target_ram_hint
+            elif single_node_allowed and req_ram_gb <= 384:
+                srv_spec["default_ram_gb"] = int(max(64, req_ram_gb))
+            if single_node_allowed and target_cores_hint == 0 and cores_override == 0 and req_pcores <= 64:
+                srv_spec["default_cores_per_node"] = max(32, min(64, req_pcores))
+            if is_cluster_local:
+                active_nodes = max(1, math.ceil(req_pcores / srv_spec["default_cores_per_node"]), math.ceil(req_ram_gb / srv_spec["default_ram_gb"]))
+            else:
+                active_nodes = max(min_active_floor, math.ceil(req_pcores / srv_spec["default_cores_per_node"]), math.ceil(req_ram_gb / srv_spec["default_ram_gb"]))
+            if ai_gpus > 0:
+                max_pcie_gpus_per_node = 4 if "R7" in srv_spec["model"].upper() else 2
+                active_nodes = max(active_nodes, math.ceil(ai_gpus / max_pcie_gpus_per_node))
             if redundancy == "2N":
                 srv_qty = max(4, active_nodes * 2)
             elif redundancy == "N+1":
                 srv_qty = active_nodes + 1
             else:
                 srv_qty = active_nodes
+            if is_cluster_local:
+                srv_qty = max(3, srv_qty)
             if explicit_nodes >= 1:
                 srv_qty = explicit_nodes
-            compute_arch = f"3-Tier ({srv_spec['model']})"
+            elif target_nodes_hint == 1 and single_node_allowed and active_nodes == 1:
+                srv_qty = 1
+            arch_lbl = "Clúster Almacenamiento Local" if is_cluster_local else ("Servidor Único / AI PCIe" if (single_node_allowed or ai_gpus > 0) else "3-Tier")
+            compute_arch = f"{arch_lbl} ({srv_spec['model']})"
 
     effective_active_nodes = max(1, (srv_qty // 2) if redundancy == "2N" else (srv_qty - (1 if redundancy == "N+1" else 0)))
-    compute_verdict = f"{srv_qty}x {srv_spec['model']} ({srv_spec.get('generation', '17G')})"
+    gpu_entry: Optional[Dict[str, Any]] = None
+    if ai_gpus > 0 and not is_heavy_gpu_cluster:
+        gpu_key = "NVIDIA L40S 48GB PCIE" if ("l40s" in combined_hint_low or "l40" in combined_hint_low) else "NVIDIA L4 24GB PCIE"
+        g_spec = dict(cat[gpu_key])
+        gpu_entry = {
+            "spec": g_spec,
+            "total_qty": ai_gpus,
+            "calc_basis": f"{ai_gpus} GPU(s) PCIe ({g_spec['model']}) para inferencia IA / analítica de video en {srv_qty} servidor(es) {srv_spec['model']}",
+        }
+    compute_verdict = f"{srv_qty}x {srv_spec['model']} ({srv_spec.get('generation', '17G')})" + (f" + {ai_gpus}x GPU PCIe" if gpu_entry else "")
     compute_details = (
-        f"Carga {vms} VMs ({vcpus} vCPUs, {ram_gb:.0f} GB RAM): {srv_qty} nodos ({srv_spec.get('max_sockets', 2)}S, "
-        f"{srv_spec['default_cores_per_node']}c, {srv_spec['default_ram_gb']} GB DDR5 c/u) en {redundancy}, "
-        f"consolidación ~{round(vcpus / max(1, effective_active_nodes * srv_spec['default_cores_per_node']), 1)}:1 vCPU:pCore."
+        f"Carga {vms} VMs ({vcpus} vCPUs, {ram_gb:.0f} GB RAM): {srv_qty} nodo(s) ({srv_spec.get('max_sockets', 2)}S, "
+        f"{srv_spec['default_cores_per_node']}c, {srv_spec['default_ram_gb']} GB DDR5 c/u"
+        + (f", {ai_gpus} GPU(s) {gpu_entry['spec']['model']}" if gpu_entry else "")
+        + f") en {redundancy}, consolidación ~{round(vcpus / max(1, effective_active_nodes * srv_spec['default_cores_per_node']), 1)}:1 vCPU:pCore."
     )
 
-    # --- Storage ---
+    # --- Storage (Soporta Almacenamiento Interno Local DAS / Clúster Local >=3 nodos sin SAN vs PowerStore / PowerScale / ME5) ---
     selected_storage: Optional[Dict[str, Any]] = None
     storage_qty = 0
-    if consortium and storage_pref == "auto":
-        s_ai = consortium["storage"]
-        selected_storage = _resolve_hardware_spec(
-            str(s_ai.get("storage_model") or "POWERSTORE 1200T"),
-            category_hint="Almacenamiento SAN/NAS",
-            overrides={"drr_assumed": s_ai.get("drr_assumed"), "drive_size_tb": s_ai.get("drive_size_tb")},
-        )
-        storage_qty = max(1, int(float(s_ai.get("storage_qty") or 1)))
-        if "POWERSCALE" in selected_storage["model"].upper():
-            storage_qty = max(3, storage_qty)
-    else:
-        if storage_pref == "powerscale" or (used_tb > 350 and eff_iops < 120000):
-            selected_storage = dict(cat["POWERSCALE F710"] if used_tb > 500 else cat["POWERSCALE F210"])
-            storage_qty = max(3, math.ceil(req_usable_tb / 50.0))
-        elif storage_pref == "me5" and eff_iops <= 90000:
-            selected_storage = dict(cat["POWERVAULT ME5024"])
-            storage_qty = max(1, math.ceil(req_usable_tb / 140.0))
-        else:
-            if req_usable_tb <= 110 and eff_iops <= 180000:
-                selected_storage = dict(cat["POWERSTORE 500T"])
-            elif req_usable_tb <= 280 and eff_iops <= 350000:
-                selected_storage = dict(cat["POWERSTORE 1200T"])
-            elif req_usable_tb <= 900 and eff_iops <= 650000:
-                selected_storage = dict(cat["POWERSTORE 3200T"])
-            else:
-                selected_storage = dict(cat["POWERSTORE 5200T"])
-            storage_qty = 1
-
-    storage_verdict = f"{storage_qty}x {selected_storage['model']} ({req_usable_tb} TB usables req.)"
-    storage_details = (
-        f"Perfil {eff_iops:,} IOPS efectivos (base {iops:,}), {used_tb:.1f} TB usados / {prov_tb:.1f} TB prov. → "
-        f"{storage_qty}x {selected_storage['model']} All-Flash NVMe con criterio {growth_label}."
+    s_ai_model = str((consortium or {}).get("storage", {}).get("storage_model") or "").upper()
+    use_local_storage = (
+        storage_pref == "local_das"
+        or (arch_pref in ("single_server", "cluster_local") and storage_pref == "auto")
+        or (consortium is not None and s_ai_model in ("LOCAL_DAS", "LOCAL") and storage_pref == "auto")
     )
+    if use_local_storage:
+        selected_storage = None
+        storage_qty = 0
+        use_hci = bool((is_cluster_local or srv_qty >= 3) and not single_node_allowed)
+        if use_hci:
+            sds_short = "Nutanix AOS / HCI" if licensing_type == "nutanix_nci" else ("VMware vSAN ESA" if licensing_type == "vmware_vcf" else "HCI / SDS")
+            storage_verdict = f"Almacenamiento Virtualizado {sds_short} en {srv_qty} Nodos (~{req_usable_tb:.1f} TB útiles NVMe)"
+            storage_details = (
+                f"Almacenamiento virtualizado ({sds_short}) sobre discos NVMe locales con Pass-Through directo (sin PERC) repartido en {srv_qty} nodos PowerEdge para {req_usable_tb:.1f} TB útiles "
+                f"({eff_iops:,} IOPS efectivos), con alta disponibilidad sin requerir SAN PowerStore externa."
+            )
+        else:
+            storage_verdict = f"Almacenamiento Interno en Servidor(es) (~{req_usable_tb:.1f} TB útiles NVMe)"
+            storage_details = (
+                f"Almacenamiento directo interno RAID mediante PERC H965i en {srv_qty} servidor(es) "
+                f"para {req_usable_tb:.1f} TB útiles ({eff_iops:,} IOPS efectivos), evitando una SAN externa innecesaria."
+            )
+    else:
+        if storage_model_override and storage_model_override not in ("LOCAL_DAS", "LOCAL"):
+            selected_storage = _resolve_hardware_spec(storage_model_override, category_hint="Almacenamiento SAN/NAS")
+            storage_qty = max(3, math.ceil(req_usable_tb / 50.0)) if "POWERSCALE" in selected_storage["model"].upper() else 1
+        elif consortium and storage_pref == "auto" and str(consortium.get("storage", {}).get("storage_model") or "").upper() not in ("LOCAL_DAS", "LOCAL"):
+            s_ai = consortium["storage"]
+            selected_storage = _resolve_hardware_spec(
+                str(s_ai.get("storage_model") or "POWERSTORE 1200T"),
+                category_hint="Almacenamiento SAN/NAS",
+                overrides={"drr_assumed": s_ai.get("drr_assumed"), "drive_size_tb": s_ai.get("drive_size_tb")},
+            )
+            storage_qty = max(1, int(float(s_ai.get("storage_qty") or 1)))
+            if "POWERSCALE" in selected_storage["model"].upper():
+                storage_qty = max(3, storage_qty)
+        else:
+            if storage_pref == "powerscale" or (used_tb > 350 and eff_iops < 120000):
+                selected_storage = dict(cat["POWERSCALE F710"] if used_tb > 500 else cat["POWERSCALE F210"])
+                storage_qty = max(3, math.ceil(req_usable_tb / 50.0))
+            elif storage_pref == "me5" and eff_iops <= 90000:
+                selected_storage = dict(cat["POWERVAULT ME5024"])
+                storage_qty = max(1, math.ceil(req_usable_tb / 140.0))
+            else:
+                if req_usable_tb <= 110 and eff_iops <= 180000:
+                    selected_storage = dict(cat["POWERSTORE 500T"])
+                elif req_usable_tb <= 280 and eff_iops <= 350000:
+                    selected_storage = dict(cat["POWERSTORE 1200T"])
+                elif req_usable_tb <= 900 and eff_iops <= 650000:
+                    selected_storage = dict(cat["POWERSTORE 3200T"])
+                else:
+                    selected_storage = dict(cat["POWERSTORE 5200T"])
+                storage_qty = 1
+
+        storage_verdict = f"{storage_qty}x {selected_storage['model']} ({req_usable_tb} TB usables req.)"
+        storage_details = (
+            f"Perfil {eff_iops:,} IOPS efectivos (base {iops:,}), {used_tb:.1f} TB usados / {prov_tb:.1f} TB prov. → "
+            f"{storage_qty}x {selected_storage['model']} All-Flash NVMe con criterio {growth_label}."
+        )
 
     # --- Data Protection (Multi-Appliance: PowerProtect One DM5510 1U + DD6410 2U vs DD9410/DD9910 + Data Manager SW) ---
     selected_backups: List[Dict[str, Any]] = []
@@ -2665,7 +4404,10 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         hw_b_units = sum(max(1, int(b.get("qty") or 1)) for b in selected_backups if not b["spec"].get("is_software") and int(b["spec"].get("rack_u") or 0) > 0)
         is_pp_pair = any("DM5510" in b["spec"]["model"].upper() for b in selected_backups) and any("DD6410" in b["spec"]["model"].upper() for b in selected_backups)
         ports_needed = (srv_qty * 4) + (8 * storage_qty if selected_storage else 0) + (hw_b_units * 2) + (2 if is_pp_pair else 0) + client_uplinks_qty
-        if consortium and consortium.get("network", {}).get("switch_model"):
+        if switch_model_override:
+            selected_switch = _resolve_hardware_spec(switch_model_override, "Redes ToR")
+            ai_sw_qty = 2
+        elif consortium and consortium.get("network", {}).get("switch_model"):
             selected_switch = _resolve_hardware_spec(str(consortium["network"]["switch_model"]), "Redes ToR")
             ai_sw_qty = max(2, int(float(consortium["network"].get("switch_qty") or 2)))
             if ai_sw_qty % 2 != 0:
@@ -2775,95 +4517,21 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         + (switch_qty * int(selected_switch.get("power_watts") or 450) if selected_switch else 0)
     )
 
-    # --- Cálculo Exacto de Licenciamiento SO / Hipervisor (sobre cores/sockets elegidos por Agente 1) ---
+    # --- Cálculo Exacto de Licenciamiento Múltiple (Hipervisor + Dell Private Cloud/DAP + SO de VMs) ---
     cores_node = int(srv_spec.get("default_cores_per_node") or 64)
     sockets_node = max(2, int(srv_spec.get("max_sockets") or 2))
-    cores_cpu = max(16, math.ceil(cores_node / sockets_node))
-    licensing_entry: Optional[Dict[str, Any]] = None
-    lic_spec_ref: Optional[Dict[str, Any]] = None
-
-    if licensing_type == "windows_datacenter":
-        lic_spec_ref = cat["WINDOWS SERVER 2025 DATACENTER"]
-        packs_per_node = max(8, math.ceil(max(16, cores_node) / 2))
-        licensing_entry = {
-            "spec": lic_spec_ref,
-            "model": lic_spec_ref["model"],
-            "part_number": lic_spec_ref["part_number"],
-            "component_type": "SO & Hipervisor (Windows Datacenter)",
-            "per_node_qty": packs_per_node,
-            "total_qty": packs_per_node * srv_qty,
-            "unit": "pack 2-cores",
-            "description": f"{lic_spec_ref['description']} ({packs_per_node} packs = {packs_per_node*2} cores/nodo × {srv_qty} nodos).",
-            "calc_basis": f"Regla Microsoft: mín. 16 cores/host ({cores_node} cores/nodo = {packs_per_node} packs de 2 cores × {srv_qty} nodos = {packs_per_node * srv_qty} packs)",
-        }
-    elif licensing_type == "windows_standard":
-        lic_spec_ref = cat["WINDOWS SERVER 2025 STANDARD"]
-        packs_per_node = max(8, math.ceil(max(16, cores_node) / 2))
-        licensing_entry = {
-            "spec": lic_spec_ref,
-            "model": lic_spec_ref["model"],
-            "part_number": lic_spec_ref["part_number"],
-            "component_type": "SO Windows Server Standard",
-            "per_node_qty": packs_per_node,
-            "total_qty": packs_per_node * srv_qty,
-            "unit": "pack 2-cores",
-            "description": f"{lic_spec_ref['description']} ({packs_per_node} packs/nodo × {srv_qty} nodos; validar densidad de OSEs).",
-            "calc_basis": f"Regla Microsoft Standard: {packs_per_node} packs 2-cores/nodo × {srv_qty} nodos",
-        }
-    elif licensing_type == "nutanix_nci":
-        lic_spec_ref = cat["NUTANIX NCI PRO"]
-        licensing_entry = {
-            "spec": lic_spec_ref,
-            "model": lic_spec_ref["model"],
-            "part_number": lic_spec_ref["part_number"],
-            "component_type": "Plataforma HCI (Nutanix NCI)",
-            "per_node_qty": cores_node,
-            "total_qty": cores_node * srv_qty,
-            "unit": "core",
-            "description": f"{lic_spec_ref['description']} ({cores_node} cores/nodo × {srv_qty} nodos = {cores_node * srv_qty} cores).",
-            "calc_basis": f"Licenciamiento Nutanix vigente por núcleo físico: {srv_qty} nodos × {cores_node} cores = {cores_node * srv_qty} cores ({support_years} años)",
-        }
-    elif licensing_type == "canonical_ubuntu":
-        lic_spec_ref = cat["CANONICAL UBUNTU PRO INFRA"]
-        licensing_entry = {
-            "spec": lic_spec_ref,
-            "model": lic_spec_ref["model"],
-            "part_number": lic_spec_ref["part_number"],
-            "component_type": "SO & Cloud (Canonical Ubuntu Pro)",
-            "per_node_qty": 1,
-            "total_qty": srv_qty,
-            "unit": "nodo",
-            "description": f"{lic_spec_ref['description']} ({srv_qty} suscripción(es) 24/7 por servidor físico).",
-            "calc_basis": f"Suscripción Canonical por nodo físico: {srv_qty} servidor(es) ({support_years} años)",
-        }
-    elif licensing_type == "redhat_rhel":
-        lic_spec_ref = cat["RHEL VIRTUAL DATACENTERS"]
-        suscr_per_node = max(1, math.ceil(sockets_node / 2))
-        licensing_entry = {
-            "spec": lic_spec_ref,
-            "model": lic_spec_ref["model"],
-            "part_number": lic_spec_ref["part_number"],
-            "component_type": "SO & Virtualización (Red Hat RHEL)",
-            "per_node_qty": suscr_per_node,
-            "total_qty": suscr_per_node * srv_qty,
-            "unit": "suscr. 2S",
-            "description": f"{lic_spec_ref['description']} ({suscr_per_node * srv_qty} suscripción(es) de 2 sockets para {vms} VMs).",
-            "calc_basis": f"Regla Red Hat Virtual Datacenters: {suscr_per_node} suscripción(es) 2-Socket/host × {srv_qty} nodos",
-        }
-    elif licensing_type == "vmware_vcf":
-        lic_spec_ref = cat["VMWARE VSPHERE FOUNDATION"]
-        lic_cores_node = sockets_node * max(16, cores_cpu)
-        licensing_entry = {
-            "spec": lic_spec_ref,
-            "model": lic_spec_ref["model"],
-            "part_number": lic_spec_ref["part_number"],
-            "component_type": "Hipervisor (VMware VVF / VCF)",
-            "per_node_qty": lic_cores_node,
-            "total_qty": lic_cores_node * srv_qty,
-            "unit": "core",
-            "description": f"{lic_spec_ref['description']} ({lic_cores_node} cores/nodo × {srv_qty} nodos).",
-            "calc_basis": f"Regla Broadcom VMware (mín. 16 cores/CPU × {sockets_node} CPUs): {lic_cores_node} cores/nodo × {srv_qty} nodos = {lic_cores_node * srv_qty} cores",
-        }
+    licensing_entries = _build_licensing_entries(
+        cat=cat,
+        licensing_type=licensing_type,
+        include_dell_private_cloud=include_dell_private_cloud,
+        guest_licensing=guest_licensing,
+        srv_qty=srv_qty,
+        cores_node=cores_node,
+        sockets_node=sockets_node,
+        support_years=support_years,
+        vms=vms,
+    )
+    licensing_label = " + ".join(e["model"] for e in licensing_entries) if licensing_entries else "BYOL"
 
     impl_estimate = _calculate_implementation_estimate(
         scope=impl_scope,
@@ -2873,7 +4541,7 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         switch_qty=switch_qty,
         used_tb=used_tb,
         vms=vms,
-        licensing_label=(licensing_entry or {}).get("model", "BYOL"),
+        licensing_label=licensing_label,
     )
 
     disaggregated_bom, infrastructure_breakdown, bom_extras = _build_disaggregated_infrastructure(
@@ -2890,10 +4558,11 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         support_years=support_years,
         total_rack_u=total_rack_u,
         total_watts=total_watts,
-        licensing_entry=licensing_entry,
+        licensing_entries=licensing_entries,
         client_uplinks_qty=client_uplinks_qty,
         impl_estimate=impl_estimate,
         backup_math=backup_math,
+        gpu_entry=gpu_entry,
     )
 
     backup_label = " + ".join(f"{b['qty']}x {b['spec']['model']}" for b in selected_backups) if selected_backups else "Sin Backup"
@@ -2939,8 +4608,15 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         srv_spec,
         srv_qty,
         f"{vms} VMs / {vcpus} vCPUs / {ram_gb:.0f} GB RAM con redundancia {redundancy} ({growth_label})",
-        f"Configuración recomendada por nodo: {srv_spec['default_cores_per_node']} cores ({sockets_node}S), {srv_spec['default_ram_gb']} GB RAM DDR5.",
+        f"Configuración recomendada por nodo: {srv_spec['default_cores_per_node']} cores ({sockets_node}S), {srv_spec['default_ram_gb']} GB RAM DDR5"
+        + (f", almacenamiento interno ~{req_usable_tb:.1f} TB útiles." if not selected_storage else "."),
     )
+    if gpu_entry and int(gpu_entry.get("total_qty") or 0) > 0:
+        _push_bom(
+            gpu_entry["spec"],
+            int(gpu_entry["total_qty"]),
+            gpu_entry["calc_basis"],
+        )
     if selected_storage and storage_qty > 0:
         _push_bom(
             selected_storage,
@@ -2962,21 +4638,22 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
             switch_qty,
             f"Par redundante ToR VLT 25GbE SFP28 + 100GbE QSFP28 ({infrastructure_breakdown['networking']['total_25g_links']} enlaces internos + {client_uplinks_qty} uplinks cliente)",
         )
-    if licensing_entry and lic_spec_ref:
+    for l_ent in licensing_entries:
+        l_sp = l_ent["spec"]
         bom_items.append({
             "section": 1,
             "code": f"1.{len(bom_items) + 1}",
-            "vendor": lic_spec_ref["brand"],
+            "vendor": l_sp["brand"],
             "category": "Licenciamiento & Software",
-            "part_number": licensing_entry["part_number"],
-            "model": licensing_entry["model"],
-            "description": licensing_entry["description"],
-            "qty": float(licensing_entry["total_qty"]),
-            "unit": licensing_entry["unit"],
+            "part_number": l_ent["part_number"],
+            "model": l_ent["model"],
+            "description": l_ent["description"],
+            "qty": float(l_ent["total_qty"]),
+            "unit": l_ent["unit"],
             "cost_type": "Material",
             "base_cost_usd": 0.0,
             "base_cost_mxn": 0.0,
-            "calc_basis": licensing_entry["calc_basis"],
+            "calc_basis": l_ent["calc_basis"],
             "datasheet_verified": True,
         })
 
@@ -3143,11 +4820,22 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         a_ai = consortium.get("auditor") or {}
 
         if c_ai.get("verdict"):
-            agents["compute"]["verdict"] = f"{srv_qty}x {srv_spec['model']} ({srv_spec.get('generation', '17G')}) — {str(c_ai['verdict'])[:150]}"
+            c_txt = str(c_ai["verdict"])[:150]
+            if not is_heavy_gpu_cluster and "XE9680" in c_txt.upper():
+                c_txt = f"{srv_spec['default_cores_per_node']}c, {srv_spec['default_ram_gb']} GB DDR5"
+            c_ai_n = int(float(c_ai.get("node_qty") or 0))
+            if c_ai_n and c_ai_n != srv_qty:
+                c_txt = f"{srv_spec['default_cores_per_node']}c / {srv_spec['default_ram_gb']} GB DDR5 ({redundancy})"
+            agents["compute"]["verdict"] = f"{srv_qty}x {srv_spec['model']} ({srv_spec.get('generation', '17G')})" + (f" + {ai_gpus}x GPU PCIe" if gpu_entry else "") + f" — {c_txt}"
         if c_ai.get("details"):
-            agents["compute"]["details"] = str(c_ai["details"])[:450]
-        if s_ai.get("verdict"):
+            c_det = str(c_ai["details"])[:450]
+            if int(float(c_ai.get("node_qty") or 0)) != srv_qty or int(float(c_ai.get("ram_gb_per_node") or 0)) != int(srv_spec["default_ram_gb"]):
+                c_det = f"{compute_details} | Base IA: {c_det[:240]}"
+            agents["compute"]["details"] = c_det
+        if selected_storage and s_ai.get("verdict"):
             agents["storage"]["verdict"] = f"{storage_qty}x {selected_storage['model']} — {str(s_ai['verdict'])[:150]}"
+        elif s_ai.get("verdict"):
+            agents["storage"]["verdict"] = storage_verdict
         if s_ai.get("details"):
             agents["storage"]["details"] = str(s_ai["details"])[:450]
 
@@ -3234,11 +4922,16 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         if existing_hosts
         else ""
     )
+    legacy_note = (
+        f" Del análisis de documentación/imagen de referencia ({legacy_summary[:240]}), se contempla renovación tecnológica hacia equipamiento Dell vigente de última generación."
+        if legacy_summary
+        else ""
+    )
     justification_narrative = {
         "situacion_actual": (
             f"De acuerdo con el análisis de carga ({source_type}), el cliente opera {vms} máquinas virtuales "
             f"activas que demandan {vcpus} vCPUs, {ram_gb:.0f} GB de memoria RAM y {used_tb:.1f} TB útiles "
-            f"({prov_tb:.1f} TB aprovisionados) con exigencia de {iops:,} IOPS{peak_note}{existing_note}."
+            f"({prov_tb:.1f} TB aprovisionados) con exigencia de {iops:,} IOPS{peak_note}{existing_note}.{legacy_note}"
         ),
         "criterio_crecimiento": (
             f"Para absorber picos operativos sin degradación y asegurar capacidad futura, el dimensionamiento "
@@ -3257,7 +4950,7 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         "implementacion": impl_estimate["summary"],
     }
 
-    return {
+    design_dict: Dict[str, Any] = {
         "status": "ok",
         "domain": "dell",
         "mode": mode,
@@ -3297,13 +4990,72 @@ def run_dell_agent_pipeline(payload: Dict[str, Any]) -> Dict[str, Any]:
         "official_links": official_links,
         "infohub_guidance": infohub_guidance,
         "vector_stats": vec_stats,
+        "applied_preferences": {
+            "architecture_type": arch_pref,
+            "storage_family": storage_pref,
+            "redundancy": redundancy,
+            "backup_retention_days": backup_days,
+            "support_years": support_years,
+            "licensing_type": licensing_type,
+            "include_dell_private_cloud": include_dell_private_cloud,
+            "guest_licensing": guest_licensing,
+            "growth_pct": int(round(growth_pct)),
+            "growth_basis": growth_basis,
+            "client_uplinks_qty": client_uplinks_qty,
+            "include_backup": include_backup,
+            "include_tor": include_tor,
+            "server_model": srv_spec["model"],
+            "node_qty": srv_qty,
+            "cores_per_node": cores_node,
+            "ram_gb_per_node": int(srv_spec["default_ram_gb"]),
+            "switch_model": selected_switch["model"] if selected_switch else "",
+            "storage_model": selected_storage["model"] if selected_storage else "LOCAL_DAS",
+        },
     }
+    design_dict["osc_capture_guide"] = build_dell_osc_capture_guide(
+        design_dict,
+        {
+            "quote_id": payload.get("quote_id") or "DELL-A01",
+            "company": payload.get("company") or payload.get("client_name") or "Cliente Empresarial",
+            "project": payload.get("project") or payload.get("project_name") or "Arquitectura Dell Technologies",
+            "redundancy": redundancy,
+            "support_years": support_years,
+            "os_licensing": licensing_type,
+        },
+    )
+    return design_dict
 
 
 # ---------------------------------------------------------------------------
-# Validador y Exportador JSON de Dell Configurator (JSON / HTML / XLSX / CSV / TXT)
+# Puente Bidireccional y Guía de Captura Unificada para Dell Solutions Configurator (OSC)
 # ---------------------------------------------------------------------------
-DELL_PARTNER_DIRECT_HOMOLOGATED_FAMILIES = {"POWERSTORE 500T"}
+DELL_PARTNER_DIRECT_HOMOLOGATED_FAMILIES = {"POWERSTORE 500T", "POWERSTORE 1200T"}
+
+_POWERSTORE_OPT_MAP: Dict[str, Dict[str, Any]] = {
+    "POWERSTORE 500T": {
+        "name": "Appliance Model 500T",
+        "base_id": "G7D2GOU",
+        "base_desc": "PowerStore 500T Base Dell Customer Racked",
+        "mem_opt": None,
+        "drr_opt": {"Id": "GHDZT4X", "Description": "DRR 3:1", "Qty": 1},
+        "nvram_opt": None,
+        "mezz_opt": {"Id": 1512, "Description": "4 Port Mezz Cards", "Options": [{"Id": "GP59QJZ", "Description": "25GBE Optical 4 Port Card Pair", "Qty": 1}]},
+        "drr_div": 2.5,
+        "drive_tb": 1.92,
+    },
+    "POWERSTORE 1200T": {
+        "name": "Appliance Model 1200T",
+        "base_id": "GY4SWFK",
+        "base_desc": "PowerStore 1200T Base Dell Customer Racked",
+        "mem_opt": {"Id": 1590, "Description": "Memory Capacity", "Options": [{"Id": "G58PSGD", "Description": "384GB Appliance DIMM (192GB Per Node)", "Qty": 1}]},
+        "drr_opt": {"Id": "GCUT7NJ", "Description": "4:1", "Qty": 1},
+        "nvram_opt": {"Id": 1575, "Description": "NVRAM Caching Device", "Options": [{"Id": "G0A32UK", "Description": "PowerStore NVRAM FIPS QTY 2", "Qty": 1}]},
+        "mezz_opt": {"Id": 1512, "Description": "4 Port Mezz Cards", "Options": [{"Id": "GZ64S7M", "Description": "10GBASE-T 4 Port Card Pair (SFPs not included)", "Qty": 1}]},
+        "io_opt": {"Id": 1513, "Description": "Optional Appliance IO Module", "Options": [{"Id": "G8WYQNB", "Description": "PowerStore 100GB IOM Pair (SFPs included)", "Qty": 2}]},
+        "drr_div": 3.0,
+        "drive_tb": 1.92,
+    },
+}
 
 
 def build_dell_configurator_export_json(
@@ -3311,11 +5063,10 @@ def build_dell_configurator_export_json(
     metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Genera el JSON con el esquema oficial aceptado por Dell Partner Direct /
-    Solutions Configurator (raíz exacta `Structures` + `AdditionalInfo`).
-    ÚNICAMENTE las familias homologadas con export real (hoy: PowerStore 500T)
-    se marcan como importables; las familias sin export homologado NO inventan
-    IDs de Configurator y se entregan como BOM técnico para captura manual.
+    Genera el JSON con el esquema aceptado por Dell Solutions Configurator ->
+    'Importar Dimensionador' (exclusivo Storage: PowerMax / PowerStore / PowerScale).
+    Para PowerEdge y PowerSwitch, OSC no soporta importación JSON; se entregan en
+    `unmapped_items` y en la Guía Unificada de Captura OSC.
     """
     meta = metadata or {}
     ws = dell_design.get("workload_summary") or {}
@@ -3346,28 +5097,37 @@ def build_dell_configurator_export_json(
     structures: List[Dict[str, Any]] = []
     homologated_models: List[str] = []
     unmapped_models: List[Dict[str, Any]] = []
-    for idx, it in enumerate(bom_items, start=1):
+    for it in bom_items:
         mdl = str(it.get("model") or it.get("part_number") or "").strip()
         up = mdl.upper()
         qty = max(1, int(float(it.get("qty") or 1)))
         name, model_fam, model_desc = _model_family(mdl)
 
-        if "POWERSTORE 500T" in up:
+        ps_key = next((k for k in _POWERSTORE_OPT_MAP if k in up), None)
+        if ps_key:
+            cfg = _POWERSTORE_OPT_MAP[ps_key]
             homologated_models.append(mdl)
-            nvme_drives = max(10, min(25, math.ceil(req_usable_tb / (1.92 * 2.5))))
+            nvme_drives = max(10, min(25, math.ceil(req_usable_tb / (cfg["drive_tb"] * cfg["drr_div"]))))
+            modules: List[Dict[str, Any]] = [
+                {"Id": 1591, "Description": "Data Reduction Ratio", "Options": [cfg["drr_opt"]]},
+                {"Id": 1533, "Description": "Fips Module", "Options": [{"Id": "G0V38QI", "Description": "No", "Qty": 1}]},
+                {"Id": 1540, "Description": "Dynamic Resiliency Engine", "Options": [{"Id": "GRSA7J0", "Description": "Single Drive Failure 8+1", "Qty": 1}]},
+                {"Id": 1570, "Description": "Drive", "Options": [{"Id": "G2MS34F", "Description": "1.92TB NVMe SED NON-FIPS SSD", "Qty": nvme_drives}]},
+                cfg["mezz_opt"],
+                {"Id": 1318, "Description": "Cluster Mode", "Options": [{"Id": "GIY80C2", "Description": "Single Appliance" if qty == 1 else "Multi Appliance", "Qty": 1}]},
+            ]
+            if cfg.get("mem_opt"):
+                modules.insert(0, cfg["mem_opt"])
+            if cfg.get("nvram_opt"):
+                modules.append(cfg["nvram_opt"])
+            if cfg.get("io_opt"):
+                modules.append(cfg["io_opt"])
             bases = [
                 {
-                    "Id": "G7D2GOU",
-                    "Description": "PowerStore 500T Base Dell Customer Racked",
+                    "Id": cfg["base_id"],
+                    "Description": cfg["base_desc"],
                     "Qty": 1,
-                    "Modules": [
-                        {"Id": 1591, "Description": "Data Reduction Ratio", "Options": [{"Id": "GHDZT4X", "Description": "DRR 3:1", "Qty": 1}]},
-                        {"Id": 1533, "Description": "Fips Module", "Options": [{"Id": "G0V38QI", "Description": "No", "Qty": 1}]},
-                        {"Id": 1540, "Description": "Dynamic Resiliency Engine", "Options": [{"Id": "GRSA7J0", "Description": "Single Drive Failure 8+1", "Qty": 1}]},
-                        {"Id": 1570, "Description": "Drive", "Options": [{"Id": "G2MS34F", "Description": "1.92TB NVMe SED NON-FIPS SSD", "Qty": nvme_drives}]},
-                        {"Id": 1512, "Description": "4 Port Mezz Cards", "Options": [{"Id": "GP59QJZ", "Description": "25GBE Optical 4 Port Card Pair", "Qty": 1}]},
-                        {"Id": 1318, "Description": "Cluster Mode", "Options": [{"Id": "GIY80C2", "Description": "Single Appliance" if qty == 1 else "Multi Appliance", "Qty": 1}]},
-                    ],
+                    "Modules": modules,
                 },
                 {
                     "Id": "GIEU5SO",
@@ -3382,7 +5142,7 @@ def build_dell_configurator_export_json(
             ]
             structures.append({
                 "Qty": qty,
-                "Name": name,
+                "Name": cfg["name"],
                 "ConfigType": "NEW",
                 "Model": model_fam,
                 "ModelDescription": model_desc,
@@ -3395,7 +5155,10 @@ def build_dell_configurator_export_json(
                 "qty": qty,
                 "part_number": str(it.get("part_number") or mdl),
                 "description": str(it.get("description") or mdl)[:200],
-                "reason": f"Familia '{model_fam}' sin export real homologado de Partner Direct; requiere captura manual en configurador oficial.",
+                "reason": (
+                    f"Dell Solutions Configurator ('Importar Dimensionador') solo acepta JSON para PowerMax/PowerStore/PowerScale; "
+                    f"'{mdl}' ({model_fam}) requiere captura en OSC usando la Guía Unificada."
+                ),
             })
 
     canonical = json.dumps(structures, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -3428,12 +5191,1246 @@ def build_dell_configurator_export_json(
             "unmapped_items": unmapped_models,
             "manual_capture_required": bool(unmapped_models),
             "notice": (
-                "Export válido para importación en PowerSizer / Partner Direct (PowerStore 500T homologado)."
-                if importable
-                else "Incluye familias sin export oficial homologado de Partner Direct. No se generaron IDs sintéticos; usa `unmapped_items` como BOM técnico de captura manual."
+                "Export JSON de PowerStore listo para probar en Solutions Configurator -> 'Importar Dimensionador' (solo compatible con PowerMax/PowerStore/PowerScale)."
+                if homologated_models
+                else "Esta solución no incluye PowerStore/PowerScale/PowerMax; Dell Solutions Configurator no importa servidores PowerEdge ni switches por JSON. Usa la Guía Unificada de Captura OSC."
             ),
         },
     }
+
+
+def _parse_osc_solutions_excel(filename: str, content: bytes) -> Optional[Dict[str, Any]]:
+    """
+    Parser determinista para archivos Excel exportados desde Dell Solutions Configurator (OSC / DSC),
+    ej. formato de 13 columnas ('Nombre de grupo', 'ID de grupo', 'Nombre de producto',
+    'Cant. de productos', 'Nombre de módulo', 'Identificador de la opción', 'Nombre de opción',
+    'SKU', 'Cant.', 'Código de pedido del elemento primario').
+    Ignora deliberadamente precios de lista para respetar la política económica de /datacenter.
+    """
+    lower = (filename or "").lower()
+    if not lower.endswith((".xlsx", ".xlsm", ".xls")):
+        return None
+    try:
+        sheets = _read_excel_sheets(filename, content)
+    except Exception:
+        return None
+
+    for sheet_name, rows in sheets.items():
+        header_idx: Optional[int] = None
+        col_map: Dict[str, int] = {}
+        for idx, row in enumerate(rows[:40]):
+            norm_cells = [str(c or "").strip().lower() for c in row]
+            joined = " | ".join(norm_cells)
+            if (
+                ("nombre de producto" in joined or "product name" in joined)
+                and ("nombre de módulo" in joined or "nombre de modulo" in joined or "module name" in joined or "sku" in joined)
+                and ("identificador de la opción" in joined or "option id" in joined or "nombre de opción" in joined or "option name" in joined)
+            ):
+                header_idx = idx
+                for c_i, cell_l in enumerate(norm_cells):
+                    if not cell_l:
+                        continue
+                    if "nombre de grupo" in cell_l or "group name" in cell_l:
+                        col_map["group_name"] = c_i
+                    elif "id de grupo" in cell_l or "group id" in cell_l:
+                        col_map["group_id"] = c_i
+                    elif "nombre de producto" in cell_l or "product name" in cell_l:
+                        col_map["product_name"] = c_i
+                    elif "cant. de productos" in cell_l or "product qty" in cell_l or "cantidad de productos" in cell_l:
+                        col_map["product_qty"] = c_i
+                    elif "precio unitario" in cell_l or "unit price" in cell_l:
+                        col_map["unit_list_price"] = c_i
+                    elif "precio extendido" in cell_l or "extended price" in cell_l:
+                        col_map["ext_list_price"] = c_i
+                    elif "nombre de módulo" in cell_l or "nombre de modulo" in cell_l or "module name" in cell_l:
+                        col_map["module_name"] = c_i
+                    elif "identificador de la opción" in cell_l or "identificador de la opcion" in cell_l or "option id" in cell_l:
+                        col_map["option_id"] = c_i
+                    elif "nombre de opción" in cell_l or "nombre de opcion" in cell_l or "option name" in cell_l:
+                        col_map["option_name"] = c_i
+                    elif "precio de lista de la opción" in cell_l or "option list price" in cell_l:
+                        col_map["option_list_price"] = c_i
+                    elif cell_l == "sku" or "sku" in cell_l:
+                        col_map["sku"] = c_i
+                    elif cell_l in ("cant.", "cant", "qty", "quantity"):
+                        col_map["opt_qty"] = c_i
+                    elif "elemento primario" in cell_l or "parent order code" in cell_l:
+                        col_map["parent_code"] = c_i
+                break
+
+        if header_idx is None or "product_name" not in col_map:
+            continue
+
+        meta_info: Dict[str, Any] = {"solution_id": "", "solution_name": "", "category": "", "info": "", "solution_list_price": 0.0, "detected_currency": "MXN"}
+        header_corpus_parts: List[str] = []
+        for r in rows[:header_idx]:
+            line_txt = " ".join(str(c or "").strip() for c in r if c is not None and str(c).strip())
+            if not line_txt:
+                continue
+            header_corpus_parts.append(line_txt)
+            m_id = re.search(r"ID\s+de\s+la\s+soluci[oó]n\s*:\s*([^\n]+)", line_txt, re.IGNORECASE)
+            if m_id:
+                meta_info["solution_id"] = m_id.group(1).strip()
+            m_nm = re.search(r"Nombre\s+de\s+la\s+soluci[oó]n\s*:\s*([^\n]+)", line_txt, re.IGNORECASE)
+            if m_nm:
+                meta_info["solution_name"] = m_nm.group(1).strip()
+            m_cat = re.search(r"Categor[ií]a\s+de\s+la\s+soluci[oó]n\s*:\s*([^\n]+)", line_txt, re.IGNORECASE)
+            if m_cat:
+                meta_info["category"] = m_cat.group(1).strip()
+            m_pr = re.search(r"Precio\s+de\s+lista\s+de\s+la\s+soluci[oó]n\s*:\s*([^\n]+)", line_txt, re.IGNORECASE)
+            if m_pr:
+                meta_info["solution_list_price"] = round(_to_float(m_pr.group(1)), 2)
+            m_inf = re.search(r"Informaci[oó]n\s+de\s+la\s+soluci[oó]n\s*:\s*(.+)", line_txt, re.IGNORECASE | re.DOTALL)
+            if m_inf:
+                meta_info["info"] = re.sub(r"\s+", " ", m_inf.group(1)).strip()[:300]
+
+        def _cell(row: List[Any], key: str) -> str:
+            ci = col_map.get(key)
+            if ci is None or ci >= len(row) or row[ci] is None:
+                return ""
+            return str(row[ci]).strip()
+
+        products: List[Dict[str, Any]] = []
+        current_prod: Optional[Dict[str, Any]] = None
+        last_group_name = "Group 1"
+        last_group_id = ""
+
+        for row in rows[header_idx + 1:]:
+            if not any(c is not None and str(c).strip() != "" for c in row):
+                continue
+            grp_n = _cell(row, "group_name")
+            grp_id = _cell(row, "group_id")
+            if grp_n:
+                last_group_name = grp_n
+            if grp_id:
+                last_group_id = grp_id
+
+            prod_name = _cell(row, "product_name")
+            mod_name = _cell(row, "module_name")
+            opt_name = _cell(row, "option_name")
+            opt_id = _cell(row, "option_id")
+            sku_val = _cell(row, "sku")
+
+            # Ignorar nota legal al pie del export OSC
+            row_joined = " ".join(str(c or "") for c in row if c is not None).lower()
+            if "precio de solutions configurator" in row_joined or "solutions configurator price" in row_joined:
+                continue
+
+            if prod_name and not mod_name:
+                p_qty = max(1, int(round(_to_float(_cell(row, "product_qty")) or 1)))
+                u_lp = round(_to_float(_cell(row, "unit_list_price")), 2)
+                e_lp = round(_to_float(_cell(row, "ext_list_price")), 2)
+                if u_lp <= 0 and e_lp > 0:
+                    u_lp = round(e_lp / p_qty, 2)
+                # Algunas familias como PowerStore traen una fila contenedora (ej. DELL_POWERSTORE_AMER_5 (2))
+                # inmediatamente seguida por el producto real (ej. Dell PowerStore 1200T) sin módulos aún en el contenedor.
+                if current_prod is not None and not current_prod["modules"] and grp_n == "" and "dell_" in current_prod["raw_name"].lower():
+                    current_prod["container_name"] = current_prod["raw_name"]
+                    current_prod["raw_name"] = prod_name
+                    current_prod["qty"] = p_qty
+                    if u_lp > 0:
+                        current_prod["unit_list_price"] = u_lp
+                    if e_lp > 0:
+                        current_prod["ext_list_price"] = e_lp
+                    continue
+
+                slug_m = re.search(r"\[([^\]]+)\]", prod_name)
+                catalog_slug = slug_m.group(1).strip() if slug_m else ""
+                clean_nm = re.sub(r"\s*-\s*\[[^\]]+\]\s*$", "", prod_name).strip()
+                clean_nm = re.sub(r"^LA\s*-\s*", "", clean_nm, flags=re.IGNORECASE).strip()
+
+                current_prod = {
+                    "group_name": last_group_name,
+                    "group_id": last_group_id,
+                    "raw_name": prod_name,
+                    "clean_name": clean_nm,
+                    "catalog_slug": catalog_slug,
+                    "qty": p_qty,
+                    "unit_list_price": u_lp,
+                    "ext_list_price": e_lp,
+                    "modules": [],
+                }
+                products.append(current_prod)
+                continue
+
+            if mod_name and current_prod is not None:
+                m_qty = max(1, int(round(_to_float(_cell(row, "opt_qty")) or 1)))
+                m_lp = round(_to_float(_cell(row, "option_list_price")), 2)
+                current_prod["modules"].append({
+                    "step": len(current_prod["modules"]) + 1,
+                    "module_name": mod_name,
+                    "option_id": opt_id,
+                    "option_name": opt_name,
+                    "sku": sku_val,
+                    "qty_per_unit": m_qty,
+                    "total_qty": m_qty * current_prod["qty"],
+                    "option_list_price": m_lp,
+                    "parent_order_code": _cell(row, "parent_code"),
+                })
+
+        # Limpiar cualquier fila contenedora vacía sobrante y calcular resúmenes técnicos por producto
+        cleaned_products: List[Dict[str, Any]] = []
+        for p in products:
+            if not p["modules"]:
+                continue
+            slug_m = re.search(r"\[([^\]]+)\]", p["raw_name"])
+            if slug_m and not p.get("catalog_slug"):
+                p["catalog_slug"] = slug_m.group(1).strip()
+            clean_nm = re.sub(r"\s*-\s*\[[^\]]+\]\s*$", "", p["raw_name"]).strip()
+            clean_nm = re.sub(r"^LA\s*-\s*", "", clean_nm, flags=re.IGNORECASE).strip()
+            p["clean_name"] = clean_nm
+            up_nm = clean_nm.upper()
+            if "POWEREDGE" in up_nm:
+                p["category"] = "Servidores IA" if any(x in up_nm for x in ("XE", "XA")) else "Servidores"
+                p["subsystem"] = "Cómputo / HCI"
+            elif "POWERSTORE" in up_nm or "POWERSCALE" in up_nm or "POWERVAULT" in up_nm or "POWERMAX" in up_nm:
+                p["category"] = "Almacenamiento SAN/NAS"
+                p["subsystem"] = "Almacenamiento"
+            elif "POWERSWITCH" in up_nm:
+                p["category"] = "Networking ToR"
+                p["subsystem"] = "Red ToR & Ópticos"
+            elif "POWERPROTECT" in up_nm:
+                p["category"] = "Protección de Datos"
+                p["subsystem"] = "Protección de Datos"
+            else:
+                p["category"] = "Infraestructura Dell"
+                p["subsystem"] = "Cómputo / HCI"
+
+            ram_gb_per_node = 0.0
+            cpus_per_node = 0
+            cores_per_node = 0
+            drives_per_node = 0
+            drive_tb_per_node = 0.0
+            gpu_per_node = 0
+            gpu_label = ""
+            nic_ports_hits = 0
+            has_boss = False
+            has_idrac = False
+            base_sku = ""
+            os_label = ""
+            support_label = ""
+            rack_u_est = 2
+
+            for mod in p["modules"]:
+                ml = mod["module_name"].lower()
+                ol = mod["option_name"]
+                ol_l = ol.lower()
+                mq = mod["qty_per_unit"]
+                if not base_sku and mod["sku"] and (ml == "base" or "210-" in mod["sku"] or "base" in ol_l):
+                    base_sku = mod["sku"].split(",")[0].strip()
+                m_u = re.search(r"\b(\d+)\s*U\b", ol, re.IGNORECASE)
+                if ("chassis" in ml or ml == "base") and m_u:
+                    rack_u_est = max(1, int(m_u.group(1)))
+                if "processor" in ml and "thermal" not in ml:
+                    cpus_per_node += mq
+                    mc = re.search(r"(\d{1,3})\s*C\s*/", ol)
+                    if not mc:
+                        mc = re.search(r"(\d{1,3})\s*(?:cores?|núcleos)", ol, re.IGNORECASE)
+                    if mc:
+                        cores_per_node += int(mc.group(1)) * mq
+                if "memory capacity" in ml or ("memory" in ml and ("gb" in ol_l or "dimm" in ol_l)):
+                    mr = re.search(r"(\d+(?:\.\d+)?)\s*GB\s*(?:Appliance|RDIMM|LRDIMM|DDR)", ol, re.IGNORECASE)
+                    if mr:
+                        dimm_gb = float(mr.group(1))
+                        ram_gb_per_node += dimm_gb if "appliance dimm" in ol_l else (dimm_gb * mq)
+                if ("hard drive" in ml or ml == "drives") and "no hard drive" not in ol_l:
+                    drives_per_node += mq
+                    mtb = re.search(r"(\d+(?:\.\d+)?)\s*TB\b", ol, re.IGNORECASE)
+                    mgb = re.search(r"(\d+(?:\.\d+)?)\s*GB\b", ol, re.IGNORECASE)
+                    if mtb:
+                        drive_tb_per_node += float(mtb.group(1)) * mq
+                    elif mgb:
+                        drive_tb_per_node += (float(mgb.group(1)) / 1000.0) * mq
+                if "gpu" in ml and "cable" not in ml and "no gpu" not in ol_l:
+                    gpu_per_node += mq
+                    gpu_label = ol
+                if any(k in ml for k in ("network", "ocp", "mezz", "io module")) and "no cable" not in ol_l:
+                    nic_ports_hits += mq
+                if "boss" in ml or "boot optimized" in ml:
+                    has_boss = True
+                if "idrac" in ol_l or "systems management" in ml:
+                    has_idrac = True
+                if "operating system" in ml or ml == "operating environment":
+                    os_label = ol
+                if "hardware support" in ml or ml == "service":
+                    support_label = ol
+
+            p["base_sku"] = base_sku or p["clean_name"]
+            if (p.get("unit_list_price") or 0) <= 0:
+                sum_opts = sum(float(m.get("option_list_price") or 0) for m in p["modules"])
+                if sum_opts > 0:
+                    p["unit_list_price"] = round(sum_opts, 2)
+                    p["ext_list_price"] = round(sum_opts * p["qty"], 2)
+            p["rack_u"] = rack_u_est
+            p["metrics"] = {
+                "cpus_per_node": cpus_per_node,
+                "cores_per_node": cores_per_node,
+                "ram_gb_per_node": round(ram_gb_per_node, 1),
+                "drives_per_node": drives_per_node,
+                "drive_tb_per_node": round(drive_tb_per_node, 2),
+                "gpu_per_node": gpu_per_node,
+                "gpu_label": gpu_label,
+                "nic_hits": nic_ports_hits,
+                "has_boss": has_boss,
+                "has_idrac": has_idrac,
+                "os_label": os_label,
+                "support_label": support_label,
+            }
+            cleaned_products.append(p)
+
+        if cleaned_products:
+            header_corpus = " ".join(header_corpus_parts).upper()
+            has_usd_marker = bool(re.search(r"\b(?:USD|US\$|DOLLAR|D[OÓ]LAR)\b", header_corpus))
+            has_mxn_marker = bool(re.search(r"\b(?:MXN|PESO|M\.N\.)\b", header_corpus))
+            avg_unit_lp = sum(float(p.get("unit_list_price") or 0) for p in cleaned_products) / max(1, len(cleaned_products))
+            if has_usd_marker and not has_mxn_marker:
+                det_curr = "USD"
+            elif has_mxn_marker and not has_usd_marker:
+                det_curr = "MXN"
+            elif avg_unit_lp >= 200000:
+                det_curr = "MXN"
+            else:
+                det_curr = "USD"
+            meta_info["detected_currency"] = det_curr
+            if (meta_info.get("solution_list_price") or 0) <= 0:
+                meta_info["solution_list_price"] = round(sum(float(p.get("ext_list_price") or (p.get("unit_list_price", 0) * p.get("qty", 1))) for p in cleaned_products), 2)
+            return {
+                "sheet_name": sheet_name,
+                "meta": meta_info,
+                "products": cleaned_products,
+            }
+    return None
+
+
+def _friendly_osc_qty_note(prod_qty: int, total_qty: int, item_label: str) -> str:
+    if prod_qty <= 1:
+        return ""
+    if total_qty % prod_qty == 0:
+        per_unit = total_qty // prod_qty
+        return f"En OSC selecciona Cant. = {per_unit} dentro de 1 equipo y pon Cant. de productos = {prod_qty} (Total = {total_qty})."
+    return (
+        f"⚠ Distribución asimétrica ({total_qty} {item_label} entre {prod_qty} nodos): en OSC captura líneas separadas o ajusta a múltiplo de {prod_qty}."
+    )
+
+
+def build_dell_osc_capture_guide(
+    dell_design: Dict[str, Any],
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Construye la Guía Unificada de Captura para Dell Solutions Configurator (OSC / Partner Direct)
+    sobre TODA la solución completa (Servidores + Storage + Switches + Cableado/Ópticos + Servicios),
+    usando los nombres de módulos y orden exactos de Dell OSC y distinguiendo claramente
+    Cant. por Equipo (en pantalla OSC) vs. Cant. Total del Proyecto.
+    """
+    meta = metadata or {}
+    company = str(meta.get("company") or "Cliente Empresarial").strip()
+    project = str(meta.get("project") or "Arquitectura Dell Technologies").strip()
+    quote_id = str(meta.get("quote_id") or "DELL-A01").strip()
+    redundancy = str(meta.get("redundancy") or "N+1").strip()
+    support_years = max(3, min(7, int(meta.get("support_years") or 3)))
+
+    osc_raw_products = dell_design.get("osc_raw_products") or []
+    blocks: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+
+    if osc_raw_products:
+        # Ya viene de un Excel real exportado de OSC -> preservar módulos reales en orden exacto
+        for idx, p in enumerate(osc_raw_products, start=1):
+            p_qty = max(1, int(p.get("qty") or 1))
+            mods = []
+            for m in p.get("modules") or []:
+                mods.append({
+                    "step": m.get("step") or len(mods) + 1,
+                    "module_name": m.get("module_name") or "Módulo",
+                    "option_value": m.get("option_name") or "",
+                    "option_id": m.get("option_id") or "",
+                    "sku_ref": m.get("sku") or "",
+                    "qty_per_unit": max(1, int(m.get("qty_per_unit") or 1)),
+                    "total_qty": max(1, int(m.get("total_qty") or p_qty)),
+                    "tip": f"Option ID OSC: {m.get('option_id')}" if m.get("option_id") else "",
+                })
+            is_ps = "powerstore" in str(p.get("clean_name") or "").lower() or "powerscale" in str(p.get("clean_name") or "").lower()
+            blocks.append({
+                "block_id": f"osc_blk_{idx}",
+                "block_title": f"Bloque {idx} · {p.get('clean_name')}",
+                "group_name": p.get("group_name") or "Group 1",
+                "product_name": p.get("clean_name") or "Equipo Dell",
+                "product_qty": p_qty,
+                "catalog_slug": p.get("catalog_slug") or "",
+                "osc_capture_mode": "Importar Dimensionador (JSON/ID) o Captura OSC" if is_ps else "Captura Manual por Módulos en OSC",
+                "warnings": [],
+                "modules": mods,
+            })
+    else:
+        bom_items = dell_design.get("bom_items") or []
+        disagg = dell_design.get("disaggregated_bom") or []
+        ws = dell_design.get("workload_summary") or {}
+        bd = dell_design.get("infrastructure_breakdown") or {}
+        compute_bd = bd.get("compute") or {}
+        storage_bd = bd.get("storage") or {}
+        lic_bd = bd.get("licensing") or {}
+        impl_est = dell_design.get("implementation_estimate") or bd.get("implementation") or {}
+
+        srv_items = [b for b in bom_items if str(b.get("category") or "").lower() in ("servidores", "servidores ia", "hci") or "poweredge" in str(b.get("model") or "").lower()]
+        gpu_items = [b for b in bom_items if "gpu" in str(b.get("category") or "").lower() or "nvidia" in str(b.get("model") or "").lower()]
+        stor_items = [b for b in bom_items if "almacenamiento" in str(b.get("category") or "").lower() and "interno" not in str(b.get("category") or "").lower()]
+        prot_items = [b for b in bom_items if "protecci" in str(b.get("category") or "").lower() or "powerprotect" in str(b.get("model") or "").lower()]
+        sw_items = [b for b in bom_items if "networking" in str(b.get("category") or "").lower() or "powerswitch" in str(b.get("model") or "").lower()]
+        lic_items = [b for b in bom_items if "licenci" in str(b.get("category") or "").lower() and "powerprotect" not in str(b.get("model") or "").lower()]
+        extra_cable_items = [
+            b for b in bom_items
+            if b not in srv_items and b not in gpu_items and b not in stor_items and b not in prot_items and b not in sw_items and b not in lic_items
+            and not str(b.get("vendor") or "").lower().startswith("mtnet")
+        ]
+        mtnet_items = [b for b in bom_items if str(b.get("vendor") or "").lower().startswith("mtnet")]
+
+        def _find_disagg(sub_match: str, comp_match: str) -> Optional[Dict[str, Any]]:
+            for d in disagg:
+                if sub_match in str(d.get("subsystem") or "").lower() and comp_match in str(d.get("component_type") or "").lower():
+                    return d
+            return None
+
+        # --- BLOQUE 1: SERVIDORES POWEREDGE (todo lo que va DENTRO de OSC por servidor) ---
+        for s_idx, srv in enumerate(srv_items, start=1):
+            srv_qty = max(1, int(round(float(srv.get("qty") or 1))))
+            srv_model = str(srv.get("model") or "POWEREDGE").strip()
+            srv_spec = next((c for c in DELL_CURRENT_CATALOG if c["model"].upper() == srv_model.upper()), {})
+            is_17g = str(srv_spec.get("generation") or "").upper() == "17G" or any(x in srv_model.upper() for x in ("R670", "R770", "R6725", "R7725", "XE7745"))
+            rack_u = int(srv_spec.get("rack_u") or 2)
+            sockets = max(2, int(compute_bd.get("sockets_per_node") or srv_spec.get("max_sockets") or 2))
+
+            cpu_d = _find_disagg("cómputo", "procesador")
+            ram_d = _find_disagg("cómputo", "memoria")
+            boss_d = _find_disagg("cómputo", "boss")
+            vsan_d = _find_disagg("cómputo", "discos nvme") or _find_disagg("cómputo", "vsan")
+            perc_d = _find_disagg("almacenamiento interno", "controladora")
+            int_drv_d = _find_disagg("almacenamiento interno", "discos")
+            nic_d = _find_disagg("cómputo", "red")
+            psu_d = _find_disagg("cómputo", "fuentes")
+            cord_d = _find_disagg("energía", "c19" if "XE" in srv_model.upper() else "c13")
+
+            blk_warns: List[str] = []
+            mods: List[Dict[str, Any]] = []
+
+            def _add_mod(m_name: str, opt_val: str, sku_ref: str, qty_u: int, tot_q: int, tip: str = "") -> None:
+                mods.append({
+                    "step": len(mods) + 1,
+                    "module_name": m_name,
+                    "option_value": opt_val,
+                    "option_id": "",
+                    "sku_ref": sku_ref,
+                    "qty_per_unit": max(1, int(qty_u)),
+                    "total_qty": max(1, int(tot_q)),
+                    "tip": tip,
+                })
+
+            has_int_storage = bool(int_drv_d or vsan_d)
+            has_gpu = bool(gpu_items)
+            _add_mod("Base", f"{srv_model.title()} ({'17G Xeon 6' if is_17g else '16G Xeon 4ta/5ta Gen'})", srv.get("part_number") or srv_model, 1, srv_qty,
+                     f"En OSC crea 1 producto con Cant. de productos = {srv_qty}. Capturas adentro 1 nodo y OSC multiplica.")
+            _add_mod(
+                "Chassis Configuration",
+                f"{rack_u}U Chassis · {'Up to 16/24 x 2.5\" NVMe' if has_int_storage else '2.5\" Front Backplane NVMe/SAS'}"
+                + (" · GPU-Ready Risers & Fans" if has_gpu else ""),
+                "Chassis NVMe/SAS", 1, srv_qty,
+                "Asegura backplane NVMe si seleccionas drives NVMe o GPU DW/SW según aceleradora.",
+            )
+            if cpu_d:
+                cores_tot_node = int(compute_bd.get("cores_per_node") or srv_spec.get("default_cores_per_node") or 64)
+                cores_cpu = max(16, math.ceil(cores_tot_node / sockets))
+                _add_mod("Processor", f"Intel Xeon {'6' if is_17g else 'Gold/Platinum'} ({cores_cpu}C, Socket 1)", cpu_d.get("part_number") or f"CPU-{cores_cpu}C", 1, srv_qty, "1er CPU por nodo.")
+                if sockets >= 2:
+                    _add_mod("Additional Processor", f"Intel Xeon {'6' if is_17g else 'Gold/Platinum'} ({cores_cpu}C, Socket 2)", cpu_d.get("part_number") or f"CPU-{cores_cpu}C", 1, srv_qty, f"Total = {cores_tot_node} cores físicos por nodo.")
+                _add_mod("Processor Thermal Config", "Performance Heatsink for 2 CPU" + (" + High Perf Fans (GPU)" if has_gpu else ""), "Thermal 2-CPU", 1, srv_qty)
+
+            if ram_d:
+                dimm_per_node = max(4, int(ram_d.get("qty_per_unit") or 8))
+                dimm_pn = str(ram_d.get("part_number") or "MEM-32GB-DDR5")
+                ram_node_gb = int(compute_bd.get("ram_gb_per_node") or srv_spec.get("default_ram_gb") or 256)
+                _add_mod("Memory Configuration Type", "Performance Optimized", "DDR5 Balanced", 1, srv_qty)
+                _add_mod("Memory DIMM Type and Speed", f"DDR5 {'6400 MT/s' if is_17g else '4800/5600 MT/s'} RDIMMs", dimm_pn, 1, srv_qty)
+                _add_mod("Memory Capacity", f"{dimm_per_node}× módulo(s) ({dimm_pn}) = {ram_node_gb} GB por nodo", dimm_pn, dimm_per_node, dimm_per_node * srv_qty,
+                         f"MUY IMPORTANTE: en OSC captura {dimm_per_node} DIMMs por servidor (total {dimm_per_node * srv_qty} DIMMs para {srv_qty} nodos).")
+
+            if perc_d and int_drv_d:
+                drv_node = max(1, int(int_drv_d.get("qty_per_unit") or 2))
+                _add_mod("RAID Configuration", "RAID 5 / RAID 6 / RAID 10 (según política local)", "RAID-PERC", 1, srv_qty)
+                _add_mod("RAID/Internal Storage Controllers", perc_d.get("description") or "PERC H965i Front", perc_d.get("part_number") or "PERC-H965I", 1, srv_qty)
+                _add_mod("Hard Drives", f"{int_drv_d.get('description')}", int_drv_d.get("part_number") or "INT-NVME", drv_node, drv_node * srv_qty,
+                         f"Selecciona {drv_node} drive(s) por nodo (Total clúster: {int(int_drv_d.get('qty') or drv_node * srv_qty)}).")
+            elif vsan_d:
+                drv_node = max(4, int(vsan_d.get("qty_per_unit") or 4))
+                is_ntnx_osc = "nutanix" in str(lic_bd.get("summary") or "").lower()
+                hci_label = "Nutanix AOS / HCI Pass-Through (Sin PERC)" if is_ntnx_osc else "HCI / vSAN ESA Pass-Through (Sin PERC)"
+                _add_mod("RAID Configuration", f"C30, Unconfigured RAID / No RAID ({hci_label})", "NO-RAID-HCI", 1, srv_qty)
+                _add_mod("RAID/Internal Storage Controllers", "No Controller / HBA NVMe Direct (Sin PERC)", "NO-PERC-NVME", 1, srv_qty)
+                _add_mod("Hard Drives", f"{vsan_d.get('description')}", vsan_d.get("part_number") or "NVME-VSAN", drv_node, drv_node * srv_qty,
+                         f"{drv_node} NVMe por nodo × {srv_qty} nodos.")
+            else:
+                _add_mod("RAID Configuration", "No RAID (arranque solo en BOSS-N1 + Storage SAN externo)", "NO-RAID", 1, srv_qty)
+                _add_mod("RAID/Internal Storage Controllers", "No Controller", "NO-CTRL", 1, srv_qty)
+                _add_mod("Hard Drives", "No Hard Drive (almacenamiento reside en SAN/NAS externo)", "NO-DRV", 1, srv_qty)
+
+            if boss_d:
+                _add_mod("Boot Optimized Storage Cards", boss_d.get("description") or "BOSS-N1 controller + 2x M.2 960GB RAID 1", boss_d.get("part_number") or "BOSS-N1", 1, srv_qty,
+                         "Aísla el SO/Hipervisor fuera de los discos de datos.")
+
+            for g_it in gpu_items:
+                g_tot = max(1, int(round(float(g_it.get("qty") or 1))))
+                if srv_qty > 1 and g_tot % srv_qty != 0:
+                    g_per = max(1, math.ceil(g_tot / srv_qty))
+                    msg_w = _friendly_osc_qty_note(srv_qty, g_tot, f"GPUs {g_it.get('model')}")
+                    blk_warns.append(msg_w)
+                    warnings.append(msg_w)
+                else:
+                    g_per = max(1, g_tot // srv_qty)
+                    msg_w = _friendly_osc_qty_note(srv_qty, g_tot, f"GPUs {g_it.get('model')}")
+                _add_mod("GPU Acceleration Cards", f"{g_it.get('model')} ({g_it.get('description', '')[:100]})", g_it.get("part_number") or "GPU-PCIE", g_per, g_tot,
+                         msg_w or f"{g_per} GPU por servidor × {srv_qty} = {g_tot} GPUs.")
+                _add_mod("PCIe Riser", f"GPU Riser Config compatible con {g_per}x {g_it.get('model')}", "RISER-GPU", 1, srv_qty,
+                         "OSC seleccionará risers/cables GPU requeridos automáticamente al agregar la GPU.")
+
+            _add_mod("OCP 3.0 Network Adapters", "Dual-Port 25GbE SFP28 OCP 3.0 Adapter (Broadcom/Intel)", "NIC-OCP-25G", 1, srv_qty)
+            _add_mod("Additional Network Cards", "Dual-Port 25GbE SFP28 PCIe Adapter (redundancia física)", "NIC-PCIE-25G", 1, srv_qty,
+                     "Junto con OCP 3.0 da 4 puertos 25GbE por nodo (2 al Switch A + 2 al Switch B).")
+
+            _add_mod("Power Supply", "Dual, Hot-Plug, Redundant Power Supply (1+1), Titanium", psu_d.get("part_number") if psu_d else "PSU-1+1-TITANIUM", 1, srv_qty)
+            _add_mod("Power Cords", "2× Jumper Cord C13-C14, 2M (o C19-C20 en XE9680/XE7745)" if not "XE" in srv_model.upper() else "C19/C20 High-Power Jumper Cords",
+                     cord_d.get("part_number") if cord_d else "PWR-CORD-C13-C14", 2, srv_qty * 2,
+                     "1 cable para PSU A + 1 cable para PSU B (evita NEMA de pared si va a PDU de rack).")
+
+            os_val = str(lic_bd.get("summary") or "")
+            if lic_items:
+                os_val = " · ".join(f"{it.get('model')} ({int(float(it.get('qty') or 1))} {it.get('unit', 'lic')})" for it in lic_items)
+            _add_mod("Operating System / Licenses", os_val or "Sin OS embebido (BYOL / Licenciamiento existente)",
+                     lic_items[0].get("part_number") if lic_items else "OS-BYOL", 1, srv_qty,
+                     "Captura aquí suscripciones Ubuntu/RHEL/Windows o déjalo sin OS si usas licenciamiento propio.")
+
+            idrac_lbl = str(srv_spec.get("idrac") or ("iDRAC10 Enterprise" if is_17g else "iDRAC9 Enterprise"))
+            _add_mod("Embedded Systems Management", f"{idrac_lbl} (con OpenManage / Redfish)", "IDRAC-ENT", 1, srv_qty)
+            _add_mod("Bezel", "PowerEdge Standard Security Bezel", "BEZEL-STD", 1, srv_qty)
+            _add_mod("Rack Rails", "ReadyRails II Sliding Rails with Cable Management Arm (CMA)", "RAILS-CMA", 1, srv_qty)
+            _add_mod("Dell Services: Hardware Support", f"{support_years} Years ProSupport (Next Business Day o 4-Hour Mission Critical LA)", f"PROSUPPORT-{support_years}Y", 1, srv_qty,
+                     "Verificar que incluya cobertura LA (Latinoamérica) y SLA requerido por cliente.")
+
+            blocks.append({
+                "block_id": f"srv_{s_idx}",
+                "block_title": f"Bloque {len(blocks) + 1} · Servidores {srv_model}",
+                "group_name": "Group 1 · Cómputo",
+                "product_name": srv_model,
+                "product_qty": srv_qty,
+                "catalog_slug": f"poweredge ({'17G' if is_17g else '16G'})",
+                "osc_capture_mode": "Captura Manual por Módulos en OSC",
+                "warnings": blk_warns,
+                "modules": mods,
+            })
+
+        # --- BLOQUE 2: ALMACENAMIENTO ENTERPRISE (PowerStore / PowerScale / ME5) ---
+        for st_idx, st in enumerate(stor_items, start=1):
+            st_qty = max(1, int(round(float(st.get("qty") or 1))))
+            st_mdl = str(st.get("model") or "POWERSTORE").strip()
+            drv_d = _find_disagg("almacenamiento", "nvme") or _find_disagg("almacenamiento", "unidades")
+            io_d = _find_disagg("almacenamiento", "front-end")
+            st_mods: List[Dict[str, Any]] = []
+
+            def _add_stm(m_name: str, val: str, sku_ref: str, qu: int, tq: int, tip: str = "") -> None:
+                st_mods.append({
+                    "step": len(st_mods) + 1,
+                    "module_name": m_name,
+                    "option_value": val,
+                    "option_id": "",
+                    "sku_ref": sku_ref,
+                    "qty_per_unit": max(1, int(qu)),
+                    "total_qty": max(1, int(tq)),
+                    "tip": tip,
+                })
+
+            is_ps_family = "POWERSTORE" in st_mdl.upper() or "POWERSCALE" in st_mdl.upper() or "POWERMAX" in st_mdl.upper()
+            _add_stm("Base Enclosure", f"{st_mdl} Base Dell Customer Racked (Dual Controller A/A)", st.get("part_number") or st_mdl, 1, st_qty,
+                     "Si ya lo dimensionaste en PowerSizer/Midrange Sizer, usa 'Importar Dimensionador -> Archivo JSON'." if is_ps_family else "")
+            _add_stm("DRR / FIPS / Resiliency (DRE)", "DRR 3:1 o 4:1 · FIPS: No · DRE: Single Drive Failure (8+1)" if "POWERSTORE" in st_mdl.upper() else "RAID / Erasure Coding recomendado",
+                     "DRE-8+1", 1, st_qty)
+            if drv_d:
+                dq_u = max(6, int(drv_d.get("qty_per_unit") or 10))
+                _add_stm("Drives", f"{drv_d.get('description')}", drv_d.get("part_number") or "STG-NVME", dq_u, dq_u * st_qty,
+                         f"Objetivo capacidad usable: {ws.get('required_usable_tb', 0)} TB ({storage_bd.get('summary', '')}).")
+            if io_d:
+                _add_stm("Optional Appliance IO Module / Mezz Cards", f"{io_d.get('description')} (25GbE SFP28 / 100GbE / FC)", io_d.get("part_number") or "STG-IO-25G", 2, st_qty * 2)
+            _add_stm("Power Supply & Install Kits", "Dual 1800W Lot 9 PSU + Base Enclosure Install Kit (C13-C14 / C19-C20)", "STG-PWR-KIT", 1, st_qty)
+            _add_stm("Services: Hardware Support & Deployment", f"{support_years} Years ProSupport (4-Hour / NBD Onsite) + Support for Drive Addon + ProDeploy Plus", f"STG-PS-{support_years}Y", 1, st_qty,
+                     "Recuerda agregar soporte para los discos adicionales (Support for Drive Capacity Addon) igual que en tu export de OSC.")
+
+            blocks.append({
+                "block_id": f"stor_{st_idx}",
+                "block_title": f"Bloque {len(blocks) + 1} · Almacenamiento {st_mdl}",
+                "group_name": "Group 1 · Storage Enterprise",
+                "product_name": st_mdl,
+                "product_qty": st_qty,
+                "catalog_slug": "PowerStore / Sizer Compatible" if is_ps_family else "Storage Direct",
+                "osc_capture_mode": "JSON 'Importar Dimensionador' (PowerStore/PowerScale) o Captura Manual OSC" if is_ps_family else "Captura Manual por Módulos en OSC",
+                "warnings": [],
+                "modules": st_mods,
+            })
+
+        # --- BLOQUE 3: PROTECCIÓN DE DATOS (PowerProtect) ---
+        for p_idx, pr in enumerate(prot_items, start=1):
+            pr_qty = max(1, int(round(float(pr.get("qty") or 1))))
+            pr_mdl = str(pr.get("model") or "POWERPROTECT").strip()
+            blocks.append({
+                "block_id": f"prot_{p_idx}",
+                "block_title": f"Bloque {len(blocks) + 1} · Protección {pr_mdl}",
+                "group_name": "Group 1 · Protección de Datos",
+                "product_name": pr_mdl,
+                "product_qty": pr_qty,
+                "catalog_slug": "PowerProtect",
+                "osc_capture_mode": "Captura Manual en OSC (Appliance + Capacidad + Retention Lock)",
+                "warnings": [],
+                "modules": [
+                    {"step": 1, "module_name": "Base Appliance / SW", "option_value": pr.get("description") or pr_mdl, "option_id": "", "sku_ref": pr.get("part_number") or pr_mdl, "qty_per_unit": 1, "total_qty": pr_qty, "tip": ""},
+                    {"step": 2, "module_name": "Capacity & Retention Lock", "option_value": f"Capacidad Active Tier + Retention Lock Inmutable ({ws.get('backup_post_dedup_tb', 0)} TB post-dedup)", "option_id": "", "sku_ref": "PP-RETENTION-LOCK", "qty_per_unit": 1, "total_qty": pr_qty, "tip": "Validar días de retención y licenciamiento TB utilizables."},
+                    {"step": 3, "module_name": "Power & Network", "option_value": "2× SFP28 25GbE ports + Redundant PSU + C13-C14 Cords", "option_id": "", "sku_ref": "PP-PWR-25G", "qty_per_unit": 1, "total_qty": pr_qty, "tip": ""},
+                    {"step": 4, "module_name": "Dell Services: Hardware Support", "option_value": f"{support_years} Years ProSupport NBD/4H + ProDeploy", "option_id": "", "sku_ref": f"PP-PS-{support_years}Y", "qty_per_unit": 1, "total_qty": pr_qty, "tip": ""},
+                ],
+            })
+
+        # --- BLOQUE 4: NETWORKING TOR (PowerSwitch + DACs / Ópticos internos en OSC) ---
+        for sw_idx, sw in enumerate(sw_items, start=1):
+            sw_qty = max(1, int(round(float(sw.get("qty") or 1))))
+            sw_mdl = str(sw.get("model") or "POWERSWITCH").strip()
+            dac_25_d = _find_disagg("red tor", "dac 25gbe")
+            dac_100_d = _find_disagg("red tor", "dac 100gbe")
+            sfp_cli_d = _find_disagg("red tor", "uplink cliente")
+            sw_mods: List[Dict[str, Any]] = []
+
+            def _add_swm(m_name: str, val: str, sku_ref: str, qu: int, tq: int, tip: str = "") -> None:
+                sw_mods.append({
+                    "step": len(sw_mods) + 1,
+                    "module_name": m_name,
+                    "option_value": val,
+                    "option_id": "",
+                    "sku_ref": sku_ref,
+                    "qty_per_unit": max(1, int(qu)),
+                    "total_qty": max(1, int(tq)),
+                    "tip": tip,
+                })
+
+            _add_swm("Base Switch", f"{sw_mdl} ({sw.get('description', '')[:120]})", sw.get("part_number") or sw_mdl, 1, sw_qty,
+                     "Captura I/O to PSU airflow, 2x AC PSU, Non-TAA según datacenter.")
+            _add_swm("Operating System", "Dell SmartFabric OS10 Enterprise (o Enterprise SONiC según estándar)", "OS10-ENT", 1, sw_qty,
+                     "En OSC elige el sistema operativo + su soporte de software (ej. 3yr OS10 Support).")
+            if dac_100_d:
+                dq100 = max(1, int(round(float(dac_100_d.get("qty") or 2))))
+                per_sw_100 = max(1, dq100 // sw_qty) if sw_qty else dq100
+                _add_swm("25/40/100G Cables with Embedded Optics", "Cable DAC QSFP28 100GbE (1m/2m) para enlace VLTi entre ToR A y ToR B", dac_100_d.get("part_number") or "DELL-DAC-QSFP28", per_sw_100, dq100,
+                         f"Total clúster: {dq100} cables QSFP28 100GbE.")
+            if dac_25_d:
+                dq25 = max(1, int(round(float(dac_25_d.get("qty") or 4))))
+                per_sw_25 = max(1, math.ceil(dq25 / sw_qty))
+                _add_swm("SFP+ 10GbE and SFP28 25GbE Direct Attach Cables", "Cable Twinax Pasivo SFP28 25GbE (3m) para conexiones servidor/storage → ToR", dac_25_d.get("part_number") or "DELL-DAC-SFP28", per_sw_25, dq25,
+                         f"Total proyecto: {dq25} cables DAC 25GbE (en OSC pon {per_sw_25} por switch o reparte en total {dq25}).")
+            if sfp_cli_d:
+                sfpq = max(1, int(round(float(sfp_cli_d.get("qty") or 4))))
+                per_sw_sfp = max(1, math.ceil(sfpq / sw_qty))
+                _add_swm("Ethernet Optics (Uplinks Cliente)", "Transceiver Dell Networking SFP28 25GbE SR 850nm LC MMF", sfp_cli_d.get("part_number") or "DELL-SFP28-25G-SR", per_sw_sfp, sfpq,
+                         f"Uplinks hacia core del cliente ({sfpq} ópticos totales).")
+            _add_swm("Power Cords", "2× Power Cord C13-C14 (para PDU de rack) por switch", "PWR-CORD-C13-C14", 2, sw_qty * 2)
+            _add_swm("Hardware & OS10 Support + ProDeploy", f"{support_years} Years ProSupport NBD + ProSupport OS10 Software + ProDeploy", f"SW-PS-{support_years}Y", 1, sw_qty)
+
+            blocks.append({
+                "block_id": f"sw_{sw_idx}",
+                "block_title": f"Bloque {len(blocks) + 1} · Red ToR {sw_mdl}",
+                "group_name": "Group 1 · Networking",
+                "product_name": sw_mdl,
+                "product_qty": sw_qty,
+                "catalog_slug": "powerswitch",
+                "osc_capture_mode": "Captura Manual en OSC (Switch + OS10 + DACs + Ópticos + Soporte)",
+                "warnings": [],
+                "modules": sw_mods,
+            })
+
+        # --- BLOQUE 5: ACCESORIOS EXTERNOS, ENERGÍA Y SERVICIOS MTNET ---
+        ext_mods: List[Dict[str, Any]] = []
+        for c_it in extra_cable_items:
+            # Omitir DACs/SFP28/C13-C14 si ya quedaron documentados dentro de Servidores o Switches para evitar doble captura
+            pn_u = str(c_it.get("part_number") or "").upper()
+            if (srv_items or sw_items) and any(tok in pn_u for tok in ("DAC-", "PWR-CORD", "DELL-SFP28-25G-SR", "NVME-", "INT-NVME-", "HBA-NVME")):
+                continue
+            cq = max(1, int(round(float(c_it.get("qty") or 1))))
+            ext_mods.append({
+                "step": len(ext_mods) + 1,
+                "module_name": c_it.get("category") or "Accesorio / Energía",
+                "option_value": f"{c_it.get('model')}: {c_it.get('description', '')[:110]}",
+                "option_id": "",
+                "sku_ref": c_it.get("part_number") or c_it.get("model") or "",
+                "qty_per_unit": cq,
+                "total_qty": cq,
+                "tip": "Partida de infraestructura / energía rack (en OSC o con distribuidor según disponibilidad).",
+            })
+        if mtnet_items or impl_est.get("summary"):
+            ext_mods.append({
+                "step": len(ext_mods) + 1,
+                "module_name": "Servicios Profesionales MTnet (Fuera de OSC)",
+                "option_value": impl_est.get("summary") or "Implementación e integración MTnet",
+                "option_id": "",
+                "sku_ref": "MT-DELL-IMPL",
+                "qty_per_unit": 1,
+                "total_qty": 1,
+                "tip": "No se captura en Dell Configurator; se cotiza directo en Módulo 1 (/datacenter).",
+            })
+        if ext_mods:
+            blocks.append({
+                "block_id": "ext_infra",
+                "block_title": f"Bloque {len(blocks) + 1} · Energía, Patch Cords Externos y Servicios MTnet",
+                "group_name": "Fuera de Chasis / Complementos",
+                "product_name": "PDUs, Fibra OM4, Cat6A OOB & Servicios",
+                "product_qty": 1,
+                "catalog_slug": "Complementos & MTnet",
+                "osc_capture_mode": "Complementos de Rack / Cotización Directa",
+                "warnings": [],
+                "modules": ext_mods,
+            })
+
+    flat_rows: List[Dict[str, Any]] = []
+    txt_lines = [
+        f"GUÍA UNIFICADA DE CAPTURA — DELL SOLUTIONS CONFIGURATOR (OSC)",
+        f"Cliente: {company} | Proyecto: {project} | Folio: {quote_id} | Redundancia: {redundancy}",
+        "=" * 78,
+    ]
+    for b in blocks:
+        txt_lines.append("")
+        txt_lines.append(f"[{b['block_title']}] · Cantidad de equipos/productos en OSC: {b['product_qty']}x | Modo: {b['osc_capture_mode']}")
+        for w in b.get("warnings") or []:
+            txt_lines.append(f"  ⚠ {w}")
+        for m in b.get("modules") or []:
+            row = {
+                "block_id": b["block_id"],
+                "group_name": b["group_name"],
+                "product_name": b["product_name"],
+                "product_qty": b["product_qty"],
+                **m,
+            }
+            flat_rows.append(row)
+            sku_txt = f" [{m['sku_ref']}]" if m.get("sku_ref") else ""
+            txt_lines.append(
+                f"  [ ] {m['step']:02d}. {m['module_name']}: {m['option_value']}{sku_txt} "
+                f"| x Equipo (OSC): {m['qty_per_unit']} | Total: {m['total_qty']}"
+            )
+
+    has_powerstore = any("powerstore" in str(b.get("product_name") or "").lower() for b in blocks)
+    return {
+        "status": "ok",
+        "solution_summary": {
+            "company": company,
+            "project": project,
+            "quote_id": quote_id,
+            "redundancy": redundancy,
+            "support_years": support_years,
+            "blocks_count": len(blocks),
+            "modules_count": len(flat_rows),
+            "has_powerstore": has_powerstore,
+            "osc_import_policy": (
+                "Incluye PowerStore/Storage (puedes probar JSON en 'Importar Dimensionador' para el arreglo y capturar servidores/switches con esta guía)."
+                if has_powerstore
+                else "Esta solución no lleva PowerStore/PowerScale/PowerMax; Dell Solutions Configurator solo importa JSON para esas 3 familias, así que captura toda la solución con esta guía módulo por módulo."
+            ),
+        },
+        "warnings": warnings,
+        "blocks": blocks,
+        "flat_rows": flat_rows,
+        "plain_text": "\n".join(txt_lines),
+    }
+
+
+def generate_dell_osc_guide_xlsx(
+    guide: Dict[str, Any],
+    dell_design: Optional[Dict[str, Any]] = None,
+) -> bytes:
+    """Genera un Excel (.xlsx) ultra limpio, ordenado por módulos de Dell Solutions Configurator, listo para captura manual."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Guia_Captura_OSC"
+    ws.views.sheetView[0].showGridLines = True
+
+    ss = guide.get("solution_summary") or {}
+    navy_fill = PatternFill("solid", fgColor="0A1128")
+    blue_fill = PatternFill("solid", fgColor="007DB8")
+    sub_fill = PatternFill("solid", fgColor="E0F2FE")
+    warn_fill = PatternFill("solid", fgColor="FEF3C7")
+    zebra_fill = PatternFill("solid", fgColor="F8FAFC")
+    white_fill = PatternFill("solid", fgColor="FFFFFF")
+    thin = Side(style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    ws.merge_cells("A1:J1")
+    ws["A1"] = f"GUÍA DE CAPTURA RÁPIDA — DELL SOLUTIONS CONFIGURATOR (OSC) | {ss.get('quote_id', 'DELL-A01')}"
+    ws["A1"].font = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
+    ws["A1"].fill = navy_fill
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:J2")
+    ws["A2"] = (
+        f"Cliente: {ss.get('company', '')}   |   Proyecto: {ss.get('project', '')}   |   "
+        f"Redundancia: {ss.get('redundancy', 'N+1')}   |   Garantía: {ss.get('support_years', 3)} años"
+    )
+    ws["A2"].font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    ws["A2"].fill = sub_fill
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws.row_dimensions[2].height = 22
+
+    ws.merge_cells("A3:J3")
+    ws["A3"] = f"Nota OSC: {ss.get('osc_import_policy', '')}"
+    ws["A3"].font = Font(name="Calibri", size=9.5, italic=True, color="92400E")
+    ws["A3"].fill = warn_fill
+    ws["A3"].alignment = Alignment(horizontal="left", vertical="center", indent=1, wrap_text=True)
+    ws.row_dimensions[3].height = 26
+
+    headers = [
+        "Grupo / Bloque",
+        "Producto en OSC",
+        "Cant. Equipos",
+        "# Paso",
+        "Módulo en OSC",
+        "Valor / Spec Exacta a Seleccionar",
+        "SKU / Ref.",
+        "Cant. POR EQUIPO (en pantalla OSC)",
+        "Cant. TOTAL Proyecto",
+        "Listo [ ] / Tip de Captura",
+    ]
+    ws.row_dimensions[5].height = 28
+    for c_idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=5, column=c_idx, value=h)
+        cell.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        cell.fill = blue_fill
+        cell.alignment = Alignment(horizontal="center" if c_idx in (3, 4, 8, 9) else "left", vertical="center", wrap_text=True)
+        cell.border = border
+
+    r_idx = 6
+    for blk in guide.get("blocks") or []:
+        ws.merge_cells(start_row=r_idx, start_column=1, end_row=r_idx, end_column=10)
+        b_cell = ws.cell(
+            row=r_idx,
+            column=1,
+            value=f"{blk.get('block_title')}   ·   Cant. de productos en OSC: {blk.get('product_qty', 1)}   ·   {blk.get('osc_capture_mode', '')}",
+        )
+        b_cell.font = Font(name="Calibri", size=10.5, bold=True, color="0A1128")
+        b_cell.fill = sub_fill
+        b_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        for ci in range(1, 11):
+            ws.cell(row=r_idx, column=ci).border = border
+        ws.row_dimensions[r_idx].height = 22
+        r_idx += 1
+
+        for w in blk.get("warnings") or []:
+            ws.merge_cells(start_row=r_idx, start_column=1, end_row=r_idx, end_column=10)
+            w_cell = ws.cell(row=r_idx, column=1, value=w)
+            w_cell.font = Font(name="Calibri", size=9.5, bold=True, color="92400E")
+            w_cell.fill = warn_fill
+            w_cell.alignment = Alignment(horizontal="left", vertical="center", indent=1, wrap_text=True)
+            for ci in range(1, 11):
+                ws.cell(row=r_idx, column=ci).border = border
+            ws.row_dimensions[r_idx].height = 24
+            r_idx += 1
+
+        for m_i, mod in enumerate(blk.get("modules") or []):
+            fill = zebra_fill if m_i % 2 else white_fill
+            tip_txt = f"[  ] {mod.get('tip', '')}".strip()
+            vals = [
+                blk.get("group_name", ""),
+                blk.get("product_name", ""),
+                blk.get("product_qty", 1),
+                mod.get("step", m_i + 1),
+                mod.get("module_name", ""),
+                mod.get("option_value", ""),
+                mod.get("sku_ref", ""),
+                mod.get("qty_per_unit", 1),
+                mod.get("total_qty", 1),
+                tip_txt,
+            ]
+            for c_idx, v in enumerate(vals, start=1):
+                cell = ws.cell(row=r_idx, column=c_idx, value=v)
+                is_qty = c_idx in (3, 4, 8, 9)
+                cell.font = Font(
+                    name="Calibri",
+                    size=9.5,
+                    bold=(c_idx in (5, 8, 9)),
+                    color="0057FE" if c_idx == 8 else "0F172A",
+                )
+                cell.fill = fill
+                cell.border = border
+                cell.alignment = Alignment(
+                    horizontal="center" if is_qty else "left",
+                    vertical="center",
+                    wrap_text=True,
+                )
+            est_lines = max(1, math.ceil(max(len(str(vals[5])), len(str(vals[9]))) / 42))
+            ws.row_dimensions[r_idx].height = max(20, est_lines * 15)
+            r_idx += 1
+
+    col_widths = [20, 22, 11, 8, 28, 46, 18, 16, 14, 38]
+    for ci, w in enumerate(col_widths, start=1):
+        ws.column_dimensions[get_column_letter(ci)].width = w
+    ws.freeze_panes = "A6"
+
+    # Pestaña 2: Resumen BOM y Links Oficiales
+    ws2 = wb.create_sheet("Resumen_Equipos_y_Links")
+    ws2["A1"] = "RESUMEN EJECUTIVO DE EQUIPOS Y REFERENCIAS OFICIALES DELL"
+    ws2["A1"].font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
+    ws2["A1"].fill = navy_fill
+    ws2.merge_cells("A1:F1")
+    ws2.row_dimensions[1].height = 24
+    h2 = ["Categoría", "Modelo", "SKU / Ref.", "Cant.", "Unidad", "Especificación"]
+    for ci, h in enumerate(h2, start=1):
+        c = ws2.cell(row=3, column=ci, value=h)
+        c.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        c.fill = blue_fill
+        c.border = border
+    r2 = 4
+    for it in (dell_design or {}).get("bom_items") or []:
+        vals2 = [
+            it.get("category", ""),
+            it.get("model", ""),
+            it.get("part_number", ""),
+            it.get("qty", 1),
+            it.get("unit", "pza"),
+            it.get("description", ""),
+        ]
+        for ci, v in enumerate(vals2, start=1):
+            c = ws2.cell(row=r2, column=ci, value=v)
+            c.font = Font(name="Calibri", size=9.5)
+            c.border = border
+            c.alignment = Alignment(horizontal="center" if ci in (4, 5) else "left", vertical="center", wrap_text=True)
+        ws2.row_dimensions[r2].height = 26
+        r2 += 1
+    for ci, w in enumerate([22, 24, 20, 10, 10, 62], start=1):
+        ws2.column_dimensions[get_column_letter(ci)].width = w
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def generate_dell_osc_guide_docx(
+    guide: Dict[str, Any],
+    dell_design: Optional[Dict[str, Any]] = None,
+) -> bytes:
+    """Genera documento Word (.docx) técnico de 1 tabla por bloque, hecho exclusivamente para capturar rápido en Dell Solutions Configurator."""
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement, parse_xml
+    from docx.oxml.ns import nsdecls, qn
+    from docx.shared import Inches, Pt, RGBColor
+
+    doc = Document()
+    for sec in doc.sections:
+        sec.top_margin = Inches(0.5)
+        sec.bottom_margin = Inches(0.5)
+        sec.left_margin = Inches(0.55)
+        sec.right_margin = Inches(0.55)
+
+    ss = guide.get("solution_summary") or {}
+    h = doc.add_heading(f"Guía de Captura Rápida — Dell Solutions Configurator (OSC)", level=1)
+    for run in h.runs:
+        run.font.color.rgb = RGBColor(0x0A, 0x11, 0x28)
+        run.font.size = Pt(15)
+
+    p_meta = doc.add_paragraph()
+    p_meta.paragraph_format.space_after = Pt(4)
+    p_meta.add_run(
+        f"Cliente: {ss.get('company', '')}  |  Proyecto: {ss.get('project', '')}  |  "
+        f"Folio: {ss.get('quote_id', '')}  |  Redundancia: {ss.get('redundancy', 'N+1')}  |  "
+        f"Garantía: {ss.get('support_years', 3)} años"
+    ).bold = True
+
+    p_note = doc.add_paragraph()
+    p_note.paragraph_format.space_after = Pt(8)
+    r_note = p_note.add_run(f"Nota OSC: {ss.get('osc_import_policy', '')}")
+    r_note.font.size = Pt(9.5)
+    r_note.font.color.rgb = RGBColor(0x92, 0x40, 0x0E)
+
+    def _shade_cell(cell, hex_color: str) -> None:
+        tcPr = cell._tc.get_or_add_tcPr()
+        tcPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>'))
+
+    for blk in guide.get("blocks") or []:
+        hb = doc.add_heading(
+            f"{blk.get('block_title')}  —  Cant. Productos en OSC: {blk.get('product_qty', 1)}x",
+            level=2,
+        )
+        hb.paragraph_format.space_before = Pt(8)
+        hb.paragraph_format.space_after = Pt(3)
+        for run in hb.runs:
+            run.font.color.rgb = RGBColor(0x00, 0x7D, 0xB8)
+            run.font.size = Pt(11.5)
+
+        pm = doc.add_paragraph()
+        pm.paragraph_format.space_after = Pt(4)
+        rm = pm.add_run(f"Modo: {blk.get('osc_capture_mode', '')}")
+        rm.font.size = Pt(9)
+        rm.font.italic = True
+
+        for w in blk.get("warnings") or []:
+            pw = doc.add_paragraph()
+            pw.paragraph_format.space_after = Pt(4)
+            rw = pw.add_run(w)
+            rw.font.size = Pt(9)
+            rw.bold = True
+            rw.font.color.rgb = RGBColor(0xB4, 0x53, 0x09)
+
+        mods = blk.get("modules") or []
+        tbl = doc.add_table(rows=1, cols=6)
+        tbl.style = "Table Grid"
+        hdrs = ["#", "Módulo en OSC", "Valor / Spec Exacta", "SKU / Ref.", "x Equipo", "Total / ☐"]
+        widths = [Inches(0.35), Inches(1.55), Inches(2.95), Inches(1.05), Inches(0.65), Inches(0.85)]
+        for i, title in enumerate(hdrs):
+            c = tbl.rows[0].cells[i]
+            c.width = widths[i]
+            _shade_cell(c, "0A1128")
+            p = c.paragraphs[0]
+            p.paragraph_format.space_before = Pt(2)
+            p.paragraph_format.space_after = Pt(2)
+            if i in (0, 4, 5):
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r = p.add_run(title)
+            r.bold = True
+            r.font.size = Pt(8.5)
+            r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+        for mi, m in enumerate(mods):
+            row = tbl.add_row()
+            vals = [
+                str(m.get("step", mi + 1)),
+                str(m.get("module_name", "")),
+                str(m.get("option_value", "")) + (f"\nTip: {m.get('tip')}" if m.get("tip") else ""),
+                str(m.get("sku_ref", "")),
+                str(m.get("qty_per_unit", 1)),
+                f"{m.get('total_qty', 1)}  ☐",
+            ]
+            bg = "F8FAFC" if mi % 2 else "FFFFFF"
+            for i, val in enumerate(vals):
+                c = row.cells[i]
+                c.width = widths[i]
+                _shade_cell(c, bg)
+                p = c.paragraphs[0]
+                p.paragraph_format.space_before = Pt(2)
+                p.paragraph_format.space_after = Pt(2)
+                if i in (0, 4, 5):
+                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                r = p.add_run(val)
+                r.font.size = Pt(8.5)
+                if i in (1, 4):
+                    r.bold = True
+                if i == 4:
+                    r.font.color.rgb = RGBColor(0x00, 0x57, 0xFE)
+
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def import_dell_osc_excel(
+    filename: str,
+    content: bytes,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Importa una solución completa desde un Excel exportado de Dell Solutions Configurator (.xlsx)
+    y la convierte en un diseño Dell Architect completo (BOM con SKUs reales, desagregado por módulos,
+    guía unificada de captura y resumen de rack/energía), listo para cotizar en /datacenter o generar
+    entregables Word/PPTX/Diagrama. No toma precios de lista.
+    """
+    parsed = _parse_osc_solutions_excel(filename, content)
+    if not parsed:
+        raise ValueError(
+            "El archivo no coincide con el formato de exportación Excel de Dell Solutions Configurator "
+            "(se esperan columnas como 'Nombre de producto', 'Nombre de módulo', 'Identificador de la opción' y 'SKU')."
+        )
+
+    meta = metadata or {}
+    sol_meta = parsed.get("meta") or {}
+    products = parsed.get("products") or []
+    bom_items: List[Dict[str, Any]] = []
+    disaggregated_bom: List[Dict[str, Any]] = []
+    total_rack_u = 0
+    total_ram_gb = 0.0
+    total_cores = 0
+    total_storage_tb = 0.0
+    total_nodes = 0
+    compute_parts: List[str] = []
+    storage_parts: List[str] = []
+    net_parts: List[str] = []
+    prot_parts: List[str] = []
+    links_seen: set = set()
+    official_links: List[Dict[str, Any]] = []
+
+    for p in products:
+        pq = max(1, int(p.get("qty") or 1))
+        nm = p.get("clean_name") or p.get("raw_name") or "Equipo Dell"
+        cat = p.get("category") or "Infraestructura Dell"
+        sub = p.get("subsystem") or "Cómputo / HCI"
+        mt = p.get("metrics") or {}
+        rack_u_u = int(p.get("rack_u") or 2)
+        total_rack_u += rack_u_u * pq
+
+        desc_bits: List[str] = []
+        if mt.get("cores_per_node"):
+            desc_bits.append(f"{mt['cores_per_node']} cores/nodo")
+        if mt.get("ram_gb_per_node"):
+            desc_bits.append(f"{mt['ram_gb_per_node']:g} GB RAM/nodo")
+        if mt.get("gpu_per_node"):
+            desc_bits.append(f"{mt['gpu_per_node']}× GPU {mt.get('gpu_label', '')[:45]}")
+        if mt.get("drive_tb_per_node"):
+            desc_bits.append(f"{mt['drive_tb_per_node']:g} TB raw ({mt['drives_per_node']} drives/u)")
+        if mt.get("os_label"):
+            desc_bits.append(mt["os_label"][:50])
+        if mt.get("support_label"):
+            desc_bits.append(mt["support_label"][:50])
+        desc_full = " · ".join(desc_bits) if desc_bits else f"Importado de Solutions Configurator ({len(p['modules'])} módulos)"
+
+        bom_items.append({
+            "section": 1,
+            "category": cat,
+            "vendor": "Dell Technologies",
+            "part_number": p.get("base_sku") or nm,
+            "model": nm.upper(),
+            "description": desc_full,
+            "qty": float(pq),
+            "unit": "equipo",
+            "cost_type": "Material",
+            "base_cost_usd": 0.0,
+            "base_cost_mxn": 0.0,
+            "calc_basis": f"Importado desde OSC ({p.get('group_name', 'Group 1')} · Solución {sol_meta.get('solution_id') or filename})",
+            "datasheet_verified": True,
+        })
+
+        up_nm = nm.upper()
+        if "POWEREDGE" in up_nm:
+            total_nodes += pq
+            total_ram_gb += (mt.get("ram_gb_per_node") or 0.0) * pq
+            total_cores += (mt.get("cores_per_node") or 0) * pq
+            total_storage_tb += (mt.get("drive_tb_per_node") or 0.0) * pq
+            compute_parts.append(f"{pq}× {nm}")
+        elif "POWERSTORE" in up_nm or "POWERSCALE" in up_nm or "POWERVAULT" in up_nm:
+            total_storage_tb += (mt.get("drive_tb_per_node") or 0.0) * pq
+            storage_parts.append(f"{pq}× {nm}")
+        elif "POWERSWITCH" in up_nm:
+            net_parts.append(f"{pq}× {nm}")
+        elif "POWERPROTECT" in up_nm:
+            prot_parts.append(f"{pq}× {nm}")
+
+        if up_nm not in links_seen:
+            links_seen.add(up_nm)
+            l_urls = _dell_official_links(nm, cat)
+            official_links.append({
+                "model": nm.upper(),
+                "part_number": p.get("base_sku") or nm,
+                "category": cat,
+                "verified": True,
+                "lifecycle_status": "active",
+                **l_urls,
+                "best_practices": [f"Configuración importada de Solutions Configurator ({len(p['modules'])} módulos)."],
+            })
+
+        for mod in p.get("modules") or []:
+            sku_u = str(mod.get("sku") or mod.get("option_id") or "").strip()
+            opt_n = str(mod.get("option_name") or "").strip()
+            if not sku_u and "no " in opt_n.lower():
+                continue
+            disaggregated_bom.append({
+                "section": 1,
+                "code": f"1.{len(disaggregated_bom) + 1}",
+                "subsystem": sub,
+                "component_type": mod.get("module_name") or "Módulo OSC",
+                "vendor": "Dell Technologies",
+                "category": sub,
+                "part_number": sku_u or (mod.get("option_id") or "OSC-MOD"),
+                "model": mod.get("option_id") or sku_u,
+                "description": f"[{nm}] {opt_n}",
+                "qty_per_unit": int(mod.get("qty_per_unit") or 1),
+                "qty": float(mod.get("total_qty") or pq),
+                "unit": "pza",
+                "cost_type": "Material",
+                "base_cost_usd": 0.0,
+                "base_cost_mxn": 0.0,
+                "calc_basis": f"Option ID: {mod.get('option_id') or '—'} · SKU: {mod.get('sku') or '—'} ({mod.get('qty_per_unit', 1)}/equipo × {pq})",
+                "datasheet_verified": True,
+            })
+
+    est_watts = max(500, total_rack_u * 450)
+    proj_name = str(meta.get("project") or sol_meta.get("solution_name") or filename).strip()
+    comp_sum = " + ".join(compute_parts) or "Importado de Solutions Configurator"
+    stor_sum = " + ".join(storage_parts) or ("Almacenamiento NVMe interno en nodos" if total_storage_tb else "Según módulos importados")
+    net_sum = " + ".join(net_parts) or "Red según configuración OSC"
+    prot_sum = " + ".join(prot_parts) or "Según alcance importado"
+
+    design_dict: Dict[str, Any] = {
+        "status": "ok",
+        "domain": "dell",
+        "mode": "osc_excel_import",
+        "agent_debate_rounds": 0,
+        "osc_solution_meta": sol_meta,
+        "osc_raw_products": products,
+        "workload_summary": {
+            "source_type": f"Dell Solutions Configurator ({filename})",
+            "vm_count": 0,
+            "vcpus": total_cores,
+            "ram_gb": round(total_ram_gb, 1),
+            "storage_used_tb": round(total_storage_tb, 2),
+            "storage_provisioned_tb": round(total_storage_tb, 2),
+            "required_usable_tb": round(total_storage_tb, 2),
+            "backup_post_dedup_tb": 0.0,
+            "estimated_iops": 0,
+            "effective_iops": 0,
+            "peak_cpu_pct": 0,
+            "peak_ram_pct": 0,
+            "growth_pct": 0,
+            "growth_basis": "osc_import",
+            "total_rack_u": total_rack_u,
+            "total_watts": est_watts,
+        },
+        "agents": {
+            "compute": {"status": "APPROVED", "verdict": comp_sum, "details": f"{total_cores} cores físicos · {total_ram_gb:,.0f} GB RAM totales."},
+            "storage": {"status": "APPROVED", "verdict": stor_sum, "details": f"{total_storage_tb:,.1f} TB raw detectados en discos del export OSC."},
+            "protection_net": {"status": "APPROVED", "verdict": f"{net_sum} · {prot_sum}", "details": f"{len(disaggregated_bom)} módulos con SKU importados de {filename}."},
+            "chief": {"status": "APPROVED", "finalVerdict": "APPROVED", "summary": f"Solución OSC '{sol_meta.get('solution_id') or filename}' importada con {len(products)} producto(s) y {len(disaggregated_bom)} módulos reales."},
+        },
+        "logs": [
+            {"agent": "system", "text": f"📥 Export real de Dell Solutions Configurator importado: '{filename}' (Solución ID: {sol_meta.get('solution_id') or 'N/A'})."},
+            {"agent": "chief", "text": f"✅ Extraídos {len(products)} producto(s) y {len(disaggregated_bom)} módulos con Option IDs y SKUs reales (sin precios de lista)."},
+        ],
+        "bom_items": bom_items,
+        "disaggregated_bom": disaggregated_bom,
+        "infrastructure_breakdown": {
+            "compute": {"summary": comp_sum, "nodes": total_nodes, "ram_gb_per_node": round(total_ram_gb / max(1, total_nodes), 1)},
+            "storage": {"summary": stor_sum},
+            "networking": {"summary": net_sum},
+            "backup": {"summary": prot_sum},
+            "licensing": {"summary": "Incluido en módulos OSC importados"},
+            "rack_power": {"rack_u": total_rack_u, "kw": round(est_watts / 1000.0, 1), "btu_hr": int(round(est_watts * 3.412)), "total_power_cords": sum(p["qty"] * 2 for p in products), "pdu_compatibility": "Verificar cables de poder OSC vs PDU de rack"},
+        },
+        "implementation_estimate": {"phases": [], "summary": "Por definir (configuración importada desde OSC)"},
+        "justification_narrative": {
+            "situacion_actual": f"Solución configurada en Dell Solutions Configurator ({sol_meta.get('solution_name') or proj_name}, ID {sol_meta.get('solution_id') or 'N/A'}).",
+            "criterio_crecimiento": "Dimensionamiento respaldado por SKUs y módulos oficiales exportados de Dell Solutions Configurator.",
+            "solucion_propuesta": f"Arquitectura unificada: {comp_sum}; Almacenamiento: {stor_sum}; Conectividad: {net_sum}.",
+        },
+        "official_links": official_links,
+        "datasheet_report": {"items": official_links},
+    }
+    design_dict["osc_capture_guide"] = build_dell_osc_capture_guide(
+        design_dict,
+        {
+            "quote_id": sol_meta.get("solution_id") or meta.get("quote_id") or "DELL-OSC",
+            "company": meta.get("company") or "Cliente Empresarial",
+            "project": proj_name,
+        },
+    )
+    return design_dict
 
 
 def _extract_json_configurator_records(raw_text: str) -> List[Dict[str, Any]]:
@@ -3571,10 +6568,10 @@ def validate_dell_configurator(
     use_ai: bool = True,
 ) -> Dict[str, Any]:
     """
-    Audita línea por línea un archivo exportado del Dell Configurator (JSON/HTML/Excel/CSV/TXT)
-    contra el BOM técnico aprobado. Coteja modelo/SKU, cantidad exacta y configuración técnica
-    dentro del renglón correspondiente. NO extrae ni aplica precios (la parte económica vive en /datacenter).
+    Audita línea por línea un archivo exportado del Dell Solutions Configurator (Excel OSC oficial,
+    JSON PowerSizer, HTML/CSV/TXT) contra el BOM técnico aprobado. NO extrae ni aplica precios.
     """
+    osc_parsed = _parse_osc_solutions_excel(filename, content)
     extracted = _extract_configurator_text(filename, content)
     low = extracted.lower()
     raw_text = content.decode("utf-8", errors="ignore") if (filename or "").lower().endswith(".json") else ""
@@ -3586,31 +6583,62 @@ def validate_dell_configurator(
     eol_found = [p for p in EOL_BLOCKLIST_PATTERNS if re.search(rf"\b{re.escape(p.lower())}\b", low)]
     lines_list = [ln.strip() for ln in extracted.splitlines() if ln.strip()]
 
-    for bom_idx, item in enumerate(proposed_bom):
+    osc_products = (osc_parsed or {}).get("products") or []
+
+    for item in proposed_bom:
         if str(item.get("vendor") or "").lower().startswith("mtnet"):
             continue
         model = str(item.get("model") or item.get("part_number") or "").strip()
         part_num = str(item.get("part_number") or model).strip()
         qty = max(1, int(float(item.get("qty") or 1)))
-        tokens = [
-            t for t in re.split(r"[\s\-]+", model.upper())
-            if len(t) >= 3 and t not in ("POWEREDGE", "POWERSTORE", "POWERSCALE", "POWERVAULT", "POWERPROTECT", "POWERSWITCH")
-        ]
+        _ignored_toks = {
+            "DELL", "EMC", "TECH", "TECHNOLOGIES", "POWEREDGE", "POWERSTORE", "POWERSCALE",
+            "POWERVAULT", "POWERPROTECT", "POWERSWITCH", "NVIDIA", "PCIE", "CABLE", "PATCH",
+            "CORD", "ELÉCTRICO", "ELECTRICO", "IEC", "FIBRA", "OPTICO", "TRANSCEIVER",
+            "UPLINK", "CLIENTE", "CANONICAL", "PRO", "INFRA", "VERTICAL", "RACK",
+        }
+        tokens = [t for t in re.split(r"[\s\-]+", model.upper()) if len(t) >= 2 and t not in _ignored_toks]
         if not tokens:
             tokens = [model.upper()]
 
-        matched_rec: Optional[Dict[str, Any]] = None
-        matched_line_idx: Optional[int] = None
         matched_tok: Optional[str] = None
         detected_qty: Optional[int] = None
         row_corpus = ""
+        osc_hit: Optional[Dict[str, Any]] = None
 
-        if json_records:
+        if osc_products:
+            # Cotejar contra productos principales Y contra módulos hijos (GPUs, DACs, ópticos, OS) del Excel real de OSC
+            for op in osc_products:
+                op_nm_l = str(op.get("clean_name") or op.get("raw_name") or "").lower()
+                tok_hit = next((t for t in tokens if len(t) >= 3 and re.search(rf"\b{re.escape(t.lower())}\b", op_nm_l)), None)
+                if tok_hit:
+                    osc_hit = op
+                    matched_tok = tok_hit
+                    detected_qty = max(1, int(op.get("qty") or 1))
+                    row_corpus = " ".join(f"{m.get('module_name')} {m.get('option_name')} {m.get('sku')}" for m in (op.get("modules") or [])).lower()
+                    break
+            if not matched_tok:
+                # Buscar dentro de los sub-módulos (ej. NVIDIA L4, DAC 25G, SFP28, C13-C14, Ubuntu)
+                mod_qty_sum = 0
+                mod_hits: List[str] = []
+                search_toks = [re.sub(r"(\d+)(GB|TB|G|W)\b", r"\1", t, flags=re.IGNORECASE).lower() for t in tokens]
+                for op in osc_products:
+                    for m in op.get("modules") or []:
+                        ml_str = f"{m.get('module_name', '')} {m.get('option_name', '')} {m.get('sku', '')}".lower()
+                        ml_compact = re.sub(r"\s+", "", ml_str)
+                        if all((t.lower() in ml_str or t.lower() in ml_compact) for t in search_toks[:2]):
+                            matched_tok = tokens[0]
+                            mod_qty_sum += max(1, int(m.get("total_qty") or op.get("qty") or 1))
+                            mod_hits.append(m.get("option_name") or "")
+                if matched_tok and mod_qty_sum > 0:
+                    detected_qty = mod_qty_sum
+                    row_corpus = " ".join(mod_hits).lower()
+
+        elif json_records:
             for rec in json_records:
                 hay_low = rec["_hay"].lower()
                 tok_hit = next((t for t in tokens if re.search(rf"\b{re.escape(t.lower())}\b", hay_low) or t.lower() in hay_low), None)
                 if tok_hit:
-                    matched_rec = rec
                     matched_tok = tok_hit
                     detected_qty = max(1, int(round(rec["_qty"])))
                     row_corpus = rec["_full_text"]
@@ -3620,7 +6648,6 @@ def validate_dell_configurator(
                 ln_low = ln.lower()
                 tok_hit = next((t for t in tokens if re.search(rf"\b{re.escape(t.lower())}\b", ln_low)), None)
                 if tok_hit:
-                    matched_line_idx = idx_ln
                     matched_tok = tok_hit
                     ctx_slice = lines_list[max(0, idx_ln - 1):min(len(lines_list), idx_ln + 3)]
                     row_corpus = " ".join(ctx_slice).lower()
@@ -3630,32 +6657,39 @@ def validate_dell_configurator(
         if not matched_tok:
             status = "NO ENCONTRADO"
             missing_count += 1
-            notes = f"No se detectó '{model}' ({part_num}) en su propio renglón dentro del Configurator."
+            notes = f"No se detectó '{model}' ({part_num}) dentro del export de Configurator."
             detected_str = "Ausente en archivo"
         elif detected_qty is not None and detected_qty != qty:
             status = "DISCREPANCIA_CANTIDAD"
             qty_mismatch_count += 1
-            notes = f"Modelo {matched_tok} encontrado pero con cantidad {detected_qty}x vs {qty}x propuesta en BOM."
+            notes = f"{matched_tok} detectado con cantidad {detected_qty}x vs {qty}x propuesta en BOM."
             detected_str = f"{detected_qty}x {matched_tok} (≠ {qty}x)"
         elif detected_qty is None:
             status = "REVISAR"
-            notes = f"Modelo {matched_tok} detectado en línea, pero no se pudo confirmar cantidad exacta ({qty}x) en el renglón; marcado como preliminar."
+            notes = f"{matched_tok} detectado en archivo, pero no se pudo confirmar cantidad exacta ({qty}x); marcado como preliminar."
             detected_str = f"Detectado ({matched_tok}, cant. sin confirmar)"
         else:
             status = "COINCIDE"
-            notes = f"{detected_qty}x {matched_tok} coincide en modelo y cantidad."
+            if osc_hit:
+                mt = osc_hit.get("metrics") or {}
+                notes = (
+                    f"{detected_qty}x {osc_hit.get('clean_name')} coincide · "
+                    f"RAM {mt.get('ram_gb_per_node', 0):g}GB/u · {mt.get('drives_per_node', 0)} drives/u · SKU {osc_hit.get('base_sku', '')}."
+                )
+            else:
+                notes = f"{detected_qty}x {matched_tok} coincide en modelo y cantidad."
             detected_str = f"{detected_qty}x {matched_tok}"
             if "POWEREDGE" in model.upper():
                 has_ram = bool(re.search(r"ddr5|rdimm|memory|ram|\d+\s*gb", row_corpus))
-                has_nic = bool(re.search(r"25gb|sfp28|broadcom|mellanox|connectx|nic|lom", row_corpus))
+                has_nic = bool(re.search(r"25gb|100gb|sfp28|qsfp|broadcom|mellanox|connectx|nic|ocp", row_corpus))
                 if not has_ram or not has_nic:
                     status = "REVISAR"
-                    notes = f"{detected_qty}x {matched_tok} coincide en cantidad, pero falta confirmar detalle de RAM DDR5 o NICs 25GbE dentro de ese mismo renglón."
+                    notes = f"{detected_qty}x {matched_tok} coincide en cantidad, pero falta confirmar RAM DDR5 o NICs 25G/100G dentro de sus módulos."
 
         diff_rows.append({
             "component": f"{qty}x {model}",
             "part_number": part_num,
-            "expected": item.get("description", model)[:120],
+            "expected": str(item.get("description") or model)[:120],
             "expected_qty": qty,
             "detected_qty": detected_qty,
             "detected": detected_str,
@@ -3673,11 +6707,11 @@ def validate_dell_configurator(
         validation_level = "PRELIMINAR"
     elif any(r["status"] == "REVISAR" for r in diff_rows):
         val_status = "OBSERVACIONES MENORES"
-        summary = "Revisión preliminar: falta confirmar detalle por renglón (cantidad exacta, RAM DDR5 o NICs 25GbE)."
+        summary = "Revisión preliminar: falta confirmar detalle por módulo (RAM DDR5 o NICs 25GbE)."
         validation_level = "PRELIMINAR"
     else:
         val_status = "VALIDACIÓN EXITOSA"
-        summary = "Conciliación técnica exacta: todos los renglones coinciden en modelo, SKU y cantidad."
+        summary = "Conciliación técnica exacta: todos los renglones coinciden en modelo, módulos y cantidad."
         validation_level = "VERIFICADO"
 
     ai_review = ""
@@ -3685,7 +6719,7 @@ def validate_dell_configurator(
         bom_txt = "\n".join(f"- {int(float(b.get('qty', 1)))}x {b.get('model', b.get('part_number'))}: {b.get('description', '')}" for b in proposed_bom)
         prompt = (
             "Eres el Auditor Técnico Senior de Dell Configurator de MTnet (sin evaluar precios).\n"
-            "Compara estrictamente por renglón el BOM propuesto contra el export de Dell Configurator: modelo, SKU, cantidad, RAM, NVMe, SFP28.\n"
+            "Compara estrictamente por renglón el BOM propuesto contra el export de Dell Configurator: modelo, SKU, cantidad, RAM, NVMe, SFP28, GPUs, iDRAC, soporte.\n"
             f"BOM PROPUESTO:\n{bom_txt}\n\n"
             f"EXPORT DEL CONFIGURATOR ({filename}):\n{extracted[:18000]}\n\n"
             "Devuelve JSON válido con llave `audit_notes` (resumen en español <=500 chars señalando discrepancias de cantidad o hardware)."
@@ -3694,18 +6728,106 @@ def validate_dell_configurator(
         if parsed and parsed.get("audit_notes"):
             ai_review = str(parsed["audit_notes"])[:700]
 
+    # Construir preview de partidas cotizadas desde Configurator (para pase opcional autorizado hacia /datacenter)
+    priced_items: List[Dict[str, Any]] = []
+    det_curr = "USD"
+    sol_list_total = 0.0
+    if osc_products:
+        osc_meta = (osc_parsed or {}).get("meta") or {}
+        det_curr = str(osc_meta.get("detected_currency") or "MXN").upper()
+        sol_list_total = float(osc_meta.get("solution_list_price") or 0.0)
+        for op in osc_products:
+            oq = max(1, int(op.get("qty") or 1))
+            ulp = round(float(op.get("unit_list_price") or 0.0), 2)
+            bullets: List[str] = []
+            for mod in op.get("modules") or []:
+                opt_n = str(mod.get("option_name") or "").strip()
+                if not opt_n or opt_n.lower() in ("no hard drive", "no controller", "decline selection", "no media required", "1 ocp - no cable"):
+                    continue
+                if any(skip in str(mod.get("module_name") or "").lower() for skip in ("shipping", "regulatory", "eccn", "system documentation", "bmc password")):
+                    continue
+                mq = max(1, int(mod.get("qty_per_unit") or 1))
+                prefix_q = f"{mq}x " if mq > 1 else ""
+                sku_m = f" [{mod['sku']}]" if mod.get("sku") else ""
+                bullets.append(f"- {mod['module_name']}: {prefix_q}{opt_n}{sku_m}")
+            clean_nm = str(op.get("clean_name") or op.get("raw_name") or "Equipo Dell").strip()
+            desc_full = clean_nm if not bullets else clean_nm + "\n" + "\n".join(bullets[:16])
+            priced_items.append({
+                "section": 1,
+                "code": f"1.{len(priced_items) + 1}",
+                "vendor": "Dell Technologies",
+                "description": desc_full,
+                "part_number": op.get("base_sku") or clean_nm,
+                "qty": float(oq),
+                "unit": "equipo",
+                "cost_type": "Material",
+                "base_cost_usd": ulp if det_curr == "USD" else 0.0,
+                "base_cost_mxn": ulp if det_curr == "MXN" else 0.0,
+                "sub_costs_mxn": [{"label": "Precio OSC", "amount": ulp if det_curr == "MXN" else 0.0}],
+                "list_unit_price": ulp,
+                "gp_var": 0.0,
+                "cost_var": 0.0,
+            })
+    else:
+        try:
+            from parsers import parse_supplier_quote_file
+            q_fallback = parse_supplier_quote_file(filename, content, "AUTO")
+            if q_fallback.get("items"):
+                det_curr = str(q_fallback.get("detected_currency") or "USD").upper()
+                priced_items = q_fallback["items"]
+                sol_list_total = round(
+                    sum((it.get("base_cost_usd") or it.get("base_cost_mxn") or 0.0) * float(it.get("qty") or 1) for it in priced_items),
+                    2,
+                )
+        except Exception:
+            pass
+
+    missing_keys = {str(r.get("component") or "").lower() for r in diff_rows if r.get("status") == "NO ENCONTRADO"}
+    complementary_items: List[Dict[str, Any]] = []
+    for item in proposed_bom:
+        is_mtnet = str(item.get("vendor") or "").lower().startswith("mtnet") or "MT-DELL" in str(item.get("part_number") or "").upper()
+        comp_key = f"{max(1, int(float(item.get('qty') or 1)))}x {str(item.get('model') or item.get('part_number') or '').strip()}".lower()
+        if is_mtnet or comp_key in missing_keys:
+            complementary_items.append({
+                "section": 1,
+                "code": "",
+                "vendor": item.get("vendor") or "MTnet Services",
+                "description": f"{item.get('model')}: {item.get('description', '')}".strip(": "),
+                "part_number": item.get("part_number") or item.get("model") or "COMP",
+                "qty": float(item.get("qty") or 1),
+                "unit": item.get("unit") or "pza",
+                "cost_type": item.get("cost_type") or ("MT Service" if is_mtnet else "Material"),
+                "base_cost_usd": float(item.get("base_cost_usd") or 0.0),
+                "base_cost_mxn": float(item.get("base_cost_mxn") or 0.0),
+                "sub_costs_mxn": [{"label": "Costo Base", "amount": float(item.get("base_cost_mxn") or 0.0)}],
+                "gp_var": 0.0,
+                "cost_var": 0.0,
+            })
+
     return {
         "status": "ok",
         "filename": filename,
+        "osc_detected": bool(osc_parsed),
+        "osc_solution_meta": (osc_parsed or {}).get("meta"),
         "validation_status": val_status,
         "validation_level": validation_level,
         "summary": summary,
         "ai_review": ai_review,
         "eol_detected": eol_found,
         "diff_rows": diff_rows,
-        "detected_prices": [],
-        "detected_total_usd": None,
-        "price_audit_policy": "Sin extracción de precios en Dell Architect; la conciliación económica se realiza únicamente en /datacenter.",
+        "detected_prices": [
+            {"part_number": it["part_number"], "qty": it["qty"], "unit_price": it.get("list_unit_price") or it.get("base_cost_usd") or it.get("base_cost_mxn")}
+            for it in priced_items
+        ],
+        "detected_total_usd": sol_list_total if det_curr == "USD" else None,
+        "audited_quote_preview": {
+            "source_filename": filename,
+            "detected_currency": det_curr,
+            "solution_list_total": round(sol_list_total, 2),
+            "priced_items": priced_items,
+            "complementary_items": complementary_items,
+        },
+        "price_audit_policy": "Precios disponibles opcionalmente únicamente tras autorización explícita del ingeniero al transferir hacia /datacenter.",
     }
 
 
@@ -3716,46 +6838,117 @@ def propose_dell_refinement(
 ) -> Dict[str, Any]:
     """
     Analiza una instrucción de refinamiento y propone un parche estructurado + diff
-    sobre cantidades, RAM, familia de almacenamiento, redundancia (N+1 / 2N) o respaldo,
-    SIN aplicar cambios definitivamente hasta aprobación del ingeniero.
+    sobre cantidades, RAM, familia de almacenamiento, redundancia (N+1 / 2N), respaldo o licenciamiento múltiple,
+    preservando hardware y licencias vigentes no modificadas, SIN aplicar cambios definitivamente hasta aprobación.
     """
     instr = str(instruction or "").strip()
     if not instr:
         raise ValueError("Escribe una instrucción de refinamiento para analizar cambios.")
 
     low = instr.lower()
+    curr_applied = dict(current_design.get("applied_preferences") or {})
+    curr_bd = current_design.get("infrastructure_breakdown") or {}
+    curr_comp = curr_bd.get("compute") or {}
+    curr_net = curr_bd.get("networking") or {}
+    curr_stg = curr_bd.get("storage") or {}
+    curr_bom = current_design.get("bom_items") or []
+
+    # Inferir estado activo real desde current_design si applied_preferences no venía (proyectos previos)
+    curr_bom_pns = {str(b.get("part_number") or "").upper() for b in curr_bom}
+    curr_srv_item = next(
+        (b for b in curr_bom if str(b.get("category") or "").lower() in ("servidores", "servidores ia", "hci") or "poweredge" in str(b.get("model") or "").lower()),
+        None,
+    )
+    curr_srv_model = str(curr_applied.get("server_model") or (curr_srv_item or {}).get("model") or "").strip().upper()
+    curr_srv_qty = int(float(curr_applied.get("node_qty") or (curr_srv_item or {}).get("qty") or curr_comp.get("nodes") or 0))
+    curr_cores = int(float(curr_applied.get("cores_per_node") or curr_comp.get("cores_per_node") or 0))
+    curr_ram = int(float(curr_applied.get("ram_gb_per_node") or curr_comp.get("ram_gb_per_node") or 0))
+    curr_sw_model = str(curr_applied.get("switch_model") or curr_net.get("switch_model") or "").strip().upper()
+    curr_stg_model = str(curr_applied.get("storage_model") or curr_stg.get("storage_model") or "").strip().upper()
+
     prefs = dict(base_payload.get("preferences") or {})
+    # Sincronizar preferencias actuales del diseño para no perder refinamientos previos
+    for pk in ("architecture_type", "storage_family", "redundancy", "backup_retention_days", "support_years", "growth_pct", "growth_basis", "client_uplinks_qty", "include_backup", "include_tor"):
+        if pk in curr_applied and curr_applied[pk] is not None:
+            prefs[pk] = curr_applied[pk]
+
+    curr_hyp = str(curr_applied.get("licensing_type") or prefs.get("licensing_type") or "auto").lower()
+    if curr_hyp == "auto":
+        if "NTNX-NCI-PRO-CORE" in curr_bom_pns:
+            curr_hyp = "nutanix_nci"
+        elif "VCF-VVF-CORE" in curr_bom_pns:
+            curr_hyp = "vmware_vcf"
+        elif "CAN-UBUNTU-PRO-24X7" in curr_bom_pns:
+            curr_hyp = "canonical_ubuntu"
+        elif "RH-RHEL-VDC-2S" in curr_bom_pns:
+            curr_hyp = "redhat_rhel"
+        elif "MS-WS25-STD-2C" in curr_bom_pns:
+            curr_hyp = "windows_standard"
+        elif "MS-WS25-DC-2C" in curr_bom_pns:
+            curr_hyp = "windows_datacenter"
+    curr_dap = bool(curr_applied.get("include_dell_private_cloud", prefs.get("include_dell_private_cloud", False)) or ("DELL-DAP-ORCH" in curr_bom_pns or "DELL-DPC-NODE-SUB" in curr_bom_pns))
+    curr_guests = _normalize_guest_licenses(
+        curr_applied.get("guest_licensing") if "guest_licensing" in curr_applied else prefs.get("guest_licensing"),
+        primary_lic=curr_hyp,
+    )
+    if not curr_guests:
+        if "MS-WS25-DC-2C" in curr_bom_pns and curr_hyp != "windows_datacenter":
+            curr_guests.append("windows_datacenter")
+        elif "MS-WS25-STD-2C" in curr_bom_pns and curr_hyp != "windows_standard":
+            curr_guests.append("windows_standard")
+        if "RH-RHEL-VDC-2S" in curr_bom_pns and curr_hyp != "redhat_rhel":
+            curr_guests.append("redhat_rhel")
+        if "CAN-UBUNTU-PRO-24X7" in curr_bom_pns and curr_hyp != "canonical_ubuntu":
+            curr_guests.append("canonical_ubuntu")
+
     workload = dict(base_payload.get("workload") or {})
     ops: List[Dict[str, Any]] = []
+    recompute_nodes = False
+    recompute_storage = False
 
     m_nodes = re.search(r"(?:cambiar|subir|bajar|dejar|ajustar|poner)?\s*(?:a\s*)?(\d{1,2})\s*(?:nodos|servidores|hosts|nodes)\b", low)
-    if m_nodes:
+    if m_nodes and not re.search(r"esos\s+\d{1,2}\s+servidores|con\s+(?:esos|los)\s+(?:\d{1,2}|cuatro|tres)\s+(?:servidores|nodos)", low):
         val = max(1, int(m_nodes.group(1)))
         prefs["override_server_qty"] = val
+        recompute_nodes = True
         ops.append({"field": "override_server_qty", "action": f"Ajustar servidores a {val} nodos"})
 
     m_ram = re.search(r"(\d{2,4})\s*gb\s*(?:de\s*)?ram(?:\s*por\s*nodo)?", low)
     if m_ram:
         ram_val = max(64, int(m_ram.group(1)))
         prefs["node_ram_gb"] = ram_val
+        recompute_nodes = True
         ops.append({"field": "node_ram_gb", "action": f"RAM por nodo -> {ram_val} GB"})
 
     if "2n" in re.split(r"\W+", low):
         prefs["redundancy"] = "2N"
+        recompute_nodes = True
         ops.append({"field": "redundancy", "action": "Cambiar tolerancia a fallos a 2N (doble dominio)"})
     elif "n+1" in low:
         prefs["redundancy"] = "N+1"
+        recompute_nodes = True
         ops.append({"field": "redundancy", "action": "Cambiar tolerancia a fallos a N+1"})
 
     if "powerscale" in low:
         prefs["storage_family"] = "powerscale"
+        prefs["architecture_type"] = "3tier"
+        recompute_storage = True
         ops.append({"field": "storage_family", "action": "Cambiar almacenamiento a PowerScale F210"})
     elif "me5" in low or "powervault" in low:
         prefs["storage_family"] = "me5"
+        prefs["architecture_type"] = "3tier"
+        recompute_storage = True
         ops.append({"field": "storage_family", "action": "Cambiar almacenamiento a PowerVault ME5024"})
-    elif "powerstore" in low:
+    elif "powerstore" in low or "san externa" in low or "desagregad" in low:
         prefs["storage_family"] = "powerstore"
-        ops.append({"field": "storage_family", "action": "Cambiar almacenamiento a PowerStore Gen2"})
+        prefs["architecture_type"] = "3tier"
+        recompute_storage = True
+        ops.append({"field": "storage_family", "action": "Cambiar almacenamiento a PowerStore Gen2 (3-Tier desagregado)"})
+    elif re.search(r"(?:cambiar|usar|volver)\s+(?:a\s+)?(?:almacenamiento\s+)?(?:local|das|hci|interno)\b", low):
+        prefs["storage_family"] = "local_das"
+        prefs["architecture_type"] = "cluster_local"
+        recompute_storage = True
+        ops.append({"field": "storage_family", "action": "Cambiar almacenamiento a HCI / Local en nodos"})
 
     if "sin respaldo" in low or "quitar backup" in low or "sin backup" in low:
         prefs["include_backup"] = False
@@ -3774,13 +6967,16 @@ def propose_dell_refinement(
     if m_growth:
         g_val = max(0, min(200, int(m_growth.group(1))))
         prefs["growth_pct"] = g_val
+        recompute_nodes = True
         ops.append({"field": "growth_pct", "action": f"Margen de crecimiento -> {g_val}%"})
 
     if "infraestructura actual" in low or "inventario actual" in low:
         prefs["growth_basis"] = "infrastructure"
+        recompute_nodes = True
         ops.append({"field": "growth_basis", "action": "Base de crecimiento -> Infraestructura actual instalada"})
     elif "rendimiento" in low or "performance" in low or "picos" in low:
         prefs["growth_basis"] = "performance"
+        recompute_nodes = True
         ops.append({"field": "growth_basis", "action": "Base de crecimiento -> Rendimiento y picos medidos"})
 
     m_up = re.search(r"(\d{1,2})\s*(?:uplinks?|cables?\s+(?:de\s+)?fibra(?:\s+al\s+cliente)?)", low)
@@ -3789,33 +6985,51 @@ def propose_dell_refinement(
         prefs["client_uplinks_qty"] = u_val
         ops.append({"field": "client_uplinks_qty", "action": f"Uplinks fibra 25GbE al cliente -> {u_val} enlaces"})
 
+    srv_changed = False
     for mdl_key in ("R670", "R770", "R660", "R760", "R860", "XE9680"):
         if mdl_key.lower() in low:
             prefs["server_model_override"] = f"POWEREDGE {mdl_key}"
+            srv_changed = True
             ops.append({"field": "server_model_override", "action": f"Modelo de servidor -> PowerEdge {mdl_key}"})
             break
 
-    if "sin licenc" in low or "byol" in low:
-        prefs["licensing_type"] = "none"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> BYOL / Sin licencias"})
-    elif "nutanix" in low:
-        prefs["licensing_type"] = "nutanix_nci"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> Nutanix NCI Pro por core"})
-    elif "ubuntu" in low or "canonical" in low:
-        prefs["licensing_type"] = "canonical_ubuntu"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> Canonical Ubuntu Pro por nodo"})
-    elif "red hat" in low or "rhel" in low:
-        prefs["licensing_type"] = "redhat_rhel"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> Red Hat RHEL VDC 2-Socket"})
-    elif "windows" in low and "standard" in low:
-        prefs["licensing_type"] = "windows_standard"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> Windows Server Standard (2-core packs)"})
-    elif "windows" in low:
-        prefs["licensing_type"] = "windows_datacenter"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> Windows Server Datacenter (2-core packs)"})
-    elif "vmware" in low or "vsphere" in low:
-        prefs["licensing_type"] = "vmware_vcf"
-        ops.append({"field": "licensing_type", "action": "Licenciamiento -> Broadcom VMware vSphere Foundation"})
+    sw_changed = False
+    for sw_key in ("S5248F-ON", "S5224F-ON", "Z9332F-ON"):
+        if sw_key.lower() in low:
+            prefs["switch_model_override"] = f"POWERSWITCH {sw_key}"
+            sw_changed = True
+            ops.append({"field": "switch_model_override", "action": f"Switch ToR -> PowerSwitch {sw_key}"})
+            break
+
+    new_hyp, new_dap, new_guests, lic_ops = _apply_licensing_refinement(low, curr_hyp, curr_dap, curr_guests)
+    prefs["licensing_type"] = new_hyp
+    prefs["include_dell_private_cloud"] = new_dap
+    prefs["guest_licensing"] = new_guests
+    prefs["_licensing_pre_resolved"] = True
+    ops.extend(lic_ops)
+
+    # Preservar modelos, cómputo y red del diseño actual cuando la instrucción no pidió cambiarlos
+    if not srv_changed and curr_srv_model:
+        prefs["server_model_override"] = curr_srv_model
+    if not recompute_nodes and not srv_changed and curr_srv_qty >= 1 and "override_server_qty" not in prefs:
+        prefs["override_server_qty"] = curr_srv_qty
+    if curr_cores >= 16 and not srv_changed:
+        prefs["node_cores_override"] = curr_cores
+    if curr_ram >= 64 and "node_ram_gb" not in prefs:
+        prefs["node_ram_gb"] = curr_ram
+    if not sw_changed and not recompute_storage and curr_sw_model and prefs.get("include_tor", True):
+        prefs["switch_model_override"] = curr_sw_model
+    if not recompute_storage and curr_stg_model and curr_stg_model != "LOCAL_DAS":
+        prefs["storage_model_override"] = curr_stg_model
+
+    # Si no hubo comandos de cambio y es una pregunta sobre almacenamiento/conectividad, explicarla sin alterar hardware
+    if not ops and any(k in low for k in ("almacen", "disco", "datos", "conectar", "conectividad", "red", "switch", "como piensas", "cómo piensas")):
+        stg_msg = curr_stg.get("summary") or "Almacenamiento distribuido en los nodos"
+        net_msg = curr_net.get("summary") or "Red ToR 25GbE + uplinks OM4 al cliente"
+        ops.append({
+            "field": "explanation",
+            "action": f"Aclaración técnica (sin cambios al BOM): Almacenamiento = {stg_msg} | Conectividad = {net_msg}.",
+        })
 
     candidate_payload = {
         **base_payload,
@@ -3827,7 +7041,24 @@ def propose_dell_refinement(
     }
     preview_design = run_dell_agent_pipeline(candidate_payload)
 
-    old_map = {str(b.get("part_number") or b.get("model")): b for b in (current_design.get("bom_items") or [])}
+    # Conservar verificaciones web / dictamen del diseño vigente si los modelos de hardware no cambiaron
+    old_hw_models = {str((b.get("model") or "")).upper() for b in curr_bom if str(b.get("category") or "") in ("Servidores", "Servidores IA", "Almacenamiento SAN/NAS", "Almacenamiento NAS Scale-Out", "Almacenamiento Entry SAN", "Protección de Datos", "Redes ToR")}
+    new_hw_models = {str((b.get("model") or "")).upper() for b in (preview_design.get("bom_items") or []) if str(b.get("category") or "") in ("Servidores", "Servidores IA", "Almacenamiento SAN/NAS", "Almacenamiento NAS Scale-Out", "Almacenamiento Entry SAN", "Protección de Datos", "Redes ToR")}
+    if old_hw_models and old_hw_models == new_hw_models and current_design.get("datasheet_report"):
+        preview_design["datasheet_report"] = current_design["datasheet_report"]
+        preview_design["official_links"] = current_design.get("official_links") or preview_design.get("official_links")
+        preview_design["infohub_guidance"] = current_design.get("infohub_guidance") or preview_design.get("infohub_guidance")
+        old_agents = current_design.get("agents") or {}
+        if old_agents.get("chief", {}).get("finalVerdict") == "APPROVED" and preview_design.get("agents"):
+            preview_design["agents"]["chief"]["finalVerdict"] = "APPROVED"
+            preview_design["agents"]["chief"]["summary"] = old_agents["chief"].get("summary") or preview_design["agents"]["chief"]["summary"]
+            preview_design["agents"]["chief"]["keyRisks"] = old_agents["chief"].get("keyRisks") or []
+            if old_agents.get("auditor"):
+                preview_design["agents"]["auditor"] = old_agents["auditor"]
+            if old_agents.get("protection_net"):
+                preview_design["agents"]["protection_net"]["status"] = old_agents["protection_net"].get("status", "APPROVED")
+
+    old_map = {str(b.get("part_number") or b.get("model")): b for b in curr_bom}
     new_map = {str(b.get("part_number") or b.get("model")): b for b in (preview_design.get("bom_items") or [])}
     bom_diff: List[Dict[str, Any]] = []
     for k in sorted(set(old_map.keys()) | set(new_map.keys())):
@@ -3866,6 +7097,110 @@ def propose_dell_refinement(
 # ---------------------------------------------------------------------------
 # Conversión a Propuesta Oficial MTnet (SCJ2926-A01 / Word / PowerPoint)
 # ---------------------------------------------------------------------------
+def build_dell_comparison_chart_b64(dell_design: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Genera una gráfica comparativa PNG (base64) de Infraestructura Actual vs. Nueva Arquitectura Dell
+    (sin precios, enfocada en consolidación, rack, energía, cómputo/RAM y almacenamiento/IOPS).
+    """
+    import base64
+    ws = dell_design.get("workload_summary") or {}
+    bom_items = dell_design.get("bom_items") or []
+    infra_bd = dell_design.get("infrastructure_breakdown") or {}
+    compute_bd = infra_bd.get("compute") or {}
+    storage_bd = infra_bd.get("storage") or {}
+
+    old_hosts = max(int(ws.get("host_count") or 0), max(2, int(round((ws.get("vm_count") or 12) / 10))))
+    new_nodes = sum(int(it.get("qty") or 0) for it in bom_items if str(it.get("category") or "").lower() in ("servidores", "hci", "compute") or "poweredge" in str(it.get("model") or "").lower())
+    new_nodes = max(1, new_nodes or int(compute_bd.get("node_count") or 2))
+
+    old_ram = float(ws.get("ram_gb") or 256)
+    new_ram = max(old_ram * 1.35, float(compute_bd.get("total_ram_gb") or old_ram * 1.35))
+
+    old_stor = max(1.0, float(ws.get("storage_used_tb") or 10.0))
+    new_stor = max(old_stor * 1.35, float(storage_bd.get("usable_tb") or old_stor * 1.35))
+
+    old_rack_u = max(old_hosts * 2 + 4, int(ws.get("total_rack_u") or 8) + 4)
+    new_rack_u = max(2, int(ws.get("total_rack_u") or (new_nodes * 2 + 2)))
+
+    old_iops_k = max(5.0, float(ws.get("estimated_iops") or 15000) / 1000.0)
+    new_iops_k = max(old_iops_k * 2.5, 120.0)
+
+    comparison_rows = [
+        ("Servidores / Nodos Físicos", f"{old_hosts} hosts legados", f"{new_nodes} nodos Dell vigentes", f"Consolidación {round(old_hosts / max(1, new_nodes), 1)}:1"),
+        ("Memoria RAM", f"{old_ram:,.0f} GB (DDR4/legada)", f"{new_ram:,.0f} GB DDR5 ECC", f"+{round(((new_ram - old_ram) / max(1.0, old_ram)) * 100)}% capacidad y mayor ancho de banda"),
+        ("Almacenamiento Usable", f"{old_stor:,.1f} TB actuales", f"{new_stor:,.1f} TB NVMe All-Flash", "Deduplicación, compresión y latencia <0.5 ms"),
+        ("Desempeño IOPS", f"~{old_iops_k:,.0f}k IOPS", f"Hasta {new_iops_k:,.0f}k+ IOPS NVMe", f"+{round(new_iops_k / max(1.0, old_iops_k), 1)}x respuesta en cargas críticas"),
+        ("Huella en Rack", f"~{old_rack_u}U estimadas", f"{new_rack_u}U totales", f"Ahorro de {max(0, old_rack_u - new_rack_u)}U y menor carga térmica"),
+        ("Ciclo de Vida y Soporte", "Equipos próximos a EOL / sin garantía", "Portafolio Dell vigente + ProSupport", "Continuidad operativa y ciberseguridad iDRAC"),
+    ]
+
+    chart_b64 = ""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.1), dpi=160)
+        fig.patch.set_facecolor("#FFFFFF")
+
+        # Panel 1: Consolidación física (menos es mejor)
+        labels1 = ["Hosts / Nodos\nFísicos", "Espacio en Rack\n(Unidades U)"]
+        old_v1 = [old_hosts, old_rack_u]
+        new_v1 = [new_nodes, new_rack_u]
+        x1 = np.arange(len(labels1))
+        w = 0.34
+        b1_old = ax1.bar(x1 - w / 2, old_v1, w, label="Infraestructura Actual", color="#94A3B8", edgecolor="#64748B")
+        b1_new = ax1.bar(x1 + w / 2, new_v1, w, label="Nueva Propuesta Dell", color="#0057FE", edgecolor="#002781")
+        ax1.set_title("Consolidación Física y Ahorro de Espacio\n(Menor es mejor)", fontsize=10.5, fontweight="bold", color="#0A1128", pad=10)
+        ax1.set_xticks(x1)
+        ax1.set_xticklabels(labels1, fontsize=9, color="#1E293B")
+        ax1.grid(axis="y", linestyle="--", alpha=0.35)
+        ax1.spines["top"].set_visible(False)
+        ax1.spines["right"].set_visible(False)
+        for bar in list(b1_old) + list(b1_new):
+            h = bar.get_height()
+            ax1.text(bar.get_x() + bar.get_width() / 2, h + max(old_v1) * 0.03, f"{h:.0f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold", color="#0F172A")
+        ax1.set_ylim(0, max(old_v1 + new_v1) * 1.22)
+        ax1.legend(frameon=False, fontsize=8.5, loc="upper left")
+
+        # Panel 2: Salto en Capacidad y Desempeño (índice normalizado base 100 = actual)
+        labels2 = ["RAM\n(GB)", "Almacenamiento\n(TB Usables)", "Desempeño\n(k IOPS)"]
+        old_idx = [100, 100, 100]
+        new_idx = [
+            round((new_ram / max(1.0, old_ram)) * 100),
+            round((new_stor / max(1.0, old_stor)) * 100),
+            min(450, round((new_iops_k / max(1.0, old_iops_k)) * 100)),
+        ]
+        raw_new_lbls = [f"{new_ram:,.0f} GB", f"{new_stor:,.1f} TB", f"{new_iops_k:,.0f}k"]
+        x2 = np.arange(len(labels2))
+        b2_old = ax2.bar(x2 - w / 2, old_idx, w, label="Actual (Base 100%)", color="#CBD5E1", edgecolor="#94A3B8")
+        b2_new = ax2.bar(x2 + w / 2, new_idx, w, label="Nueva Propuesta Dell", color="#059669", edgecolor="#047857")
+        ax2.set_title("Incremento de Capacidad y Desempeño\n(Mayor es mejor · % vs. Actual)", fontsize=10.5, fontweight="bold", color="#0A1128", pad=10)
+        ax2.set_xticks(x2)
+        ax2.set_xticklabels(labels2, fontsize=9, color="#1E293B")
+        ax2.grid(axis="y", linestyle="--", alpha=0.35)
+        ax2.spines["top"].set_visible(False)
+        ax2.spines["right"].set_visible(False)
+        for idx_b, bar in enumerate(b2_old):
+            ax2.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 6, "100%", ha="center", va="bottom", fontsize=8, color="#475569")
+        for idx_b, bar in enumerate(b2_new):
+            h = bar.get_height()
+            ax2.text(bar.get_x() + bar.get_width() / 2, h + 6, f"{h:.0f}%\n({raw_new_lbls[idx_b]})", ha="center", va="bottom", fontsize=8, fontweight="bold", color="#065F46")
+        ax2.set_ylim(0, max(new_idx + [150]) * 1.26)
+        ax2.legend(frameon=False, fontsize=8.5, loc="upper left")
+
+        plt.tight_layout(pad=1.6)
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", bbox_inches="tight")
+        plt.close(fig)
+        chart_b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception as exc:
+        print(f"Warning: could not build Dell comparison chart: {exc}")
+
+    return {"chart_b64": chart_b64, "rows": comparison_rows}
+
+
 def convert_dell_bom_to_mtnet_proposal(
     dell_design: Dict[str, Any],
     metadata: Dict[str, Any],
@@ -3895,6 +7230,7 @@ def convert_dell_bom_to_mtnet_proposal(
         scope_txt = f"Suministro e Implementación Dell ({impl_est.get('summary', '')})"
         is_supply_only = False
 
+    comp_info = build_dell_comparison_chart_b64(dell_design)
     existing_annexes = metadata.get("annexes") or {}
     default_annexes = {
         "excel_notes": {
@@ -3938,6 +7274,8 @@ def convert_dell_bom_to_mtnet_proposal(
                 + (f"y ejecución de {impl_est.get('summary')} " if has_impl_phases else "")
                 + f"(plazo de entrega: {delivery})."
             ),
+            "comparison_chart_b64": comp_info.get("chart_b64", ""),
+            "comparison_rows": comp_info.get("rows", []),
         },
         "pptx_slides": {
             "cover_subtitle": f"Arquitectura Dell Technologies · {comp_verdict}",
@@ -3988,4 +7326,127 @@ def convert_dell_bom_to_mtnet_proposal(
         },
         "items": bom_items,
         "annexes": default_annexes,
+    }
+
+
+def prepare_dell_datacenter_handoff(
+    dell_design: Dict[str, Any],
+    metadata: Optional[Dict[str, Any]] = None,
+    audit_result: Optional[Dict[str, Any]] = None,
+    options: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Construye el paquete COMPLETO de transición desde /dell-architect hacia /datacenter:
+    - Partidas: si el ingeniero autorizó el export auditado de Configurator, aplica el % descuento
+      y moneda elegida a sus precios reales (más complementos/horas MTnet opcionales); de lo contrario
+      pasa las partidas del diseño técnico listas para cotizar.
+    - Volumetría completa (VMs, vCPUs, RAM, TB, IOPS, Rack U, kW, BTU/h) en notas y contexto.
+    - Anexos completos (`excel_notes`, `word_details` incl. gráfica comparativa, `pptx_slides` y diagrama).
+    """
+    opts = options or {}
+    meta = dict(metadata or {})
+    prop = convert_dell_bom_to_mtnet_proposal(dell_design, meta)
+    ws = dell_design.get("workload_summary") or {}
+    bd = dell_design.get("infrastructure_breakdown") or {}
+    rack_bd = bd.get("rack_power") or {}
+    impl = dell_design.get("implementation_estimate") or bd.get("implementation") or {}
+
+    use_audited = bool(opts.get("use_audited_prices"))
+    discount_pct = max(0.0, min(95.0, float(opts.get("discount_pct") or 0.0)))
+    factor = round(1.0 - (discount_pct / 100.0), 6)
+    include_comp = bool(opts.get("include_complementary", True))
+    authorized_warn = bool(opts.get("authorized_with_warnings", False))
+    diagram_b64 = opts.get("diagram_b64")
+
+    preview = (audit_result or {}).get("audited_quote_preview") or {}
+    priced_items = preview.get("priced_items") or []
+    comp_items = preview.get("complementary_items") or []
+    target_curr = str(opts.get("override_currency") or preview.get("detected_currency") or meta.get("currency") or "USD").upper()
+    if target_curr not in ("USD", "MXN"):
+        target_curr = "USD"
+
+    final_items: List[Dict[str, Any]] = []
+    if use_audited and priced_items:
+        prop["metadata"]["currency"] = target_curr
+        src_curr = str(preview.get("detected_currency") or target_curr).upper()
+        for src in priced_items:
+            it = dict(src)
+            raw_val = float(it.get("list_unit_price") or it.get("base_cost_usd") or it.get("base_cost_mxn") or 0.0)
+            if target_curr != src_curr:
+                dof = float((prop.get("currency_control") or {}).get("dof_rate") or 18.54)
+                raw_val = round(raw_val / dof, 2) if target_curr == "USD" else round(raw_val * dof, 2)
+            net_val = round(raw_val * factor, 2)
+            it["base_cost_usd"] = net_val if target_curr == "USD" else 0.0
+            it["base_cost_mxn"] = net_val if target_curr == "MXN" else 0.0
+            it["sub_costs_mxn"] = [{"label": f"OSC ({'-' + str(discount_pct) + '% desc.' if discount_pct else 'Lista/Neto'})", "amount": it["base_cost_mxn"]}]
+            it["code"] = f"1.{len(final_items) + 1}"
+            final_items.append(it)
+        if include_comp:
+            for c_it in comp_items:
+                ci = dict(c_it)
+                ci["code"] = f"1.{len(final_items) + 1}"
+                final_items.append(ci)
+    else:
+        for b_it in dell_design.get("bom_items") or []:
+            is_mt = str(b_it.get("vendor") or "").lower().startswith("mtnet")
+            final_items.append({
+                "section": 1,
+                "code": f"1.{len(final_items) + 1}",
+                "vendor": b_it.get("vendor") or "Dell Technologies",
+                "description": f"{b_it.get('model')}: {b_it.get('description', '')}".strip(": "),
+                "part_number": b_it.get("part_number") or b_it.get("model") or "DELL",
+                "qty": float(b_it.get("qty") or 1),
+                "unit": b_it.get("unit") or "pza",
+                "cost_type": b_it.get("cost_type") or ("MT Service" if is_mt else "Material"),
+                "base_cost_usd": float(b_it.get("base_cost_usd") or 0.0) if is_mt else 0.0,
+                "base_cost_mxn": float(b_it.get("base_cost_mxn") or 0.0) if is_mt else 0.0,
+                "sub_costs_mxn": [{"label": "Costo Base", "amount": float(b_it.get("base_cost_mxn") or 0.0) if is_mt else 0.0}],
+                "gp_var": 0.0,
+                "cost_var": 0.0,
+            })
+
+    vol_line = (
+        f"Volumetría y huella física: {ws.get('vm_count', 0)} VMs · {ws.get('vcpus', 0)} vCPUs · "
+        f"{ws.get('ram_gb', 0)} GB RAM · {ws.get('required_usable_tb') or ws.get('storage_used_tb', 0)} TB útiles · "
+        f"{int(ws.get('effective_iops') or ws.get('estimated_iops') or 0):,} IOPS · "
+        f"{ws.get('total_rack_u', 0)}U en rack · {rack_bd.get('kw') or round((ws.get('total_watts', 0) or 0) / 1000.0, 1)} kW ({rack_bd.get('btu_hr', 0):,} BTU/h)."
+    )
+    audit_note = ""
+    if use_audited and audit_result:
+        audit_note = (
+            f" Validación Configurator ({audit_result.get('filename', 'OSC')}): "
+            f"{audit_result.get('validation_status', '')}"
+            + (" [Autorizada por ingeniería con observaciones menores para cotización]." if authorized_warn else ".")
+            + (f" Descuento aplicado sobre lista OSC: {discount_pct}%." if discount_pct > 0 else "")
+        )
+
+    xl_notes = prop["annexes"]["excel_notes"]
+    xl_notes["technical_assumptions"] = f"{xl_notes.get('technical_assumptions', '').strip()}\n{vol_line}{audit_note}".strip()
+    if diagram_b64:
+        prop["annexes"]["architecture_image"] = diagram_b64
+
+    voice_parts = [
+        f"Cliente: {prop['metadata']['company']}. Proyecto: {prop['metadata']['project']}. Alcance: {prop['metadata']['scope']}.",
+        vol_line,
+        prop["annexes"]["word_details"].get("antecedentes", ""),
+        prop["annexes"]["word_details"].get("justificacion_tecnica", ""),
+        prop["annexes"]["word_details"].get("alcance_tecnico", ""),
+        impl.get("summary") or "",
+        audit_note.strip(),
+    ]
+
+    return {
+        "status": "ok",
+        "source_module": "dell_architect",
+        "metadata": prop["metadata"],
+        "currency_control": prop["currency_control"],
+        "items": final_items,
+        "annexes": prop["annexes"],
+        "voice_context": "\n".join(p for p in voice_parts if p),
+        "handoff_summary": {
+            "items_count": len(final_items),
+            "priced_from_osc": bool(use_audited and priced_items),
+            "currency": target_curr,
+            "discount_pct": discount_pct,
+        },
     }

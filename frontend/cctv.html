@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/styles.css?v=20261208_v3" onerror="this.href='styles.css?v=20261208_v3'">
+  <link rel="stylesheet" href="/assets/styles.css?v=20261218_v14" onerror="this.href='styles.css?v=20261218_v14'">
   <style>
     .cctv-step-nav {
       display: flex;
@@ -263,11 +263,11 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <div>
               <label style="font-size:11px;font-weight:700;color:#475569;">Cliente / Empresa:</label>
-              <input type="text" id="cctv-company" placeholder="Ej. Planta Industrial Bajío" oninput="syncCctvMetaToAppState()" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <input type="text" id="cctv-company" placeholder="Ej. Planta Industrial Bajío" oninput="syncCctvMetaToAppState('company')" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div>
-              <label style="font-size:11px;font-weight:700;color:#475569;">Nombre del Proyecto:</label>
-              <input type="text" id="cctv-project" placeholder="Ej. Sistema CCTV Perimetral y Nave" oninput="syncCctvMetaToAppState()" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+              <label style="font-size:11px;font-weight:700;color:#475569;">Descripción del Proyecto:</label>
+              <input type="text" id="cctv-project" placeholder="Ej. Sistema CCTV Perimetral y Nave" oninput="syncCctvMetaToAppState('project')" style="width:100%;padding:7px 9px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
             </div>
             <div>
               <label style="font-size:11px;font-weight:700;color:#475569;">Moneda:</label>
@@ -586,13 +586,20 @@
                     <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoCalculateQuoteId(true)">⚡ Auto</span>
                   </div>
                   <div style="display:flex;gap:4px;">
-                    <input type="text" id="meta-quote-id" class="form-control" value="CCTV-A01" oninput="syncStateFromUI()" style="font-weight:700;" />
+                    <input type="text" id="meta-quote-id" class="form-control" value="CCTV-A01" oninput="handleManualQuoteIdChange()" style="font-weight:700;" />
                     <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('minor')">+Rev</button>
                     <button class="btn btn-secondary btn-xs" type="button" onclick="bumpQuoteRevision('major')">+Ver</button>
                   </div>
                 </div>
                 <div class="form-group"><label>Empresa / Cliente (C12)</label><input type="text" id="meta-company" class="form-control" value="" oninput="handleCompanyChange()" /></div>
-                <div class="form-group"><label>Proyecto (C16)</label><input type="text" id="meta-project" class="form-control" value="" oninput="syncStateFromUI()" /></div>
+                <div class="form-group"><label>Descripción del Proyecto (C16)</label><input type="text" id="meta-project" class="form-control" value="" oninput="handleProjectDescChange()" /></div>
+                <div class="form-group">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+                    <label style="margin:0;">Nombre del Proyecto (Guardado)</label>
+                    <span style="font-size:10.5px;color:var(--mt-blue);cursor:pointer;font-weight:700;" onclick="autoComposeProjectSaveName(true)" title="Generar automáticamente: Folio - Descripción del proyecto">⚡ Auto</span>
+                  </div>
+                  <input type="text" id="meta-alias" class="form-control" value="" maxlength="200" placeholder="Ej. GLE1026-A01 - Descripción del proyecto" oninput="handleManualAliasChange()" style="font-weight:600;" />
+                </div>
                 <div class="form-group"><label>Alcance (C17)</label><input type="text" id="meta-scope" class="form-control" value="Suministro, instalación, configuración VMS y puesta en marcha" oninput="syncStateFromUI()" /></div>
                 <div class="form-group"><label>⏱️ Tiempo de Entrega</label><input type="text" id="meta-delivery-weeks" class="form-control" value="4 a 6 semanas" oninput="syncStateFromUI()" /></div>
                 <div class="form-group"><label>Validez Oferta (Días - N4)</label><input type="number" id="meta-validity" class="form-control" value="15" oninput="syncStateFromUI()" /></div>
@@ -699,8 +706,8 @@
                   <div style="display:flex;align-items:center;gap:5px;"><label style="font-size:11.5px;font-weight:700;">📅 Días:</label><input type="number" min="0" id="trv-global-dias" class="form-control" style="width:52px;padding:3px 6px;text-align:center;" value="0" oninput="applyGlobalPersonasDias()" /></div>
                 </div>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($52)</button>
-                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($78)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Service')">+ Horas Ing. MT ($45)</button>
+                  <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('MT Cloud')">+ Horas Ing. Cloud ($60)</button>
                   <button class="btn btn-secondary btn-xs" onclick="addQuickExtraRow('Gasto Adicional')">+ Extra / Flete / Elevador</button>
                 </div>
               </div>
@@ -773,8 +780,8 @@
           <div class="card" style="margin-bottom:0;">
             <div class="card-header" style="padding:6px 12px;"><div class="card-title" style="font-size:12.5px;">🛠️ Tarifas Ing. MTnet (S1:T3)</div></div>
             <div class="card-body" style="padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:11.5px;">
-              <div style="display:flex;justify-content:space-between;"><span>MT Service Cost (T2)</span><div><input type="number" id="rate-mt-serv" value="52" oninput="syncStateFromUI()" style="width:52px;text-align:right;font-weight:700;"> USD</div></div>
-              <div style="display:flex;justify-content:space-between;"><span>MT Service Cloud (T3)</span><div><input type="number" id="rate-mt-cloud" value="78" oninput="syncStateFromUI()" style="width:52px;text-align:right;font-weight:700;"> USD</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>MT Service Cost (T2)</span><div><input type="number" id="rate-mt-serv" value="45" oninput="syncStateFromUI()" style="width:52px;text-align:right;font-weight:700;"> USD</div></div>
+              <div style="display:flex;justify-content:space-between;"><span>MT Service Cloud (T3)</span><div><input type="number" id="rate-mt-cloud" value="60" oninput="syncStateFromUI()" style="width:52px;text-align:right;font-weight:700;"> USD</div></div>
             </div>
           </div>
 
@@ -879,6 +886,10 @@
         <h3 style="font-family:var(--font-heading);font-size:17px;margin:0;">📂 Proyectos CCTV Guardados</h3>
         <button type="button" onclick="document.getElementById('modal-saved-cctv').style.display='none'" style="border:none;background:#F1F5F9;padding:6px 10px;border-radius:6px;cursor:pointer;font-weight:700;">✕</button>
       </div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;">
+        <input type="text" id="input-search-cctv-projects" placeholder="Buscar por referencia, folio, cliente o título..." oninput="filterSavedCctvProjects(this.value)" style="flex:1;padding:7px 10px;border:1px solid #CBD5E1;border-radius:6px;font-size:12px;">
+        <button type="button" onclick="openSavedCctvProjects()" style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:6px;padding:6px 10px;font-size:11.5px;cursor:pointer;">🔄 Actualizar</button>
+      </div>
       <div id="saved-cctv-list" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;"></div>
     </div>
   </div>
@@ -956,8 +967,10 @@
     </div>
   </div>
 
-  <script src="/assets/cctv.js?v=20261210_v16" onerror="this.src='cctv.js?v=20261210_v16'"></script>
-  <script src="/assets/auth.js?v=20261209_v6" onerror="this.src='auth.js?v=20261209_v6'"></script>
-  <script src="/assets/exec_approval.js?v=20261210_v8" onerror="this.src='exec_approval.js?v=20261210_v8'"></script>
+  <script src="/assets/table_resize.js?v=20261218_v1" onerror="this.src='table_resize.js?v=20261218_v1'"></script>
+  <script src="/assets/project_rename.js?v=20261218_v2" onerror="this.src='project_rename.js?v=20261218_v2'"></script>
+  <script src="/assets/cctv.js?v=20261218_v2" onerror="this.src='cctv.js?v=20261218_v2'"></script>
+  <script src="/assets/auth.js?v=20261217_v1" onerror="this.src='auth.js?v=20261217_v1'"></script>
+  <script src="/assets/exec_approval.js?v=20261217_v1" onerror="this.src='exec_approval.js?v=20261217_v1'"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
  *    - Agente 3: Fibra Óptica & Data Center TIA-942 (MPO CommScope Propel / Panduit PanMPO).
  * 3. Matriz Financiera y Panel de Control IDÉNTICO a Infraestructura TI & Datacenter:
  *    - Celdas editables directas con fórmulas y desglose de sub-costos (P30:P32).
- *    - Constructor desplegable de viáticos, fletes y horas de ingeniería ($52/$78 USD).
+ *    - Constructor desplegable de viáticos, fletes y horas de ingeniería ($45/$60 USD).
  *    - Resumen financiero K1:K11 con captura manual de costos directos.
  *    - Ajuste en vivo de márgenes GP por producto (Materials, Conduit, SCS, Viáticos...).
  *    - Parámetros DOF en tiempo real (T.C. N9, protección en días, meses proyectados, N11/N12).
@@ -63,6 +63,7 @@ const DEFAULT_COMMERCIAL_TERMS_EN = [
 const CLEAN_CABLING_STATE = {
   project_uid: "",
   project_version: 1,
+  alias: "",
   module: "cabling",
   metadata: {
     quote_id: "SCJ2926-A01",
@@ -91,8 +92,8 @@ const CLEAN_CABLING_STATE = {
     "Travel Expenses": 0.30,
     "Additional Expenses": 0.20,
     general_discount: 0.0,
-    mt_service_rate_usd: 52.0,
-    mt_cloud_rate_usd: 78.0,
+    mt_service_rate_usd: 45.0,
+    mt_cloud_rate_usd: 60.0,
   },
   manual_category_costs: defaultManualCategoryCosts(),
   travel_table: {
@@ -254,9 +255,12 @@ document.addEventListener("DOMContentLoaded", () => {
   updateScaleUI();
   setDefaultNodePorts(2);
 
-  // Inicializar estado del cotizador financiero
+  // Inicializar estado del cotizador financiero (con folio automático vigente)
   isSuppressingTouch = true;
   try {
+    if (window.MTnetProjects && (!appState.metadata.quote_id || /^SCJ/i.test(appState.metadata.quote_id))) {
+      appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company || "");
+    }
     populateUIFromState();
     recalculate(false);
     renderVersionStatusBadge();
@@ -1654,8 +1658,10 @@ async function refreshLiveCanvasPreview() {
 // Compuerta estricta: no cierra BOM si no hay escala verificada ni nodos
 // ---------------------------------------------------------------------------
 async function calculateRoutingAndBOM(silentIfEmpty = false) {
-  const comp = document.getElementById("scs-company") ? document.getElementById("scs-company").value.trim() : "Cliente";
-  const proj = document.getElementById("scs-project") ? document.getElementById("scs-project").value.trim() : "Cableado";
+  const scsComp = document.getElementById("scs-company")?.value.trim() || "";
+  const scsProj = document.getElementById("scs-project")?.value.trim() || "";
+  const comp = scsComp || appState.metadata.company || "Cliente";
+  const proj = scsProj || appState.metadata.project || "Cableado";
   const deliv = document.getElementById("scs-delivery-weeks") ? document.getElementById("scs-delivery-weeks").value.trim() : "Por definir";
   const curr = document.getElementById("scs-currency") ? document.getElementById("scs-currency").value : "USD";
 
@@ -1663,6 +1669,10 @@ async function calculateRoutingAndBOM(silentIfEmpty = false) {
   appState.metadata.project = proj;
   appState.metadata.delivery_weeks = deliv;
   appState.metadata.currency = curr;
+  if (window.MTnetProjects && comp && comp !== "Cliente" && window.MTnetProjects.isAutoReplaceableFolio(appState.metadata.quote_id, Boolean(appState.metadata._manualFolio))) {
+    const rev = window.MTnetProjects.parseFolioRevision(appState.metadata.quote_id);
+    appState.metadata.quote_id = window.MTnetProjects.calculateFolio(comp, rev.major, rev.minor);
+  }
 
   _syncScsParamsFromUI();
 
@@ -1878,10 +1888,14 @@ function computeClientProposal(state) {
       base_cost_mxn_formula: mxnFormula,
       gp_var: gpVar,
       cost_var: costVar,
+      base_total_cost_usd: Math.round(baseUsd * (1 + costVar) * qty * 100) / 100,
+      base_total_cost_mxn: Math.round(baseMxn * (1 + costVar) * qty * 100) / 100,
       unit_cost: unitCost,
       total_unit_cost_usd: Math.round(unitCostUsd * 100) / 100,
       total_unit_cost_mxn: Math.round(unitCostMxn * 100) / 100,
-      total_cost: totalCost,
+      total_cost_usd: Math.round(unitCostUsd * qty * 100) / 100,
+      total_cost_mxn: Math.round(unitCostMxn * qty * 100) / 100,
+      total_cost: Math.round(totalCost * 100) / 100,
       unit_price: unitPrice,
       amount,
       real_gp: realGp,
@@ -2032,20 +2046,24 @@ function syncStateFromUI(triggerRecalc = true) {
   const m = appState.metadata;
   if (document.getElementById("meta-quote-id")) m.quote_id = document.getElementById("meta-quote-id").value;
   
-  // Cliente / Empresa
-  if (document.getElementById("scs-company")) {
-    m.company = document.getElementById("scs-company").value;
-    if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company;
-  } else if (document.getElementById("meta-company")) {
+  // Cliente / Empresa (priorizar campo activo de Datos Generales; mantener sincronizado Paso 1)
+  if (document.getElementById("meta-company")) {
     m.company = document.getElementById("meta-company").value;
+    if (document.getElementById("scs-company")) document.getElementById("scs-company").value = m.company;
+  } else if (document.getElementById("scs-company")) {
+    m.company = document.getElementById("scs-company").value;
   }
 
-  // Nombre del Proyecto
-  if (document.getElementById("scs-project")) {
-    m.project = document.getElementById("scs-project").value;
-    if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project;
-  } else if (document.getElementById("meta-project")) {
+  // Descripción del Proyecto
+  if (document.getElementById("meta-project")) {
     m.project = document.getElementById("meta-project").value;
+    if (document.getElementById("scs-project")) document.getElementById("scs-project").value = m.project;
+  } else if (document.getElementById("scs-project")) {
+    m.project = document.getElementById("scs-project").value;
+  }
+
+  if (document.getElementById("meta-alias")) {
+    appState.alias = document.getElementById("meta-alias").value;
   }
 
   // Alcance
@@ -2110,8 +2128,8 @@ function syncStateFromUI(triggerRecalc = true) {
   if (document.getElementById("gp-add")) gpCfg["Additional Expenses"] = parseFloat(document.getElementById("gp-add").value || 20) / 100;
   if (document.getElementById("gp-disc")) gpCfg.general_discount = parseFloat(document.getElementById("gp-disc").value || 0) / 100;
 
-  if (document.getElementById("rate-mt-serv")) gpCfg.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 52);
-  if (document.getElementById("rate-mt-cloud")) gpCfg.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 78);
+  if (document.getElementById("rate-mt-serv")) gpCfg.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 45);
+  if (document.getElementById("rate-mt-cloud")) gpCfg.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 60);
 
   if (triggerRecalc) {
     recalculate(false);
@@ -2126,11 +2144,17 @@ function populateUIFromState() {
     const isEn = String(m.language || "Español").toLowerCase().startsWith("ingl") || String(m.language || "").toLowerCase().startsWith("en");
     const tbdStr = isEn ? "To be confirmed" : "Por definir";
     const delivVal = m.delivery_weeks || tbdStr;
-    if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "SCJ2926-A01";
+    if (document.getElementById("meta-quote-id")) document.getElementById("meta-quote-id").value = m.quote_id || "";
     if (document.getElementById("meta-company")) document.getElementById("meta-company").value = m.company || "";
     if (document.getElementById("scs-company")) document.getElementById("scs-company").value = m.company || "";
     if (document.getElementById("meta-project")) document.getElementById("meta-project").value = m.project || "";
     if (document.getElementById("scs-project")) document.getElementById("scs-project").value = m.project || "";
+    if (!appState._manualAlias && window.MTnetProjects) {
+      appState.alias = window.MTnetProjects.composeSaveName(m.quote_id, m.project);
+    }
+    if (document.getElementById("meta-alias")) {
+      document.getElementById("meta-alias").value = appState.alias || (window.MTnetProjects ? window.MTnetProjects.composeSaveName(m.quote_id, m.project) : "");
+    }
     if (document.getElementById("meta-scope")) document.getElementById("meta-scope").value = m.scope || "";
     if (document.getElementById("meta-delivery-weeks")) document.getElementById("meta-delivery-weeks").value = delivVal;
     if (document.getElementById("scs-delivery-weeks")) document.getElementById("scs-delivery-weeks").value = delivVal;
@@ -2157,8 +2181,8 @@ function populateUIFromState() {
     if (document.getElementById("gp-add")) document.getElementById("gp-add").value = Math.round((gpCfg["Additional Expenses"] ?? 0.20) * 100);
     if (document.getElementById("gp-disc")) document.getElementById("gp-disc").value = Math.round((gpCfg.general_discount ?? 0.0) * 100);
 
-    if (document.getElementById("rate-mt-serv")) document.getElementById("rate-mt-serv").value = gpCfg.mt_service_rate_usd || 52;
-    if (document.getElementById("rate-mt-cloud")) document.getElementById("rate-mt-cloud").value = gpCfg.mt_cloud_rate_usd || 78;
+    if (document.getElementById("rate-mt-serv")) document.getElementById("rate-mt-serv").value = gpCfg.mt_service_rate_usd || 45;
+    if (document.getElementById("rate-mt-cloud")) document.getElementById("rate-mt-cloud").value = gpCfg.mt_cloud_rate_usd || 60;
 
     populateNarrativeUI();
     renderVersionStatusBadge();
@@ -2242,6 +2266,7 @@ function renderItemsTable(calculatedItems) {
           </span>
         </div>
       </td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Total USD = Costo Unit. USD × Cant.">${formatCurrency(it.base_total_cost_usd ?? ((it.base_cost_usd || 0) * (it.qty || 0)), 'USD')}</td>
       <td style="background:#F8FAFC;">
         <input type="text" class="money-input" value="${formatCurrency(it.base_cost_mxn || 0, 'MXN')}"
           onfocus="unformatMoneyInput(this, ${it.base_cost_mxn || 0})"
@@ -2252,8 +2277,8 @@ function renderItemsTable(calculatedItems) {
           </span>
         </div>
       </td>
-      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a USD (con fórmula de protección N12 si viene de MXN)">${formatCurrency(it.total_unit_cost_usd || it.base_cost_usd || 0, 'USD')}</td>
-      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a MN (con fórmula de protección N11 si viene de USD)">${formatCurrency(it.total_unit_cost_mxn || it.base_cost_mxn || 0, 'MXN')}</td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Total MXN = Costo Unit. MXN × Cant.">${formatCurrency(it.base_total_cost_mxn ?? ((it.base_cost_mxn || 0) * (it.qty || 0)), 'MXN')}</td>
+      <td class="cell-computed cell-cost" style="background:#EFF6FF;font-weight:700;" title="Costo Total Combinado en ${currency} = suma de Costo Total USD y Costo Total MXN convertidos (Unitario: ${formatCurrency(it.unit_cost || 0, currency)})">${formatCurrency(it.total_cost || 0, currency)}</td>
       <td class="cell-computed" style="background:#F8FAFC;text-align:right;">
         <div style="display:inline-flex;align-items:center;gap:1px;justify-content:flex-end;">
           <input type="number" step="0.5" class="cell-input" style="width:48px;padding:2px 3px;text-align:right;font-weight:700;color:#002781;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;background:#FFFFFF;" 
@@ -2297,7 +2322,7 @@ function renderItemsTable(calculatedItems) {
         .join("");
 
       subTr.innerHTML = `
-        <td colspan="15" style="background:#F0F6FF;padding:8px 14px;">
+        <td colspan="16" style="background:#F0F6FF;padding:8px 14px;">
           <div class="subcost-drawer">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
               <strong style="font-size:12px;color:var(--mt-deep-blue);">
@@ -2492,6 +2517,8 @@ function renderSummary(calc) {
   document.getElementById("sum-gp-pct").textContent = gpPct;
   document.getElementById("lbl-subtotal-bar-amount").textContent = formatCurrency(calc.subtotalSale || 0, currency);
   document.getElementById("badge-curr-summary").textContent = currency;
+  const thTotProp = document.getElementById("th-col-tot-prop");
+  if (thTotProp) thTotProp.textContent = `Costo Total (${currency})`;
 }
 
 function unformatCatInput(input, catKey) {
@@ -2606,8 +2633,8 @@ function deleteTravelRow(idx) {
 
 function addQuickExtraRow(type) {
   if (!appState.travel_table) appState.travel_table = { rows: [] };
-  const rateMt = appState.gp_config.mt_service_rate_usd || 52;
-  const rateCloud = appState.gp_config.mt_cloud_rate_usd || 78;
+  const rateMt = appState.gp_config.mt_service_rate_usd || 45;
+  const rateCloud = appState.gp_config.mt_cloud_rate_usd || 60;
 
   if (type === "MT Service") {
     appState.travel_table.rows.push({
@@ -3303,6 +3330,10 @@ async function generateTechnicalNarrative() {
         if (data.metadata.company) appState.metadata.company = data.metadata.company;
         if (data.metadata.project) appState.metadata.project = data.metadata.project;
         if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
+        if (data.metadata.company && !appState.metadata._manualFolio && window.MTnetProjects) {
+          const rev = window.MTnetProjects.parseFolioRevision(appState.metadata.quote_id);
+          appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company, rev.major, rev.minor);
+        }
       }
 
       if (data.annexes) {
@@ -3846,54 +3877,86 @@ function formatCurrency(val, curr = "USD") {
   });
 }
 
-function autoCalculateQuoteId(force = false) {
-  const comp = appState.metadata.company || "SCJ";
-  const initials = comp.slice(0, 3).toUpperCase();
-  const d = new Date();
-  const yr = d.getFullYear().toString().slice(-2);
-  const mo = ("0" + (d.getMonth() + 1)).slice(-2);
-  const day = ("0" + d.getDate()).slice(-2);
-  const newId = `${initials}${yr}${mo}${day}-A01`;
-  document.getElementById("meta-quote-id").value = newId;
+function autoComposeProjectSaveName(force = false) {
+  const quoteVal = (document.getElementById("meta-quote-id")?.value ?? appState.metadata.quote_id ?? "").trim();
+  const projVal = (document.getElementById("meta-project")?.value ?? appState.metadata.project ?? "").trim();
+  const aliasEl = document.getElementById("meta-alias");
+  if (!force && appState._manualAlias) return;
+  const composed = window.MTnetProjects ? window.MTnetProjects.composeSaveName(quoteVal, projVal) : (quoteVal && projVal ? `${quoteVal} - ${projVal}` : quoteVal || projVal);
+  if (force) appState._manualAlias = false;
+  appState.alias = composed;
+  if (aliasEl) aliasEl.value = composed;
+  if (force) showToast(`⚡ Nombre del proyecto: ${composed}`);
+}
+
+function handleManualAliasChange() {
+  const aliasEl = document.getElementById("meta-alias");
+  const curVal = aliasEl ? aliasEl.value : "";
+  const quoteVal = (document.getElementById("meta-quote-id")?.value ?? appState.metadata.quote_id ?? "").trim();
+  const projVal = (document.getElementById("meta-project")?.value ?? appState.metadata.project ?? "").trim();
+  appState.alias = curVal;
+  appState._manualAlias = window.MTnetProjects ? !window.MTnetProjects.isAutoSaveName(curVal, quoteVal, projVal, false) : Boolean(curVal.trim());
+}
+
+function handleProjectDescChange() {
   syncStateFromUI();
+  autoComposeProjectSaveName(false);
+}
+
+function syncScsStep1Inputs(field) {
+  if (field === "company") {
+    const val = document.getElementById("scs-company")?.value ?? "";
+    if (document.getElementById("meta-company")) document.getElementById("meta-company").value = val;
+    handleCompanyChange();
+  } else if (field === "project") {
+    const val = document.getElementById("scs-project")?.value ?? "";
+    if (document.getElementById("meta-project")) document.getElementById("meta-project").value = val;
+    handleProjectDescChange();
+  }
+}
+
+function autoCalculateQuoteId(force = false) {
+  const comp = (document.getElementById("meta-company")?.value ?? appState.metadata.company ?? "").trim();
+  const el = document.getElementById("meta-quote-id");
+  const cur = el ? el.value.trim() : (appState.metadata.quote_id || "");
+  const rev = window.MTnetProjects ? window.MTnetProjects.parseFolioRevision(cur) : { major: "A", minor: 1 };
+  const newId = window.MTnetProjects ? window.MTnetProjects.calculateFolio(comp, rev.major, rev.minor) : cur;
+  if (force && appState.metadata) appState.metadata._manualFolio = false;
+  if (el) el.value = newId;
+  appState.metadata.quote_id = newId;
+  syncStateFromUI();
+  autoComposeProjectSaveName(false);
+  if (force) showToast(`⚡ Folio calculado: ${newId}`);
 }
 
 function bumpQuoteRevision(type) {
   const el = document.getElementById("meta-quote-id");
   if (!el) return;
   const cur = el.value.trim();
-  const parts = cur.split("-");
-  if (parts.length === 2) {
-    let revLetter = parts[1][0] || "A";
-    let revNum = parseInt(parts[1].slice(1)) || 1;
-    if (type === "minor") {
-      revNum++;
-      el.value = `${parts[0]}-${revLetter}${revNum < 10 ? "0" + revNum : revNum}`;
-    } else {
-      revLetter = String.fromCharCode(revLetter.charCodeAt(0) + 1);
-      el.value = `${parts[0]}-${revLetter}01`;
-    }
-    syncStateFromUI();
-  }
+  const comp = (document.getElementById("meta-company")?.value || appState.metadata.company || "").trim();
+  const bumped = window.MTnetProjects ? window.MTnetProjects.bumpFolio(cur, comp, type) : { folio: cur };
+  el.value = bumped.folio;
+  appState.metadata.quote_id = bumped.folio;
+  syncStateFromUI();
+  autoComposeProjectSaveName(false);
 }
 
 function handleCompanyChange() {
   syncStateFromUI();
   const el = document.getElementById("meta-quote-id");
   const cur = el ? el.value.trim() : "";
-  if (!cur || cur.startsWith("SCJ") || cur.match(/^[A-Z]{2,5}\d{6}-[A-Z]\d{2}$/i) || !appState.metadata._manualFolio) {
-    const revMatch = cur.match(/-([A-Z]\d{2})$/i);
-    autoCalculateQuoteId();
-    if (revMatch && el) {
-      el.value = el.value.replace(/-[A-Z]\d{2}$/i, `-${revMatch[1].toUpperCase()}`);
-      syncStateFromUI();
-    }
+  const canAuto = window.MTnetProjects
+    ? window.MTnetProjects.isAutoReplaceableFolio(cur, Boolean(appState.metadata?._manualFolio))
+    : (!cur || !appState.metadata._manualFolio);
+  if (canAuto) {
+    autoCalculateQuoteId(false);
   }
 }
 
 function handleManualQuoteIdChange() {
   if (appState && appState.metadata) appState.metadata._manualFolio = true;
   syncStateFromUI();
+  autoComposeProjectSaveName(false);
 }
 
 function handleDeliveryWeeksChange(val) {
@@ -4110,6 +4173,12 @@ function createNewProjectClean() {
   appState = JSON.parse(JSON.stringify(CLEAN_CABLING_STATE));
   appState.project_uid = generateProjectUid();
   appState.project_version = 1;
+  appState._manualAlias = false;
+  appState.metadata._manualFolio = false;
+  if (window.MTnetProjects) {
+    appState.metadata.quote_id = window.MTnetProjects.calculateFolio("");
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+  }
   openSubCostRows = {};
   delete appState._id;
   scsDesignState.nodes = [];
@@ -4146,13 +4215,18 @@ function createNewProjectClean() {
   } finally {
     isSuppressingTouch = false;
   }
-  showToast("✨ Proyecto nuevo de cableado iniciado.");
+  showToast(`✨ Proyecto nuevo de cableado iniciado. Folio: ${appState.metadata.quote_id}`);
 }
 
 async function saveCurrentProject() {
   syncStateFromUI(false);
   syncNarrativeToState();
   ensureProjectIdentity();
+  if (!String(appState.alias || "").trim() && window.MTnetProjects) {
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+    const aliasEl = document.getElementById("meta-alias");
+    if (aliasEl) aliasEl.value = appState.alias;
+  }
   showToast("💾 Guardando proyecto en la base de datos...");
   try {
     const resp = await fetch(`${API_BASE}/api/projects`, {
@@ -4163,7 +4237,9 @@ async function saveCurrentProject() {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     appState._id = data.id;
-    showToast(`✅ Proyecto guardado con éxito. Folio: ${data.quote_id} (${data.company})`);
+    if (typeof data.alias === "string") appState.alias = data.alias;
+    const aliasTag = appState.alias ? ` · "${appState.alias}"` : "";
+    showToast(`✅ Proyecto guardado con éxito. Folio: ${data.quote_id}${aliasTag} (${data.company})`);
   } catch (err) {
     showToast(`Error al guardar proyecto: ${err.message}`);
   }
@@ -4207,14 +4283,46 @@ function filterSavedProjects(val) {
     renderSavedProjectsList(cachedSavedProjects);
     return;
   }
-  const filtered = cachedSavedProjects.filter(
-    (p) =>
-      (p.quote_id || "").toLowerCase().includes(q) ||
-      (p.company || "").toLowerCase().includes(q) ||
-      (p.project || "").toLowerCase().includes(q)
+  const filtered = cachedSavedProjects.filter((p) =>
+    window.MTnetProjects
+      ? window.MTnetProjects.matchesSearch(p, q)
+      : (p.alias || "").toLowerCase().includes(q) ||
+        (p.quote_id || "").toLowerCase().includes(q) ||
+        (p.company || "").toLowerCase().includes(q) ||
+        (p.project || "").toLowerCase().includes(q)
   );
   renderSavedProjectsList(filtered);
 }
+
+window._onMtProjectRenamed = function (pid, res) {
+  cachedSavedProjects = cachedSavedProjects.map((item) =>
+    item.id === pid
+      ? {
+          ...item,
+          alias: res.alias ?? item.alias ?? "",
+          project: res.project || item.project,
+          updated_at: res.updated_at || item.updated_at,
+        }
+      : item
+  );
+  if (appState._id === pid) {
+    appState.alias = res.alias || "";
+    const aliasEl = document.getElementById("meta-alias");
+    if (aliasEl) aliasEl.value = appState.alias;
+    appState._manualAlias = window.MTnetProjects
+      ? !window.MTnetProjects.isAutoSaveName(appState.alias, appState.metadata?.quote_id, res.project || appState.metadata?.project, false)
+      : Boolean(appState.alias);
+    if (res.project && appState.metadata) {
+      appState.metadata.project = res.project;
+      const metaProjEl = document.getElementById("meta-project");
+      if (metaProjEl) metaProjEl.value = res.project;
+      if (typeof renderSummary === "function") renderSummary();
+    }
+  }
+  const q = document.getElementById("input-search-projects")?.value || "";
+  filterSavedProjects(q);
+  showToast(`✏️ Referencia actualizada${res.alias ? `: "${res.alias}"` : "."}`);
+};
 
 function renderSavedProjectsList(projects) {
   const listEl = document.getElementById("list-saved-projects");
@@ -4227,22 +4335,30 @@ function renderSavedProjectsList(projects) {
     .map((p) => {
       const dateStr = p.updated_at ? new Date(p.updated_at).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "";
       const amtStr = formatCurrency(p.subtotal_sale || 0, p.currency || "USD");
+      const aliasBadge = window.MTnetProjects ? window.MTnetProjects.buildAliasBadgeHtml(p) : "";
+      const renameBtn = window.MTnetProjects ? window.MTnetProjects.buildRenameButtonHtml(p.id) : "";
+      const renameEditor = window.MTnetProjects ? window.MTnetProjects.buildRenameEditorHtml(p, "_onMtProjectRenamed") : "";
       return `
-      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;">
-        <div style="flex:1;min-width:0;">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
-            <span style="font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || "S/F")}</span>
-            <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || "Sin cliente")}</span>
-            <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
+      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">
+          <div style="flex:1;min-width:0;">
+            ${aliasBadge}
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+              <span style="font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || "S/F")}</span>
+              <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || "Sin cliente")}</span>
+              <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
+            </div>
+            <div style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(p.project || "Sin título")} · <strong>${amtStr}</strong> · ${p.items_count || 0} partidas
+            </div>
           </div>
-          <div style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${escapeHtml(p.project || "Sin título")} · <strong>${amtStr}</strong> · ${p.items_count || 0} partidas
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${renameBtn}
+            <button class="btn btn-primary btn-xs" style="padding:6px 14px;font-weight:600;" onclick="loadSavedProject('${p.id}')">📂 Cargar</button>
+            <button class="btn btn-secondary btn-xs" style="padding:6px 10px;color:#DC2626;" onclick="deleteSavedProject('${p.id}', event)" title="Eliminar proyecto">🗑️</button>
           </div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn btn-primary btn-xs" style="padding:6px 14px;font-weight:600;" onclick="loadSavedProject('${p.id}')">📂 Cargar</button>
-          <button class="btn btn-secondary btn-xs" style="padding:6px 10px;color:#DC2626;" onclick="deleteSavedProject('${p.id}', event)" title="Eliminar proyecto">🗑️</button>
-        </div>
+        ${renameEditor}
       </div>`;
     })
     .join("");
@@ -4258,6 +4374,13 @@ async function loadSavedProject(id) {
       clearTransientInputs();
       appState = data.project.payload;
       appState._id = data.project.id;
+      appState.alias = data.project.alias || appState.alias || "";
+      appState._manualAlias = window.MTnetProjects
+        ? !window.MTnetProjects.isAutoSaveName(appState.alias, appState.metadata?.quote_id, appState.metadata?.project, false)
+        : Boolean(appState.alias);
+      if (!appState.alias && window.MTnetProjects) {
+        appState.alias = window.MTnetProjects.composeSaveName(appState.metadata?.quote_id, appState.metadata?.project);
+      }
       ensureProjectIdentity();
       openSubCostRows = {};
       isSuppressingTouch = true;

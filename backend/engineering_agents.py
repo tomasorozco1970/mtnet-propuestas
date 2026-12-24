@@ -491,6 +491,70 @@ def _select_active_scs_catalog_items(
     return list(selected.values())
 
 
+_SALES_URL_PATTERNS = (
+    "/shop/", "/buy/", "/cart", "/spd/", "/en-us/dt/", "/es-mx/dt/",
+    "/en-us/work/", "/es-mx/work/", "/pricing", "/configure/",
+)
+
+
+def is_sales_or_marketing_url(url: str) -> bool:
+    low = str(url or "").strip().lower()
+    if not low:
+        return False
+    if ".pdf" in low or "/asset/" in low or "/csdocuments/" in low or "/support/" in low or "infohub." in low:
+        return False
+    return any(p in low for p in _SALES_URL_PATTERNS)
+
+
+def resolve_technical_datasheet_url(
+    raw_url: str,
+    sources: Optional[List[Dict[str, str]]] = None,
+    model_or_sku: str = "",
+    fallback_url: str = "",
+) -> str:
+    """
+    Prioriza URLs reales de fichas técnicas PDF (.pdf, /asset/, /csdocuments/, /datasheet/, /content/dam/)
+    o portales de documentación técnica (infohub, /support/manuals), descartando páginas comerciales (/shop/, /spd/).
+    """
+    candidates: List[str] = []
+    if raw_url and str(raw_url).strip().startswith("http"):
+        candidates.append(str(raw_url).strip())
+    for s in (sources or []):
+        if isinstance(s, dict):
+            u = str(s.get("url") or s.get("uri") or "").strip()
+            if u.startswith("http") and u not in candidates:
+                candidates.append(u)
+    if fallback_url and str(fallback_url).strip().startswith("http") and str(fallback_url).strip() not in candidates:
+        candidates.append(str(fallback_url).strip())
+
+    if not candidates:
+        return str(fallback_url or "").strip()
+
+    tokens = [t.lower() for t in re.split(r"[\s\-_/]+", str(model_or_sku or "")) if len(t) >= 3]
+
+    def _score(u: str) -> int:
+        low = u.lower()
+        sc = 0
+        if low.endswith(".pdf") or ".pdf?" in low or "/csdocuments/" in low or "/asset/" in low:
+            sc += 120
+        if any(k in low for k in ("datasheet", "spec-sheet", "specsheet", "spec_sheet", "/files/datasheet/", "/content/dam/")):
+            sc += 80
+        if "infohub.delltechnologies.com" in low or "/support/" in low or "/manuals" in low or "/docs" in low:
+            sc += 65
+        for tok in tokens:
+            if tok in low:
+                sc += 25
+        if is_sales_or_marketing_url(u):
+            sc -= 220
+        return sc
+
+    ranked = sorted(candidates, key=_score, reverse=True)
+    best = ranked[0]
+    if is_sales_or_marketing_url(best) and fallback_url and not is_sales_or_marketing_url(fallback_url):
+        return fallback_url
+    return best
+
+
 def verify_scs_datasheets(
     preferred_brand: str = "Panduit",
     tray_brand: str = "Charofil",
@@ -543,7 +607,7 @@ def verify_scs_datasheets(
             '      "official_description": "Descripción técnica verificada corta en español",\n'
             '      "cable_od_mm": 6.0,\n'
             '      "standard": "ANSI/TIA-568.2-D o norma aplicable",\n'
-            '      "source_url": "URL oficial de datasheet o fabricante si se encontró"\n'
+            '      "source_url": "URL oficial de ficha técnica PDF (.pdf, /content/dam/, /datasheet/) o documentación técnica; PROHIBIDO usar URLs de tienda (/shop/, /buy/)"\n'
             "    }\n"
             "  ]\n"
             "}\n"
@@ -556,7 +620,7 @@ def verify_scs_datasheets(
                 if isinstance(raw, dict) and raw.get("part_number"):
                     by_pn[str(raw["part_number"]).strip().upper()] = raw
 
-        fallback_url = sources[0]["url"] if sources else ""
+        fallback_url = resolve_technical_datasheet_url("", sources=sources, model_or_sku=camera_brand)
         for it in to_query:
             pn = str(it["part_number"]).strip()
             raw = by_pn.get(pn.upper()) or {}
@@ -586,7 +650,12 @@ def verify_scs_datasheets(
                     lifecycle_status=lifecycle,
                     replacement_sku=str(raw.get("replacement_sku") or ""),
                     specs=specs,
-                    source_url=str(raw.get("source_url") or fallback_url or ""),
+                    source_url=resolve_technical_datasheet_url(
+                        str(raw.get("source_url") or ""),
+                        sources=sources,
+                        model_or_sku=pn,
+                        fallback_url=fallback_url,
+                    ),
                     source_summary="Verificado vía Gemini + Google Search",
                 )
             else:
@@ -832,7 +901,7 @@ def verify_cctv_datasheets(
             '      "hfov_max_deg": 100.0,\n'
             '      "ir_range_m": 40.0,\n'
             '      "poe_watts": 12.95,\n'
-            '      "source_url": "URL oficial del datasheet si se encontró"\n'
+            '      "source_url": "URL oficial de ficha técnica PDF (.pdf, /files/datasheet/, /datasheet/) o documentación técnica; PROHIBIDO usar URLs de tienda (/shop/, /buy/)"\n'
             "    }\n"
             "  ]\n"
             "}"
@@ -844,7 +913,7 @@ def verify_cctv_datasheets(
                 if isinstance(raw, dict) and raw.get("model"):
                     by_mdl[str(raw["model"]).strip().upper()] = raw
 
-        fallback_url = sources[0]["url"] if sources else ""
+        fallback_url = resolve_technical_datasheet_url("", sources=sources, model_or_sku=camera_brand)
         for m in to_query:
             m_name = str(m["model"]).strip()
             raw = by_mdl.get(m_name.upper()) or {}
@@ -885,7 +954,12 @@ def verify_cctv_datasheets(
                     lifecycle_status=lifecycle,
                     replacement_sku=str(raw.get("replacement_sku") or ""),
                     specs=merged,
-                    source_url=str(raw.get("source_url") or fallback_url or ""),
+                    source_url=resolve_technical_datasheet_url(
+                        str(raw.get("source_url") or ""),
+                        sources=sources,
+                        model_or_sku=pn,
+                        fallback_url=fallback_url,
+                    ),
                     source_summary="Verificado vía Gemini + Google Search",
                 )
             else:

@@ -2,6 +2,9 @@
 env.yaml
 projects.db
 respaldos_ia/
+salidas_ejemplo/
+scratch/
+test_pptx_pic.pptx
 __pycache__/
 *.pyc
 .DS_Store

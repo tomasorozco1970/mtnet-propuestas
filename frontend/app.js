@@ -36,6 +36,35 @@ function defaultManualCategoryCosts() {
   };
 }
 
+const DEFAULT_LEASING_FACTORS = { "36": 0.031, "48": 0.025, "60": 0.021 };
+
+function defaultLeasingConfig() {
+  return {
+    enabled: false,
+    term_months: 36,
+    factor: 0.031,
+    factors_by_term: { ...DEFAULT_LEASING_FACTORS },
+    buyout_usd: 1.0,
+  };
+}
+
+function normalizeLeasingConfig(raw) {
+  const base = defaultLeasingConfig();
+  const src = raw && typeof raw === "object" ? raw : {};
+  const fbt = { ...base.factors_by_term, ...(src.factors_by_term && typeof src.factors_by_term === "object" ? src.factors_by_term : {}) };
+  const rawTerm = parseInt(src.term_months || 36, 10);
+  const term = [36, 48, 60].includes(rawTerm) ? rawTerm : 36;
+  const parsedFactor = parseFloat(src.factor);
+  const factor = Number.isFinite(parsedFactor) && parsedFactor >= 0 ? parsedFactor : (parseFloat(fbt[String(term)]) || DEFAULT_LEASING_FACTORS[String(term)]);
+  return {
+    enabled: Boolean(src.enabled),
+    term_months: term,
+    factor,
+    factors_by_term: fbt,
+    buyout_usd: Number.isFinite(parseFloat(src.buyout_usd)) ? parseFloat(src.buyout_usd) : 1.0,
+  };
+}
+
 const PRESETS = {
   chiapas: {
     metadata: {
@@ -65,9 +94,10 @@ const PRESETS = {
       "Travel Expenses": 0.30,
       "Additional Expenses": 0.20,
       general_discount: 0.0,
-      mt_service_rate_usd: 52.0,
-      mt_cloud_rate_usd: 78.0,
+      mt_service_rate_usd: 45.0,
+      mt_cloud_rate_usd: 60.0,
     },
+    leasing: defaultLeasingConfig(),
     manual_category_costs: defaultManualCategoryCosts(),
     travel_table: {
       include_in_summary: false,
@@ -284,9 +314,10 @@ const PRESETS = {
       "Travel Expenses": 0.30,
       "Additional Expenses": 0.20,
       general_discount: 0.0,
-      mt_service_rate_usd: 52.0,
-      mt_cloud_rate_usd: 78.0,
+      mt_service_rate_usd: 45.0,
+      mt_cloud_rate_usd: 60.0,
     },
+    leasing: defaultLeasingConfig(),
     manual_category_costs: defaultManualCategoryCosts(),
     travel_table: {
       include_in_summary: false,
@@ -448,6 +479,7 @@ function resolveCommercialTermsLines(rawTerms, meta, payDisplay, isEn) {
 const CLEAN_PROPOSAL_STATE = {
   project_uid: "",
   project_version: 1,
+  alias: "",
   metadata: {
     quote_id: "SCJ2926-A01",
     company: "",
@@ -477,9 +509,10 @@ const CLEAN_PROPOSAL_STATE = {
     "Travel Expenses": 0.30,
     "Additional Expenses": 0.20,
     general_discount: 0.0,
-    mt_service_rate_usd: 52.0,
-    mt_cloud_rate_usd: 78.0,
+    mt_service_rate_usd: 45.0,
+    mt_cloud_rate_usd: 60.0,
   },
+  leasing: defaultLeasingConfig(),
   manual_category_costs: defaultManualCategoryCosts(),
   travel_table: {
     include_in_summary: false,
@@ -797,10 +830,14 @@ function calculateLocal(state) {
       base_cost_mxn_formula: mxnFormula,
       gp_var: gpVar,
       cost_var: costVar,
+      base_total_cost_usd: Math.round(baseUsd * (1 + costVar) * qty * 100) / 100,
+      base_total_cost_mxn: Math.round(baseMxn * (1 + costVar) * qty * 100) / 100,
       unit_cost: unitCost,
       total_unit_cost_usd: Math.round(unitCostUsd * 100) / 100,
       total_unit_cost_mxn: Math.round(unitCostMxn * 100) / 100,
-      total_cost: totalCost,
+      total_cost_usd: Math.round(unitCostUsd * qty * 100) / 100,
+      total_cost_mxn: Math.round(unitCostMxn * qty * 100) / 100,
+      total_cost: Math.round(totalCost * 100) / 100,
       unit_price: unitPrice,
       amount,
       real_gp: realGp,
@@ -869,6 +906,9 @@ function calculateLocal(state) {
   const totalCost = Object.values(catCosts).reduce((a, b) => a + b, 0);
   const profit = subtotalSale - totalCost;
   const globalGp = subtotalSale > 0 ? profit / subtotalSale : 0;
+  const leaseCfg = normalizeLeasingConfig(state.leasing);
+  const monthlyRent = leaseCfg.enabled ? Math.round(subtotalSale * leaseCfg.factor * 100) / 100 : 0;
+  const monthlyRentIva = leaseCfg.enabled ? Math.round(monthlyRent * 1.16 * 100) / 100 : 0;
 
   return {
     tcDllsMxn,
@@ -883,6 +923,12 @@ function calculateLocal(state) {
     globalGp,
     iva: subtotalSale * 0.16,
     totalWithIva: subtotalSale * 1.16,
+    leasing: {
+      ...leaseCfg,
+      term_years: Math.round(leaseCfg.term_months / 12),
+      monthly_rent: monthlyRent,
+      monthly_rent_with_iva: monthlyRentIva,
+    },
     totalViaticosMxn,
     totalViaticosPropCost,
     totalViaticosPropSale,
@@ -907,6 +953,13 @@ function populateUIFromState() {
     document.getElementById("meta-quote-id").value = m.quote_id || "";
     document.getElementById("meta-company").value = m.company || "";
     document.getElementById("meta-project").value = m.project || "";
+    if (!appState._manualAlias && window.MTnetProjects) {
+      appState.alias = window.MTnetProjects.composeSaveName(m.quote_id, m.project);
+    }
+    const aliasInput = document.getElementById("meta-alias");
+    if (aliasInput) {
+      aliasInput.value = appState.alias || (window.MTnetProjects ? window.MTnetProjects.composeSaveName(m.quote_id, m.project) : "");
+    }
     document.getElementById("meta-scope").value = m.scope || "";
     document.getElementById("meta-validity").value = m.validity_days ?? 10;
     document.getElementById("meta-credit").value = m.credit_days ?? 30;
@@ -932,13 +985,24 @@ function populateUIFromState() {
     document.getElementById("gp-trav").value = Math.round((g["Travel Expenses"] ?? 0.3) * 100);
     document.getElementById("gp-add").value = Math.round((g["Additional Expenses"] ?? 0.2) * 100);
     document.getElementById("gp-disc").value = Math.round((g.general_discount ?? 0) * 100);
-    document.getElementById("rate-mt-serv").value = g.mt_service_rate_usd ?? 52;
-    document.getElementById("rate-mt-cloud").value = g.mt_cloud_rate_usd ?? 78;
+    document.getElementById("rate-mt-serv").value = g.mt_service_rate_usd ?? 45;
+    document.getElementById("rate-mt-cloud").value = g.mt_cloud_rate_usd ?? 60;
 
     const t = appState.travel_table;
     document.getElementById("chk-reflect-travel-top").checked = Boolean(t.include_in_summary);
     document.getElementById("trv-global-personas").value = t.personas ?? 0;
     document.getElementById("trv-global-dias").value = t.dias ?? 0;
+
+    appState.leasing = normalizeLeasingConfig(appState.leasing);
+    const ls = appState.leasing;
+    const chkLease = document.getElementById("chk-lease-enabled");
+    const termLease = document.getElementById("lease-term-months");
+    const facLease = document.getElementById("lease-factor");
+    const inlineLease = document.getElementById("lease-inline-controls");
+    if (chkLease) chkLease.checked = Boolean(ls.enabled);
+    if (termLease) termLease.value = String(ls.term_months || 36);
+    if (facLease) facLease.value = String(ls.factor ?? 0.031);
+    if (inlineLease) inlineLease.style.display = ls.enabled ? "flex" : "none";
 
     const ax = appState.annexes || {};
     const xl = ax.excel_notes || {};
@@ -1018,6 +1082,10 @@ function syncStateFromUI() {
   appState.metadata.quote_id = document.getElementById("meta-quote-id").value;
   appState.metadata.company = document.getElementById("meta-company").value;
   appState.metadata.project = document.getElementById("meta-project").value;
+  const aliasInputEl = document.getElementById("meta-alias");
+  if (aliasInputEl) {
+    appState.alias = aliasInputEl.value;
+  }
   appState.metadata.scope = document.getElementById("meta-scope").value;
   appState.metadata.validity_days = parseInt(document.getElementById("meta-validity").value || 10, 10);
   appState.metadata.credit_days = parseInt(document.getElementById("meta-credit").value || 30, 10);
@@ -1060,8 +1128,27 @@ function syncStateFromUI() {
   appState.gp_config["Travel Expenses"] = parseFloat(document.getElementById("gp-trav").value || 30) / 100.0;
   appState.gp_config["Additional Expenses"] = parseFloat(document.getElementById("gp-add").value || 20) / 100.0;
   appState.gp_config.general_discount = parseFloat(document.getElementById("gp-disc").value || 0) / 100.0;
-  appState.gp_config.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 52);
-  appState.gp_config.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 78);
+  appState.gp_config.mt_service_rate_usd = parseFloat(document.getElementById("rate-mt-serv").value || 45);
+  appState.gp_config.mt_cloud_rate_usd = parseFloat(document.getElementById("rate-mt-cloud").value || 60);
+
+  appState.leasing = normalizeLeasingConfig(appState.leasing);
+  const chkLease = document.getElementById("chk-lease-enabled");
+  const termLease = document.getElementById("lease-term-months");
+  const facLease = document.getElementById("lease-factor");
+  if (chkLease) appState.leasing.enabled = Boolean(chkLease.checked);
+  if (termLease) {
+    const tVal = parseInt(termLease.value || "36", 10);
+    appState.leasing.term_months = [36, 48, 60].includes(tVal) ? tVal : 36;
+  }
+  if (facLease) {
+    const fVal = parseFloat(facLease.value);
+    if (Number.isFinite(fVal) && fVal >= 0) {
+      appState.leasing.factor = fVal;
+      appState.leasing.factors_by_term[String(appState.leasing.term_months)] = fVal;
+    }
+  }
+  const inlineLease = document.getElementById("lease-inline-controls");
+  if (inlineLease) inlineLease.style.display = appState.leasing.enabled ? "flex" : "none";
 
   const termsEditorEl = document.getElementById("commercial-terms-editor");
   if (termsEditorEl) {
@@ -1091,6 +1178,66 @@ function resetDefaultCommercialTerms() {
   markProjectDirty();
   refreshLivePreviews();
   showToast("↺ Términos y condiciones comerciales restablecidos por defecto.");
+}
+
+function _stripAutoLeasingText(txt) {
+  let out = String(txt || "");
+  out = out.replace(/\n{0,2}(?:Esta propuesta contempla un esquema de Arrendamiento Puro|This proposal incorporates a \d+-month|Esquema de Arrendamiento Puro a|Pure Operating Lease \()[\s\S]*?(?=\n{2}|$)/gi, "");
+  return out.trim();
+}
+
+function onLeaseToggle() {
+  appState.leasing = normalizeLeasingConfig(appState.leasing);
+  const chk = document.getElementById("chk-lease-enabled");
+  const enabled = Boolean(chk && chk.checked);
+  appState.leasing.enabled = enabled;
+  const inline = document.getElementById("lease-inline-controls");
+  if (inline) inline.style.display = enabled ? "flex" : "none";
+  if (!enabled) {
+    const pay1El = document.getElementById("anx-xl-pay1");
+    if (pay1El && /^(?:Esquema de Arrendamiento Puro|Pure Operating Lease)/i.test(pay1El.value.trim())) {
+      const isEn = String(appState.metadata?.language || "").toLowerCase().startsWith("ingl") || String(appState.metadata?.language || "").toLowerCase().startsWith("en");
+      pay1El.value = isEn ? "To be confirmed" : "Por definir";
+    }
+    const assumpEl = document.getElementById("anx-xl-assumptions");
+    if (assumpEl && /Arrendamiento Puro|Operating Lease/i.test(assumpEl.value)) {
+      assumpEl.value = _stripAutoLeasingText(assumpEl.value);
+    }
+    const justEl = document.getElementById("anx-w-justificacion");
+    if (justEl && /Arrendamiento Puro|Operating Lease/i.test(justEl.value)) {
+      justEl.value = _stripAutoLeasingText(justEl.value);
+    }
+    if (typeof syncAnnexFromUI === "function") syncAnnexFromUI();
+  }
+  recalculateAndRender();
+  if (enabled) {
+    const ls = appState.leasing;
+    showToast(`🏦 Arrendamiento Puro activado (${ls.term_months}m · factor ${ls.factor}). Se incluirá comparativa OPEX 100% deducible en Word y PPTX.`);
+  } else {
+    showToast("ℹ️ Arrendamiento Puro desactivado: la propuesta vuelve a modalidad de compra tradicional sin comparativa OPEX.");
+  }
+}
+
+function onLeaseTermChange() {
+  appState.leasing = normalizeLeasingConfig(appState.leasing);
+  const sel = document.getElementById("lease-term-months");
+  const term = parseInt((sel && sel.value) || "36", 10);
+  const validTerm = [36, 48, 60].includes(term) ? term : 36;
+  appState.leasing.term_months = validTerm;
+  const presetFactor = parseFloat(appState.leasing.factors_by_term[String(validTerm)] ?? DEFAULT_LEASING_FACTORS[String(validTerm)]);
+  appState.leasing.factor = Number.isFinite(presetFactor) ? presetFactor : DEFAULT_LEASING_FACTORS[String(validTerm)];
+  const facInp = document.getElementById("lease-factor");
+  if (facInp) facInp.value = String(appState.leasing.factor);
+  recalculateAndRender();
+}
+
+function onLeaseFactorChange() {
+  appState.leasing = normalizeLeasingConfig(appState.leasing);
+  const facInp = document.getElementById("lease-factor");
+  const fVal = parseFloat((facInp && facInp.value) || "0");
+  appState.leasing.factor = Number.isFinite(fVal) && fVal >= 0 ? fVal : 0;
+  appState.leasing.factors_by_term[String(appState.leasing.term_months)] = appState.leasing.factor;
+  recalculateAndRender();
 }
 
 function unformatCatInput(el, catKey) {
@@ -1243,6 +1390,20 @@ function recalculateAndRender() {
   document.getElementById("sum-total-iva").textContent = fmtMoney(lastCalculated.totalWithIva);
   document.getElementById("sum-gp-pct").textContent = gpStr;
 
+  const lsCalc = lastCalculated.leasing || {};
+  const lblLeaseMo = document.getElementById("lbl-lease-monthly");
+  if (lblLeaseMo) lblLeaseMo.textContent = `${fmtMoney(lsCalc.monthly_rent || 0)} ${curr}/mes`;
+  const kpiLeaseRow = document.getElementById("kpi-row-lease");
+  if (kpiLeaseRow) {
+    kpiLeaseRow.style.display = lsCalc.enabled ? "flex" : "none";
+    const sTerm = document.getElementById("sum-lease-term");
+    const sFac = document.getElementById("sum-lease-factor");
+    const sRent = document.getElementById("sum-lease-rent");
+    if (sTerm) sTerm.textContent = `${lsCalc.term_months || 36}m`;
+    if (sFac) sFac.textContent = Number(lsCalc.factor || 0).toFixed(4);
+    if (sRent) sRent.textContent = `${fmtMoney(lsCalc.monthly_rent || 0)} /mes`;
+  }
+
   document.getElementById("lbl-subtotal-bar-title").textContent = isEn ? `Subtotal (${curr})` : `Subtotal (${curr})`;
   document.getElementById("lbl-subtotal-bar-amount").textContent = fmtMoney(lastCalculated.subtotalSale);
 
@@ -1257,8 +1418,11 @@ function recalculateAndRender() {
   if (document.getElementById("th-col-qty")) document.getElementById("th-col-qty").textContent = isEn ? "Qty" : "Cant.";
   if (document.getElementById("th-col-unit")) document.getElementById("th-col-unit").textContent = isEn ? "Unit" : "Unid.";
   if (document.getElementById("th-col-ctype")) document.getElementById("th-col-ctype").textContent = isEn ? "Cost Type (J)" : "Tipo Costo (J)";
+  if (document.getElementById("th-col-cusd")) document.getElementById("th-col-cusd").textContent = isEn ? "Unit Cost USD + ∑" : "Costo Unit. USD + ∑";
   if (document.getElementById("th-col-tot-usd")) document.getElementById("th-col-tot-usd").textContent = isEn ? "Total Cost USD" : "Costo Total USD";
-  if (document.getElementById("th-col-tot-mxn")) document.getElementById("th-col-tot-mxn").textContent = isEn ? "Total Cost MXN" : "Costo Total MN";
+  if (document.getElementById("th-col-cmxn")) document.getElementById("th-col-cmxn").textContent = isEn ? "Unit Cost MXN + ∑" : "Costo Unit. MXN + ∑";
+  if (document.getElementById("th-col-tot-mxn")) document.getElementById("th-col-tot-mxn").textContent = isEn ? "Total Cost MXN" : "Costo Total MXN";
+  if (document.getElementById("th-col-tot-prop")) document.getElementById("th-col-tot-prop").textContent = isEn ? `Total Cost (${curr})` : `Costo Total (${curr})`;
   if (document.getElementById("th-col-gp")) document.getElementById("th-col-gp").textContent = isEn ? "GP (K)" : "GP (K)";
 
   document.getElementById("lbl-total-viaticos").textContent = `${fmtMoney(lastCalculated.totalViaticosMxn)} MXN`;
@@ -1303,6 +1467,7 @@ function renderItemsTable() {
     "Additional Expenses",
   ];
 
+  const curr = appState.metadata.currency || "USD";
   lastCalculated.items.forEach((it, idx) => {
     if (hideZero && it.qty <= 0) return;
 
@@ -1313,16 +1478,18 @@ function renderItemsTable() {
       .map((ct) => `<option value="${ct}" ${it.cost_type === ct ? "selected" : ""}>${ct}</option>`)
       .join("");
 
-    const subMxnCount = (it.sub_costs_mxn || []).length;
+    const subMxnCount = (it.sub_costs_mxn || []).filter((sc) => parseFloat(sc.amount || 0) > 0).length || (it.sub_costs_mxn || []).length;
+    const subMxnFormula = it.base_cost_mxn_formula || "";
     const subMxnBadgeText =
-      subMxnCount > 1
-        ? `∑ ${subMxnCount} costos (${it.base_cost_mxn_formula})`
+      subMxnCount > 1 && subMxnFormula
+        ? (subMxnFormula.length <= 34 ? `∑ ${subMxnCount} costos (${subMxnFormula})` : `∑ ${subMxnCount} componentes`)
         : `+ Sub-costo / Adic.`;
 
-    const subUsdCount = (it.sub_costs_usd || []).length;
+    const subUsdCount = (it.sub_costs_usd || []).filter((sc) => parseFloat(sc.amount || 0) > 0).length || (it.sub_costs_usd || []).length;
+    const subUsdFormula = it.base_cost_usd_formula || "";
     const subUsdBadgeText =
-      subUsdCount > 1
-        ? `∑ ${subUsdCount} costos (${it.base_cost_usd_formula})`
+      subUsdCount > 1 && subUsdFormula
+        ? (subUsdFormula.length <= 34 ? `∑ ${subUsdCount} costos (${subUsdFormula})` : `∑ ${subUsdCount} componentes`)
         : `+ Sub-costo / Adic.`;
 
     tr.innerHTML = `
@@ -1350,6 +1517,7 @@ function renderItemsTable() {
           </span>
         </div>
       </td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Total USD = Costo Unit. USD (${fmtMoney(it.base_cost_usd)}) × Cant. (${it.qty})">${fmtMoney(it.base_total_cost_usd)}</td>
       <td style="background:#F8FAFC;">
         <input type="text" class="money-input" value="${fmtMoney(it.base_cost_mxn)}"
           onfocus="unformatMoneyInput(this, ${it.base_cost_mxn})"
@@ -1360,8 +1528,8 @@ function renderItemsTable() {
           </span>
         </div>
       </td>
-      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a USD (con fórmula de protección N12 si viene de MXN)">${fmtMoney(it.total_unit_cost_usd)}</td>
-      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Unitario Total convertido a MN (con fórmula de protección N11 si viene de USD)">${fmtMoney(it.total_unit_cost_mxn)}</td>
+      <td class="cell-computed cell-cost" style="background:#F8FAFC;" title="Costo Total MXN = Costo Unit. MXN (${fmtMoney(it.base_cost_mxn)}) × Cant. (${it.qty})">${fmtMoney(it.base_total_cost_mxn)}</td>
+      <td class="cell-computed cell-cost" style="background:#EFF6FF;font-weight:700;" title="Costo Total Combinado en ${curr} = suma de Costo Total USD y Costo Total MXN convertidos (Unitario: ${fmtMoney(it.unit_cost)} ${curr})">${fmtMoney(it.total_cost)}</td>
       <td class="cell-computed" style="background:#F8FAFC;color:${it.qty > 0 ? "#002781" : "#94A3B8"};font-weight:700;">${(it.real_gp * 100).toFixed(1)}%</td>
       <td style="text-align:center;background:#F8FAFC;">
         <button class="btn btn-danger-ghost" onclick="removeItem(${idx})" title="Eliminar partida">✕</button>
@@ -1396,7 +1564,7 @@ function renderItemsTable() {
         .join("");
 
       subTr.innerHTML = `
-        <td colspan="15" style="background:#F0F6FF;padding:8px 14px;">
+        <td colspan="16" style="background:#F0F6FF;padding:8px 14px;">
           <div class="subcost-drawer">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
               <strong style="font-size:12px;color:var(--mt-deep-blue);">
@@ -1496,6 +1664,8 @@ function renderTravelRowsTable() {
   tbody.innerHTML = "";
 
   const curr = appState.metadata.currency || "USD";
+  const rateMtLabel = appState.gp_config?.mt_service_rate_usd ?? 45;
+  const rateCloudLabel = appState.gp_config?.mt_cloud_rate_usd ?? 60;
   const categoryOptions = [
     { val: "Avión", label: "✈️ Avión / Vuelos" },
     { val: "Comidas", label: "🍽️ Comidas / Alimentos" },
@@ -1503,8 +1673,8 @@ function renderTravelRowsTable() {
     { val: "Taxis", label: "🚕 Taxis / Uber / Traslados" },
     { val: "Auto / Gasolina", label: "🚗 Renta Auto / Casetas / Gasolina" },
     { val: "Otros", label: "🧳 Otros Viáticos" },
-    { val: "Horas Ing. MT Service", label: "👷 Horas Ing. MT Service ($52 USD)" },
-    { val: "Horas Ing. MT Cloud", label: "☁️ Horas Ing. MT Cloud ($78 USD)" },
+    { val: "Horas Ing. MT Service", label: `👷 Horas Ing. MT Service ($${rateMtLabel} USD)` },
+    { val: "Horas Ing. MT Cloud", label: `☁️ Horas Ing. MT Cloud ($${rateCloudLabel} USD)` },
     { val: "Instalación Especializada", label: "🔧 Instalación Especializada" },
     { val: "Instalación Conduit", label: "🔌 Instalación Tubería Conduit" },
     { val: "Instalación Cableado SCS", label: "🌐 Instalación Cableado SCS" },
@@ -1638,7 +1808,7 @@ function onTravelCategorySelect(idx, newCat) {
     r.cost_type = "Travel Expenses";
   } else if (newCat === "Horas Ing. MT Service") {
     r.description = "Horas de Ingeniería Especializada MTnet (Ref. T2)";
-    r.unit_cost = appState.gp_config.mt_service_rate_usd || 52;
+    r.unit_cost = appState.gp_config.mt_service_rate_usd || 45;
     r.currency = "USD";
     r.personas = 1;
     r.dias = 16;
@@ -1646,7 +1816,7 @@ function onTravelCategorySelect(idx, newCat) {
     r.cost_type = "MT Service";
   } else if (newCat === "Horas Ing. MT Cloud") {
     r.description = "Horas de Ingeniería Cloud MTnet (Ref. T3)";
-    r.unit_cost = appState.gp_config.mt_cloud_rate_usd || 78;
+    r.unit_cost = appState.gp_config.mt_cloud_rate_usd || 60;
     r.currency = "USD";
     r.personas = 1;
     r.dias = 8;
@@ -1717,7 +1887,7 @@ function addQuickExtraRow(type) {
       id: "tr_" + Date.now(),
       category: "Horas Ing. MT Service",
       description: "Ingeniería de implementación y puesta a punto MTnet",
-      unit_cost: appState.gp_config.mt_service_rate_usd || 52,
+      unit_cost: appState.gp_config.mt_service_rate_usd || 45,
       currency: "USD",
       personas: 1,
       dias: 24,
@@ -1729,7 +1899,7 @@ function addQuickExtraRow(type) {
       id: "tr_" + Date.now(),
       category: "Horas Ing. MT Cloud",
       description: "Ingeniería de arquitectura Cloud MTnet",
-      unit_cost: appState.gp_config.mt_cloud_rate_usd || 78,
+      unit_cost: appState.gp_config.mt_cloud_rate_usd || 60,
       currency: "USD",
       personas: 1,
       dias: 16,
@@ -1937,8 +2107,13 @@ function loadPreset(presetName) {
   openSubCostRows = {};
   clearTransientProjectInputs();
   appState = JSON.parse(JSON.stringify(PRESETS[presetName]));
+  appState._manualAlias = false;
   appState.project_uid = generateProjectUid();
   appState.project_version = 1;
+  if (window.MTnetProjects) {
+    appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company || "");
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+  }
   populateUIFromState();
   showToast(`Plantilla cargada: ${appState.metadata.company} (${appState.metadata.quote_id})`);
 }
@@ -1991,46 +2166,87 @@ async function fetchLiveDof(silent = false) {
 
 async function importSupplierFile(replaceExisting) {
   const fileEl = document.getElementById("supplier-file-input");
-  if (!fileEl.files || !fileEl.files[0]) {
-    showToast("Selecciona primero un archivo de cotización (.pdf, .xlsx, .xlsm, .xls, .csv, .docx).");
+  const files = fileEl?.files;
+  if (!files || !files.length) {
+    showToast("Selecciona uno o varios archivos (.pdf, .xlsx, .xls, .csv, .docx o imágenes).");
     return;
   }
-  showToast("Analizando cotización de proveedor y detectando moneda de origen...");
+  const sumEl = document.getElementById("supplier-batch-summary");
+  if (sumEl) {
+    sumEl.style.display = "block";
+    sumEl.innerHTML = `⏳ Analizando y consolidando <strong>${files.length}</strong> archivo(s) en paralelo...`;
+  }
+  showToast(`Analizando ${files.length} archivo(s) y detectando moneda de origen...`);
+
   const fd = new FormData();
-  fd.append("file", fileEl.files[0]);
+  for (let i = 0; i < files.length; i++) {
+    fd.append("files", files[i]);
+  }
   fd.append("default_currency", "AUTO");
   fd.append("language", appState.metadata.language || "Español");
+  const oscDisc = parseFloat(document.getElementById("supplier-osc-discount")?.value || "0") || 0;
+  fd.append("osc_discount_pct", String(oscDisc));
 
   try {
-    const resp = await fetch(`${API_BASE}/api/parse-quote`, { method: "POST", body: fd });
+    const resp = await fetch(`${API_BASE}/api/parse-quotes-batch`, { method: "POST", body: fd });
     if (resp.ok) {
       const data = await resp.json();
       const detCurr = data.detected_currency || "MXN";
       const badgeEl = document.getElementById("badge-detected-supplier-curr");
       if (badgeEl) {
-        badgeEl.textContent = `Moneda Origen Detectada: ${detCurr}`;
+        badgeEl.textContent = `Moneda Detectada: ${detCurr}`;
       }
       if (data.metadata) {
         if (data.metadata.company) appState.metadata.company = data.metadata.company;
         if (data.metadata.project) appState.metadata.project = data.metadata.project;
-        if (data.metadata.quote_id) appState.metadata.quote_id = data.metadata.quote_id;
+        if (data.metadata.quote_id) {
+          appState.metadata.quote_id = data.metadata.quote_id;
+          appState.metadata._manualFolio = true;
+        } else if (data.metadata.company && !appState.metadata._manualFolio && window.MTnetProjects) {
+          const rev = window.MTnetProjects.parseFolioRevision(appState.metadata.quote_id);
+          appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company, rev.major, rev.minor);
+        }
       }
-      if (replaceExisting) {
-        appState.items = data.items || [];
+      const incoming = data.items || [];
+      if (incoming.length > 0) {
+        if (replaceExisting) {
+          appState.items = incoming;
+        } else {
+          appState.items = [...appState.items, ...incoming];
+        }
+        appState.items.forEach((it, idx) => { it.code = `1.${idx + 1}`; });
+      }
+      if (sumEl && Array.isArray(data.file_summaries)) {
+        const discTxt = Number(data.applied_discount_pct || 0) > 0 ? ` · Desc. extra aplicado: -${data.applied_discount_pct}%` : "";
+        const badges = data.file_summaries.map((s) =>
+          s.status === "ok"
+            ? `<span style="display:inline-block;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:2px 7px;margin:2px 4px 2px 0;">📄 <strong>${escapeHtml(s.filename)}</strong>: ${s.items_count} partidas · ${escapeHtml(s.source_type || s.detected_currency)}</span>`
+            : `<span style="display:inline-block;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;border-radius:5px;padding:2px 7px;margin:2px 4px 2px 0;">⚠ <strong>${escapeHtml(s.filename)}</strong>: ${escapeHtml(s.error || "Error")}</span>`
+        ).join("");
+        const aiNoticeHtml = data.ai_notice
+          ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#FFFBEB;border:1px solid #FCD34D;color:#92400E;font-size:10.5px;">⚠ ${escapeHtml(data.ai_notice)}</div>`
+          : "";
+        sumEl.innerHTML = `<strong>Consolidado (${incoming.length} partidas totales${escapeHtml(discTxt)}):</strong><br>${badges}${aiNoticeHtml}`;
+      }
+      if (incoming.length > 0) {
+        populateUIFromState();
+        recalculateAndRender();
+        touchProjectVersion("importar cotizaciones");
+        showToast(`Importadas ${incoming.length} partidas (${detCurr}) desde ${data.files_processed || files.length} archivo(s).`);
       } else {
-        appState.items = [...appState.items, ...(data.items || [])];
+        showToast("No se detectaron partidas legibles en los archivos seleccionados.");
       }
-      populateUIFromState();
-      showToast(`Importadas ${(data.items || []).length} partidas (${detCurr}) desde ${data.source_type}.`);
     } else {
-      let msg = "Error al procesar el archivo en el servidor.";
+      let msg = "Error al procesar los archivos en el servidor.";
       try {
         const errJson = await resp.json();
         if (errJson && errJson.detail) msg = errJson.detail;
       } catch (_) {}
+      if (sumEl) sumEl.innerHTML = `<span style="color:#DC2626;">❌ ${escapeHtml(msg)}</span>`;
       showToast(msg);
     }
   } catch (err) {
+    if (sumEl) sumEl.innerHTML = `<span style="color:#DC2626;">❌ Error de conexión al consolidar archivos.</span>`;
     showToast("Error de conexión al importar cotización. Verifica que el servidor esté activo.");
   }
 }
@@ -2173,6 +2389,10 @@ async function autoDeduceAnnexes(useVoicePrompt) {
         if (data.metadata.company) appState.metadata.company = data.metadata.company;
         if (data.metadata.project) appState.metadata.project = data.metadata.project;
         if (data.metadata.scope) appState.metadata.scope = data.metadata.scope;
+        if (data.metadata.company && !appState.metadata._manualFolio && window.MTnetProjects) {
+          const rev = window.MTnetProjects.parseFolioRevision(appState.metadata.quote_id);
+          appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company, rev.major, rev.minor);
+        }
       }
       if (data.annexes) {
         const prevAx = appState.annexes || {};
@@ -2278,24 +2498,27 @@ function isTbdLabelValue(val) {
 async function uploadAnnexFile() {
   const fileEl = document.getElementById("annex-file-input");
   const scope = document.getElementById("annex-target-scope").value;
-  if (!fileEl.files || !fileEl.files[0]) {
-    showToast("Selecciona un archivo de anexo (.pdf, .docx, .pptx, .txt, .md).");
+  const files = fileEl?.files;
+  if (!files || !files.length) {
+    showToast("Selecciona uno o varios archivos de anexo (.pdf, .docx, .pptx, .xlsx, .txt o imágenes).");
     return;
   }
-  showToast("Procesando documento de anexo técnico con IA...");
+  showToast(`Procesando ${files.length} documento(s) de anexo técnico con IA...`);
   const fd = new FormData();
-  fd.append("file", fileEl.files[0]);
+  for (let i = 0; i < files.length; i++) {
+    fd.append("files", files[i]);
+  }
   fd.append("target_scope", scope);
   fd.append("language", appState.metadata.language || "Español");
   fd.append("items_json", buildCompactAnnexItemsJson());
 
   try {
-    const resp = await fetch(`${API_BASE}/api/parse-annex`, { method: "POST", body: fd });
+    const resp = await fetch(`${API_BASE}/api/parse-annexes-batch`, { method: "POST", body: fd });
     if (resp.ok) {
       const data = await resp.json();
       applyParsedAnnex(data, scope);
       touchProjectVersion("anexo técnico");
-      showToast("Anexo procesado y clasificado en las secciones seleccionadas.");
+      showToast(`${files.length} documento(s) de anexo fusionado(s) y clasificado(s) en las secciones.`);
     } else {
       let msg = `Error HTTP ${resp.status} procesando anexo.`;
       try {
@@ -2777,6 +3000,20 @@ function updateLivePreviews() {
       </p>
     ` : ""}
 
+    ${(lastCalculated.leasing && lastCalculated.leasing.enabled) ? `
+      <div style="background:#EFF6FF;border:1px solid #93C5FD;border-left:4px solid #0057FE;padding:10px 14px;border-radius:6px;margin:10px 0 12px;">
+        <div style="font-family:var(--font-heading);font-size:12px;font-weight:700;color:#0057FE;margin-bottom:4px;">
+          ★ ${isEn ? "OPERATING LEASE ADVANTAGES (OPEX · 100% DEDUCTIBLE vs. CAPEX)" : "VENTAJAS DEL ARRENDAMIENTO PURO (OPEX · 100% DEDUCIBLE vs. CAPEX)"}
+        </div>
+        <div style="font-size:11.5px;color:#162139;line-height:1.45;">
+          ${isEn
+            ? `Pure Operating Lease at ${lastCalculated.leasing.term_months} months (${lastCalculated.leasing.term_years} years), factor ${Number(lastCalculated.leasing.factor).toFixed(4)}: estimated rent <strong>${fmtMoney(lastCalculated.leasing.monthly_rent)} ${curr}/mo + VAT</strong> with <strong>$1.00 USD</strong> buyout option. 100% tax-deductible as an operating service expense (OPEX) vs. multi-year fixed-asset depreciation (CAPEX), preserving cash flow and credit lines.`
+            : `Arrendamiento Puro a ${lastCalculated.leasing.term_months} meses (${lastCalculated.leasing.term_years} años), factor ${Number(lastCalculated.leasing.factor).toFixed(4)}: renta mensual estimada de <strong>${fmtMoney(lastCalculated.leasing.monthly_rent)} ${curr}/mes + IVA</strong> con opción de adquisición a <strong>$1.00 USD</strong>. 100% deducible como servicio/gasto operativo (OPEX) frente a la depreciación gradual de la compra física (CAPEX), sin descapitalizar el flujo de efectivo.`
+          }
+        </div>
+      </div>
+    ` : ""}
+
     <div style="font-family:var(--font-heading);font-size:12.5px;font-weight:700;color:#0057FE;margin:12px 0 4px;">
       ${isEn ? "TECHNICAL SOLUTION SCOPE" : "ALCANCE TÉCNICO DE LA SOLUCIÓN"}
     </div>
@@ -2823,6 +3060,15 @@ function updateLivePreviews() {
           <td colspan="${showItemDelivery ? 7 : 6}" style="padding:8px;text-align:right;font-family:var(--font-heading);">Subtotal (${curr})</td>
           <td style="padding:8px;text-align:right;">${fmtMoney(lastCalculated.subtotalSale)}</td>
         </tr>
+        ${(lastCalculated.leasing && lastCalculated.leasing.enabled) ? `
+        <tr style="background:#EFF6FF;color:#162139;font-weight:700;">
+          <td colspan="${showItemDelivery ? 7 : 6}" style="padding:7px 8px;text-align:right;font-family:var(--font-heading);font-size:11.5px;">
+            ${isEn
+              ? `Est. Operating Lease (${lastCalculated.leasing.term_months}m · factor ${Number(lastCalculated.leasing.factor).toFixed(4)} · $1.00 USD buyout)`
+              : `Renta Mensual Arrendamiento Puro (${lastCalculated.leasing.term_months}m · factor ${Number(lastCalculated.leasing.factor).toFixed(4)} · compra $1.00 USD)`}
+          </td>
+          <td style="padding:7px 8px;text-align:right;color:#0057FE;">${fmtMoney(lastCalculated.leasing.monthly_rent)} /mes</td>
+        </tr>` : ""}
       </tfoot>
     </table>
 
@@ -2953,9 +3199,15 @@ function updateLivePreviews() {
   const scopeFoot = hasServices
     ? (isEn ? "Includes services/engineering as itemized." : "Incluye servicios/instalación según partidas activas.")
     : (isEn ? "Supply only (excludes installation/configuration unless itemized)." : "Solo suministro (no incluye instalación ni puesta en marcha salvo partida expresa).");
+  const lsPrev = lastCalculated.leasing || {};
+  const leaseFootNote = lsPrev.enabled
+    ? (isEn
+        ? ` | Operating Lease (${lsPrev.term_months}m, factor ${Number(lsPrev.factor).toFixed(4)}): ${fmtMoney(lsPrev.monthly_rent)} ${curr}/mo + VAT · $1.00 USD buyout.`
+        : ` | Arrendamiento Puro (${lsPrev.term_months}m, factor ${Number(lsPrev.factor).toFixed(4)}): ${fmtMoney(lsPrev.monthly_rent)} ${curr}/mes + IVA · Opción compra $1.00 USD.`)
+    : "";
   document.getElementById("ppt-prev-footnote").textContent = isEn
-    ? `Total active line items in ${curr} before 16% VAT. Validity: ${valDaysStr}. Credit: ${credDaysStr}. Lead time: ${delivDisplay}. ${scopeFoot}`
-    : `Total aritmético de las partidas activas en ${curr} antes de IVA (16%). Vigencia: ${valDaysStr}. Crédito: ${credDaysStr}. Entrega: ${delivDisplay}. ${scopeFoot}`;
+    ? `Total active line items in ${curr} before 16% VAT. Validity: ${valDaysStr}. Credit: ${credDaysStr}. Lead time: ${delivDisplay}. ${scopeFoot}${leaseFootNote}`
+    : `Total aritmético de las partidas activas en ${curr} antes de IVA (16%). Vigencia: ${valDaysStr}. Crédito: ${credDaysStr}. Entrega: ${delivDisplay}. ${scopeFoot}${leaseFootNote}`;
 
   renderVersionStatusBadge();
 }
@@ -3089,7 +3341,11 @@ async function exportDocument(format, exportMode = "draft") {
       return;
     }
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
+      const errData = await resp.json().catch(() => ({}));
+      const detailMsg =
+        (errData && errData.detail && (errData.detail.message || (typeof errData.detail === "string" ? errData.detail : ""))) ||
+        `HTTP ${resp.status}`;
+      throw new Error(detailMsg);
     }
     const blob = await resp.blob();
     const url = URL.createObjectURL(blob);
@@ -3111,7 +3367,8 @@ async function exportDocument(format, exportMode = "draft") {
     const modeTag = exportMode === "client" ? "Listo para cliente" : (val && !val.ready_for_client ? "Borrador para revisión" : "Generado");
     showToast(`${modeTag} (v${appState.project_version || 1}): ${extMap[format]}`);
   } catch (err) {
-    showToast("Error al descargar archivo desde el servidor.");
+    console.error("[exportDocument]", err);
+    showToast(`Error al descargar archivo desde el servidor: ${err.message || "Error desconocido"}`);
   }
 }
 
@@ -3122,56 +3379,52 @@ async function exportDocument(format, exportMode = "draft") {
  * Ej. GEK1826-A01 (Gobierno del Estado, Noviembre [K], 18 día, 26 año, Ver A, Rev 01)
  * ---------------------------------------------------------------------------
  */
-const MONTH_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
-
 function extractClientPrefix(company) {
-  const raw = String(company || "").trim().toUpperCase();
-  if (!raw || raw === "CLIENTE" || raw === "SIN CLIENTE") return "MT";
-  
-  const words = raw
-    .replace(/[.,\-_/]/g, " ")
-    .split(/\s+/)
-    .filter(w => !["DE", "DEL", "LA", "EL", "LOS", "LAS", "Y", "E", "EN", "PARA", "POR", "SA", "CV", "SAPI", "S", "A", "C", "V"].includes(w));
-  
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0]).toUpperCase();
-  } else if (words.length === 1 && words[0].length >= 2) {
-    return words[0].slice(0, 2).toUpperCase();
-  } else if (words.length === 1 && words[0].length === 1) {
-    return (words[0] + "T").toUpperCase();
-  }
-  return "MT";
+  return window.MTnetProjects ? window.MTnetProjects.extractClientPrefix(company) : "MT";
 }
 
 function calculateQuoteFolio(company, major = "A", minor = 1, date = new Date()) {
-  const cli = extractClientPrefix(company);
-  const mLetter = MONTH_LETTERS[date.getMonth()] || "A";
-  const dayStr = String(date.getDate()).padStart(2, "0");
-  const yrStr = String(date.getFullYear()).slice(-2);
-  const majLetter = String(major || "A").toUpperCase()[0];
-  const minStr = String(minor || 1).padStart(2, "0");
-  
-  return `${cli}${mLetter}${dayStr}${yrStr}-${majLetter}${minStr}`;
+  return window.MTnetProjects ? window.MTnetProjects.calculateFolio(company, major, minor, date) : "MT010126-A01";
+}
+
+function autoComposeProjectSaveName(force = false) {
+  const quoteVal = (document.getElementById("meta-quote-id")?.value ?? appState.metadata.quote_id ?? "").trim();
+  const projVal = (document.getElementById("meta-project")?.value ?? appState.metadata.project ?? "").trim();
+  const aliasEl = document.getElementById("meta-alias");
+  if (!force && appState._manualAlias) return;
+  const composed = window.MTnetProjects ? window.MTnetProjects.composeSaveName(quoteVal, projVal) : (quoteVal && projVal ? `${quoteVal} - ${projVal}` : quoteVal || projVal);
+  if (force) appState._manualAlias = false;
+  appState.alias = composed;
+  if (aliasEl) aliasEl.value = composed;
+  if (force) showToast(`⚡ Nombre del proyecto: ${composed}`);
+}
+
+function handleManualAliasChange() {
+  const aliasEl = document.getElementById("meta-alias");
+  const curVal = aliasEl ? aliasEl.value : "";
+  const quoteVal = (document.getElementById("meta-quote-id")?.value ?? appState.metadata.quote_id ?? "").trim();
+  const projVal = (document.getElementById("meta-project")?.value ?? appState.metadata.project ?? "").trim();
+  appState.alias = curVal;
+  appState._manualAlias = window.MTnetProjects ? !window.MTnetProjects.isAutoSaveName(curVal, quoteVal, projVal, false) : Boolean(curVal.trim());
+}
+
+function handleProjectDescChange() {
+  syncStateFromUI();
+  autoComposeProjectSaveName(false);
 }
 
 function autoCalculateQuoteId(force = false) {
   const companyInput = document.getElementById("meta-company");
   const quoteInput = document.getElementById("meta-quote-id");
   const comp = companyInput ? companyInput.value.trim() : (appState.metadata.company || "");
-  
-  let major = "A";
-  let minor = 1;
   const curr = quoteInput ? quoteInput.value.trim() : (appState.metadata.quote_id || "");
-  const m = curr.match(/-([A-Za-z])(\d{2})$/);
-  if (m) {
-    major = m[1].toUpperCase();
-    minor = parseInt(m[2], 10) || 1;
-  }
-  
-  const newFolio = calculateQuoteFolio(comp, major, minor);
+  const rev = window.MTnetProjects ? window.MTnetProjects.parseFolioRevision(curr) : { major: "A", minor: 1 };
+  const newFolio = calculateQuoteFolio(comp, rev.major, rev.minor);
+  if (force && appState.metadata) appState.metadata._manualFolio = false;
   if (quoteInput) quoteInput.value = newFolio;
   appState.metadata.quote_id = newFolio;
   syncStateFromUI();
+  autoComposeProjectSaveName(false);
   if (force) {
     showToast(`⚡ Folio calculado: ${newFolio}`);
   }
@@ -3181,36 +3434,29 @@ function bumpQuoteRevision(type = "minor") {
   const quoteInput = document.getElementById("meta-quote-id");
   const comp = (document.getElementById("meta-company")?.value || appState.metadata.company || "").trim();
   const curr = quoteInput ? quoteInput.value.trim() : (appState.metadata.quote_id || "");
-  
-  let major = "A";
-  let minor = 1;
-  const m = curr.match(/-([A-Za-z])(\d{2})$/);
-  if (m) {
-    major = m[1].toUpperCase();
-    minor = parseInt(m[2], 10) || 1;
-  }
-  
+  const bumped = window.MTnetProjects
+    ? window.MTnetProjects.bumpFolio(curr, comp, type)
+    : { folio: calculateQuoteFolio(comp, "A", 2), major: "A", minor: 2 };
+
   if (type === "minor") {
-    minor += 1;
-    showToast(`Revisión menor incrementada a ${major}${String(minor).padStart(2, "0")}`);
+    showToast(`Revisión menor incrementada a ${bumped.major}${String(bumped.minor).padStart(2, "0")}`);
   } else if (type === "major") {
-    const nextCharCode = major.charCodeAt(0) + 1;
-    major = nextCharCode <= 90 ? String.fromCharCode(nextCharCode) : "Z";
-    minor = 1;
-    showToast(`Versión mayor incrementada a ${major}01`);
+    showToast(`Versión mayor incrementada a ${bumped.major}01`);
   }
-  
-  const newFolio = calculateQuoteFolio(comp, major, minor);
-  if (quoteInput) quoteInput.value = newFolio;
-  appState.metadata.quote_id = newFolio;
+  if (quoteInput) quoteInput.value = bumped.folio;
+  appState.metadata.quote_id = bumped.folio;
   syncStateFromUI();
+  autoComposeProjectSaveName(false);
 }
 
 function handleCompanyChange() {
   syncStateFromUI();
   const quoteInput = document.getElementById("meta-quote-id");
   const curr = quoteInput ? quoteInput.value.trim() : "";
-  if (!curr || curr.startsWith("SCJ") || curr.match(/^[A-Z]{2,4}[A-Z]?\d{4}-[A-Z]\d{2}$/i) || !appState.metadata._manualFolio) {
+  const canAuto = window.MTnetProjects
+    ? window.MTnetProjects.isAutoReplaceableFolio(curr, Boolean(appState.metadata?._manualFolio))
+    : (!curr || !appState.metadata._manualFolio);
+  if (canAuto) {
     autoCalculateQuoteId(false);
   }
 }
@@ -3232,7 +3478,9 @@ function handleDeliveryWeeksChange(val) {
 }
 
 function handleManualQuoteIdChange() {
+  if (appState && appState.metadata) appState.metadata._manualFolio = true;
   syncStateFromUI();
+  autoComposeProjectSaveName(false);
 }
 
 /**
@@ -3276,18 +3524,29 @@ function createNewProjectClean() {
   appState = JSON.parse(JSON.stringify(CLEAN_PROPOSAL_STATE));
   appState.project_uid = generateProjectUid();
   appState.project_version = 1;
+  appState._manualAlias = false;
+  appState.metadata._manualFolio = false;
+  if (window.MTnetProjects) {
+    appState.metadata.quote_id = window.MTnetProjects.calculateFolio("");
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+  }
   openSubCostRows = {};
   delete appState._id;
   clearTransientProjectInputs();
   resetDiagramPreviewUI();
   populateUIFromState();
   isProjectDirty = false;
-  showToast("✨ Proyecto nuevo iniciado. Todos los datos están listos y limpios.");
+  showToast(`✨ Proyecto nuevo iniciado. Folio asignado: ${appState.metadata.quote_id}`);
 }
 
 async function saveCurrentProject(forceOverwrite = false) {
   syncStateFromUI();
   syncAnnexFromUI();
+  if (!String(appState.alias || "").trim() && window.MTnetProjects) {
+    appState.alias = window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+    const aliasEl = document.getElementById("meta-alias");
+    if (aliasEl) aliasEl.value = appState.alias;
+  }
   showToast("💾 Guardando proyecto en la base de datos...");
   try {
     const resp = await fetch(`${API_BASE}/api/projects`, {
@@ -3329,8 +3588,10 @@ async function saveCurrentProject(forceOverwrite = false) {
     appState._revision = data.revision || 1;
     appState._generation = data.generation ?? null;
     appState.snapshot_hash = data.snapshot_hash || "";
+    if (typeof data.alias === "string") appState.alias = data.alias;
     isProjectDirty = false;
-    showToast(`✅ Guardado v${appState._revision}. Folio: ${data.quote_id} (${data.company})`);
+    const aliasTag = appState.alias ? ` · "${appState.alias}"` : "";
+    showToast(`✅ Guardado v${appState._revision}. Folio: ${data.quote_id}${aliasTag} (${data.company})`);
   } catch (err) {
     showToast(`Error al guardar proyecto: ${err.message}`);
   }
@@ -3375,12 +3636,45 @@ function filterSavedProjects(val) {
     return;
   }
   const filtered = cachedSavedProjects.filter(p =>
-    (p.quote_id || "").toLowerCase().includes(q) ||
-    (p.company || "").toLowerCase().includes(q) ||
-    (p.project || "").toLowerCase().includes(q)
+    window.MTnetProjects
+      ? window.MTnetProjects.matchesSearch(p, q)
+      : (p.alias || "").toLowerCase().includes(q) ||
+        (p.quote_id || "").toLowerCase().includes(q) ||
+        (p.company || "").toLowerCase().includes(q) ||
+        (p.project || "").toLowerCase().includes(q)
   );
   renderSavedProjectsList(filtered);
 }
+
+window._onMtProjectRenamed = function (pid, res) {
+  cachedSavedProjects = cachedSavedProjects.map((item) =>
+    item.id === pid
+      ? {
+          ...item,
+          alias: res.alias ?? item.alias ?? "",
+          project: res.project || item.project,
+          updated_at: res.updated_at || item.updated_at,
+        }
+      : item
+  );
+  if (appState._id === pid) {
+    appState.alias = res.alias || "";
+    const aliasInputEl = document.getElementById("meta-alias");
+    if (aliasInputEl) aliasInputEl.value = appState.alias;
+    appState._manualAlias = window.MTnetProjects
+      ? !window.MTnetProjects.isAutoSaveName(appState.alias, appState.metadata?.quote_id, res.project || appState.metadata?.project, false)
+      : Boolean(appState.alias);
+    if (res.project && appState.metadata) {
+      appState.metadata.project = res.project;
+      const metaProjEl = document.getElementById("meta-project");
+      if (metaProjEl) metaProjEl.value = res.project;
+      if (typeof renderSummary === "function") renderSummary();
+    }
+  }
+  const q = document.getElementById("input-search-projects")?.value || "";
+  filterSavedProjects(q);
+  showToast(`✏️ Referencia actualizada${res.alias ? `: "${res.alias}"` : "."}`);
+};
 
 function renderSavedProjectsList(projects) {
   const listEl = document.getElementById("list-saved-projects");
@@ -3393,28 +3687,36 @@ function renderSavedProjectsList(projects) {
     const dateStr = p.updated_at ? new Date(p.updated_at).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "";
     const amtStr = fmtMoney(p.subtotal_sale || 0) + " " + (p.currency || "USD");
     const gpStr = ((p.global_gp || 0) * 100).toFixed(1) + "%";
+    const aliasBadge = window.MTnetProjects ? window.MTnetProjects.buildAliasBadgeHtml(p) : "";
+    const renameBtn = window.MTnetProjects ? window.MTnetProjects.buildRenameButtonHtml(p.id) : "";
+    const renameEditor = window.MTnetProjects ? window.MTnetProjects.buildRenameEditorHtml(p, "_onMtProjectRenamed") : "";
     return `
-      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;transition:box-shadow .2s ease;" onmouseover="this.style.boxShadow='0 4px 12px rgba(0,0,0,0.06)'" onmouseout="this.style.boxShadow='none'">
-        <div style="flex:1;min-width:0;">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
-            <span style="font-family:var(--font-heading);font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || 'S/F')}</span>
-            <span style="background:#EFF6FF;color:#1D4ED8;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">v${p.revision || 1}</span>
-            <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || 'Sin cliente')}</span>
-            ${p.has_diagram ? '<span style="background:#ECFDF5;color:#059669;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">🖼️ Con Diagrama</span>' : ''}
-            <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
+      <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;transition:box-shadow .2s ease;" onmouseover="this.style.boxShadow='0 4px 12px rgba(0,0,0,0.06)'" onmouseout="this.style.boxShadow='none'">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">
+          <div style="flex:1;min-width:0;">
+            ${aliasBadge}
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+              <span style="font-family:var(--font-heading);font-weight:700;color:var(--mt-deep-blue);font-size:13px;">${escapeHtml(p.quote_id || 'S/F')}</span>
+              <span style="background:#EFF6FF;color:#1D4ED8;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">v${p.revision || 1}</span>
+              <span style="background:#EEF2F6;color:#334155;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">${escapeHtml(p.company || 'Sin cliente')}</span>
+              ${p.has_diagram ? '<span style="background:#ECFDF5;color:#059669;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">🖼️ Con Diagrama</span>' : ''}
+              <span style="color:#94A3B8;font-size:11px;margin-left:auto;">${dateStr}</span>
+            </div>
+            <div style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(p.project || 'Sin título')} · <strong style="color:var(--mt-navy);">${amtStr}</strong> (GP ${gpStr}) · ${p.items_count || 0} partidas
+            </div>
           </div>
-          <div style="font-size:12px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${escapeHtml(p.project || 'Sin título')} · <strong style="color:var(--mt-navy);">${amtStr}</strong> (GP ${gpStr}) · ${p.items_count || 0} partidas
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${renameBtn}
+            <button class="btn btn-primary btn-xs" style="padding:6px 14px;font-weight:600;" onclick="loadSavedProject('${p.id}')">
+              📂 Cargar
+            </button>
+            <button class="btn btn-outline-danger btn-xs" style="padding:6px 10px;" onclick="deleteSavedProject('${p.id}', event)" title="Eliminar proyecto">
+              🗑️
+            </button>
           </div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn btn-primary btn-xs" style="padding:6px 14px;font-weight:600;" onclick="loadSavedProject('${p.id}')">
-            📂 Cargar
-          </button>
-          <button class="btn btn-outline-danger btn-xs" style="padding:6px 10px;" onclick="deleteSavedProject('${p.id}', event)" title="Eliminar proyecto">
-            🗑️
-          </button>
-        </div>
+        ${renameEditor}
       </div>
     `;
   }).join("");
@@ -3430,6 +3732,13 @@ async function loadSavedProject(id) {
       clearTransientProjectInputs();
       appState = data.project.payload;
       appState._id = data.project.id;
+      appState.alias = data.project.alias || appState.alias || "";
+      appState._manualAlias = window.MTnetProjects
+        ? !window.MTnetProjects.isAutoSaveName(appState.alias, appState.metadata?.quote_id, appState.metadata?.project, false)
+        : Boolean(appState.alias);
+      if (!appState.alias && window.MTnetProjects) {
+        appState.alias = window.MTnetProjects.composeSaveName(appState.metadata?.quote_id, appState.metadata?.project);
+      }
       appState._revision = data.project.revision || appState.revision || 1;
       appState._generation = data.project.generation ?? null;
       ensureProjectIdentity();
@@ -3476,6 +3785,7 @@ window.addEventListener("DOMContentLoaded", () => {
         project_uid: generateProjectUid(),
         project_version: 1,
         metadata: { ...baseState.metadata, ...(imported.metadata || {}) },
+        currency_control: { ...(baseState.currency_control || {}), ...(imported.currency_control || {}) },
         items: Array.isArray(imported.items) ? imported.items : [],
         annexes: {
           ...baseState.annexes,
@@ -3485,7 +3795,17 @@ window.addEventListener("DOMContentLoaded", () => {
           pptx_slides: { ...(baseState.annexes?.pptx_slides || {}), ...(imported.annexes?.pptx_slides || {}) },
         },
       };
+      if (window.MTnetProjects) {
+        if (!appState.metadata.quote_id || /^(DELL-A01|SCJ2926-A01)$/i.test(appState.metadata.quote_id)) {
+          appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company || "");
+        }
+        appState.alias = imported.alias || window.MTnetProjects.composeSaveName(appState.metadata.quote_id, appState.metadata.project);
+      }
       populateUIFromState();
+      if (imported.voice_context) {
+        const voiceEl = document.getElementById("chat-voice-input");
+        if (voiceEl) voiceEl.value = imported.voice_context;
+      }
       if (appState.annexes?.architecture_image) {
         applyDiagramImage(appState.annexes.architecture_image);
         setDiagramBadges("✓ Diagrama Dell Importado", "#10B981");
@@ -3493,11 +3813,23 @@ window.addEventListener("DOMContentLoaded", () => {
       recalculateAndRender();
       isProjectDirty = true;
       window.history.replaceState({}, "", "/datacenter");
-      showToast("✅ Contexto y arquitectura Dell transferidos. Sube tu cotización de Partner Direct / mayorista para actualizar precios.");
+      const nItems = (appState.items || []).length;
+      const hs = imported.handoff_summary || {};
+      showToast(
+        nItems
+          ? `✅ Diseño Dell cargado (${nItems} partida(s)${hs.priced_from_osc ? ` · precios OSC ${hs.currency || ""}` : ""}), volumetría, diagrama y anexos completos.`
+          : "✅ Contexto y volumetría Dell cargados en el Asistente IA. Agrega partidas o sube tu cotización."
+      );
     } catch (e) {
+      if (window.MTnetProjects && (!appState.metadata.quote_id || /^SCJ/i.test(appState.metadata.quote_id))) {
+        appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company || "");
+      }
       populateUIFromState();
     }
   } else {
+    if (window.MTnetProjects && (!appState.metadata.quote_id || /^SCJ/i.test(appState.metadata.quote_id))) {
+      appState.metadata.quote_id = window.MTnetProjects.calculateFolio(appState.metadata.company || "");
+    }
     populateUIFromState();
   }
   if (window.__mtnetAuthPromise && typeof window.__mtnetAuthPromise.then === "function") {

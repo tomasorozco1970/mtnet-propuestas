@@ -125,6 +125,9 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
         str(annexes.get("user_prompt") or ""),
         str(annexes.get("diagram_description") or ""),
     ]
+    leasing_info = calc.get("leasing") or {}
+    if leasing_info.get("enabled"):
+        evidence_parts.append("arrendamiento puro opex capex deducible servicio renta mensual adquisicion")
     for it in active_items:
         evidence_parts.append(str(it.get("vendor") or ""))
         evidence_parts.append(str(it.get("part_number") or ""))
@@ -243,6 +246,14 @@ def validate_proposal(payload: Dict[str, Any]) -> Dict[str, Any]:
             "section": "Ingeniería CCTV",
             "code": "CCTV_UNVERIFIED_MODELS",
             "message": "Existen cámaras sin ficha técnica verificada marcadas como «sin validar»; confirma los modelos antes de emitir al cliente.",
+        })
+
+    if leasing_info.get("enabled") and float(leasing_info.get("factor") or 0.0) <= 0.0:
+        blocking.append({
+            "section": "Arrendamiento Puro",
+            "code": "INVALID_LEASE_FACTOR",
+            "message": "El arrendamiento puro está activado, pero el factor de arrendamiento debe ser mayor a 0.",
+            "evidence": str(leasing_info.get("factor") or "0"),
         })
 
     if not str(annexes.get("word_details", {}).get("alcance_tecnico") or "").strip():

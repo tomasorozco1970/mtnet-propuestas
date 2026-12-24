@@ -1,16 +1,16 @@
 steps:
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'gcr.io/$PROJECT_ID/mtnet-proposal-studio:$COMMIT_SHA', '.']
+    args: ['build', '-t', 'gcr.io/$PROJECT_ID/mtnet-propuestas:$COMMIT_SHA', '.']
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'gcr.io/$PROJECT_ID/mtnet-proposal-studio:$COMMIT_SHA']
+    args: ['push', 'gcr.io/$PROJECT_ID/mtnet-propuestas:$COMMIT_SHA']
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
     args:
       - 'run'
       - 'deploy'
-      - 'mtnet-proposal-studio'
+      - 'mtnet-propuestas'
       - '--image'
-      - 'gcr.io/$PROJECT_ID/mtnet-proposal-studio:$COMMIT_SHA'
+      - 'gcr.io/$PROJECT_ID/mtnet-propuestas:$COMMIT_SHA'
       - '--region'
       - 'us-central1'
       - '--platform'
@@ -19,4 +19,4 @@ steps:
       - '--memory'
       - '1Gi'
 images:
-  - 'gcr.io/$PROJECT_ID/mtnet-proposal-studio:$COMMIT_SHA'
+  - 'gcr.io/$PROJECT_ID/mtnet-propuestas:$COMMIT_SHA'

@@ -135,6 +135,7 @@ def init_db() -> None:
             ("shared_with_json", "TEXT DEFAULT '[]'"),
             ("revision", "INTEGER DEFAULT 1"),
             ("snapshot_hash", "TEXT DEFAULT ''"),
+            ("alias", "TEXT DEFAULT ''"),
         ]
         for col, ddl in migrations:
             if col not in existing_cols:
@@ -219,6 +220,10 @@ def _extract_project_fields(
     quote_id = str(meta.get("quote_id") or "PROP-" + uuid.uuid4().hex[:6].upper()).strip()
     company = str(meta.get("company") or "Cliente sin nombre").strip()
     project_title = str(meta.get("project") or "Proyecto sin título").strip()
+    alias_present = ("alias" in payload) or ("alias" in meta)
+    alias_val = str(
+        (payload.get("alias") if "alias" in payload else meta.get("alias", "")) or ""
+    ).strip()[:200]
     scope = str(meta.get("scope") or "Solo suministro").strip()
     currency = str(meta.get("currency") or "USD").strip()
     actor_email = str((actor or {}).get("email") or "").strip().lower()
@@ -244,6 +249,8 @@ def _extract_project_fields(
         "quote_id": quote_id,
         "company": company,
         "project": project_title,
+        "alias": alias_val,
+        "alias_present": alias_present,
         "scope": scope,
         "currency": currency,
         "actor_email": actor_email,
@@ -330,6 +337,7 @@ def save_project(
             created_by = str(existing_record.get("created_by") or fields["created_by"])
             visibility = str(existing_record.get("visibility") or "private")
             shared_with = _normalize_shared_list(existing_record.get("shared_with") or [])
+            alias_val = fields["alias"] if fields["alias_present"] else str(existing_record.get("alias") or "").strip()[:200]
         else:
             next_rev = 1
             owner_email = fields["actor_email"]
@@ -338,10 +346,12 @@ def save_project(
             if visibility not in ("private", "shared", "team"):
                 visibility = "private"
             shared_with = _normalize_shared_list(payload.get("shared_with") or [])
+            alias_val = fields["alias"]
 
         updated_by = fields["actor_email"] or fields["actor_name"]
         payload_with_rev = {
             **payload,
+            "alias": alias_val,
             "project_uid": target_id,
             "project_version": next_rev,
             "revision": next_rev,
@@ -352,6 +362,7 @@ def save_project(
             "quote_id": fields["quote_id"],
             "company": fields["company"],
             "project": fields["project"],
+            "alias": alias_val,
             "scope": fields["scope"],
             "currency": fields["currency"],
             "created_by": created_by,
@@ -376,6 +387,7 @@ def save_project(
             "quote_id": fields["quote_id"][:100],
             "company": fields["company"][:200],
             "project": fields["project"][:240],
+            "alias": alias_val[:200],
             "scope": fields["scope"][:120],
             "currency": fields["currency"][:16],
             "created_by": created_by[:100],
@@ -440,6 +452,7 @@ def save_project(
             "quote_id": fields["quote_id"],
             "company": fields["company"],
             "project": fields["project"],
+            "alias": alias_val,
             "owner_email": owner_email,
             "updated_by": updated_by,
             "revision": next_rev,
@@ -471,9 +484,11 @@ def save_project(
             created_by = str(ex_dict.get("created_by") or fields["created_by"])
             visibility = str(ex_dict.get("visibility") or "private")
             shared_with = _normalize_shared_list(ex_dict.get("shared_with") or [])
+            alias_val = fields["alias"] if fields["alias_present"] else str(ex_dict.get("alias") or "").strip()[:200]
             updated_by = fields["actor_email"] or fields["actor_name"]
             payload_with_rev = {
                 **payload,
+                "alias": alias_val,
                 "project_uid": target_id,
                 "project_version": next_rev,
                 "revision": next_rev,
@@ -482,7 +497,7 @@ def save_project(
             conn.execute(
                 """
                 UPDATE projects
-                SET quote_id = ?, company = ?, project = ?, scope = ?, currency = ?,
+                SET quote_id = ?, company = ?, project = ?, alias = ?, scope = ?, currency = ?,
                     created_by = ?, owner_email = ?, updated_by = ?, visibility = ?,
                     shared_with_json = ?, revision = ?, snapshot_hash = ?,
                     subtotal_sale = ?, total_cost = ?, profit = ?,
@@ -490,7 +505,7 @@ def save_project(
                 WHERE id = ?
                 """,
                 (
-                    fields["quote_id"], fields["company"], fields["project"], fields["scope"], fields["currency"],
+                    fields["quote_id"], fields["company"], fields["project"], alias_val, fields["scope"], fields["currency"],
                     created_by, owner_email, updated_by, visibility,
                     json.dumps(shared_with, ensure_ascii=False), next_rev, fields["snapshot_hash"],
                     fields["subtotal_sale"], fields["total_cost"], fields["profit"],
@@ -508,8 +523,10 @@ def save_project(
             if visibility not in ("private", "shared", "team"):
                 visibility = "private"
             shared_with = _normalize_shared_list(payload.get("shared_with") or [])
+            alias_val = fields["alias"]
             payload_with_rev = {
                 **payload,
+                "alias": alias_val,
                 "project_uid": target_id,
                 "project_version": 1,
                 "revision": 1,
@@ -518,14 +535,14 @@ def save_project(
             conn.execute(
                 """
                 INSERT INTO projects (
-                    id, quote_id, company, project, scope, currency, created_by,
+                    id, quote_id, company, project, alias, scope, currency, created_by,
                     owner_email, updated_by, visibility, shared_with_json, revision, snapshot_hash,
                     subtotal_sale, total_cost, profit, global_gp, items_count,
                     has_diagram, payload_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    target_id, fields["quote_id"], fields["company"], fields["project"], fields["scope"], fields["currency"],
+                    target_id, fields["quote_id"], fields["company"], fields["project"], alias_val, fields["scope"], fields["currency"],
                     created_by, owner_email, updated_by, visibility, json.dumps(shared_with, ensure_ascii=False),
                     next_rev, fields["snapshot_hash"], fields["subtotal_sale"], fields["total_cost"], fields["profit"],
                     fields["global_gp"], fields["items_count"], fields["has_diagram"],
@@ -563,6 +580,7 @@ def save_project(
         "quote_id": fields["quote_id"],
         "company": fields["company"],
         "project": fields["project"],
+        "alias": alias_val,
         "owner_email": owner_email,
         "updated_by": updated_by,
         "revision": next_rev,
@@ -594,6 +612,7 @@ def _summary_from_gcs_blob(blob) -> Optional[Dict[str, Any]]:
             "quote_id": meta.get("quote_id") or "",
             "company": meta.get("company") or "",
             "project": meta.get("project") or "",
+            "alias": str(meta.get("alias") or ""),
             "scope": meta.get("scope") or "",
             "currency": meta.get("currency") or "USD",
             "created_by": meta.get("created_by") or "",
@@ -621,6 +640,7 @@ def _summary_from_gcs_blob(blob) -> Optional[Dict[str, Any]]:
             "quote_id": data.get("quote_id") or "",
             "company": data.get("company") or "",
             "project": data.get("project") or "",
+            "alias": str(data.get("alias") or ""),
             "scope": data.get("scope") or "",
             "currency": data.get("currency") or "USD",
             "created_by": data.get("created_by") or "",
@@ -664,6 +684,7 @@ def list_projects(search: str = "", actor: Optional[Dict[str, Any]] = None) -> L
                     str(summary.get("quote_id") or ""),
                     str(summary.get("company") or ""),
                     str(summary.get("project") or ""),
+                    str(summary.get("alias") or ""),
                     str(summary.get("created_by") or ""),
                     str(summary.get("owner_email") or ""),
                 ]).lower()
@@ -677,20 +698,20 @@ def list_projects(search: str = "", actor: Optional[Dict[str, Any]] = None) -> L
     with _open_db() as conn:
         if q:
             query = """
-                SELECT id, quote_id, company, project, scope, currency, created_by,
+                SELECT id, quote_id, company, project, COALESCE(alias, '') AS alias, scope, currency, created_by,
                        owner_email, updated_by, visibility, shared_with_json, revision, snapshot_hash,
                        subtotal_sale, total_cost, profit, global_gp, items_count,
                        has_diagram, created_at, updated_at
                 FROM projects
-                WHERE lower(quote_id) LIKE ? OR lower(company) LIKE ? OR lower(project) LIKE ? OR lower(created_by) LIKE ? OR lower(owner_email) LIKE ?
+                WHERE lower(quote_id) LIKE ? OR lower(company) LIKE ? OR lower(project) LIKE ? OR lower(COALESCE(alias, '')) LIKE ? OR lower(created_by) LIKE ? OR lower(owner_email) LIKE ?
                 ORDER BY updated_at DESC
                 LIMIT 200
             """
             pat = f"%{q}%"
-            rows = conn.execute(query, (pat, pat, pat, pat, pat)).fetchall()
+            rows = conn.execute(query, (pat, pat, pat, pat, pat, pat)).fetchall()
         else:
             query = """
-                SELECT id, quote_id, company, project, scope, currency, created_by,
+                SELECT id, quote_id, company, project, COALESCE(alias, '') AS alias, scope, currency, created_by,
                        owner_email, updated_by, visibility, shared_with_json, revision, snapshot_hash,
                        subtotal_sale, total_cost, profit, global_gp, items_count,
                        has_diagram, created_at, updated_at
@@ -733,6 +754,9 @@ def get_project(project_id: str, actor: Optional[Dict[str, Any]] = None) -> Opti
             data["generation"] = getattr(blob, "generation", None)
             if actor is not None and not can_access_project(data, actor, action="read"):
                 raise ProjectPermissionError("No tienes permiso para ver este proyecto.")
+            alias_resolved = str(data.get("alias") or data["payload"].get("alias") or "").strip()[:200]
+            data["alias"] = alias_resolved
+            data["payload"]["alias"] = alias_resolved
             return data
         except ProjectPermissionError:
             raise
@@ -760,6 +784,10 @@ def get_project(project_id: str, actor: Optional[Dict[str, Any]] = None) -> Opti
         except Exception:
             data["payload"] = {}
         data.pop("payload_json", None)
+        alias_resolved = str(data.get("alias") or data["payload"].get("alias") or "").strip()[:200]
+        data["alias"] = alias_resolved
+        if isinstance(data["payload"], dict):
+            data["payload"]["alias"] = alias_resolved
         return data
 
 
@@ -924,6 +952,88 @@ def update_project_permissions(
         blob.upload_from_string(json.dumps(rec, ensure_ascii=False), content_type="application/json; charset=utf-8")
         return {"id": safe_pid, "owner_email": new_owner, "shared_with": new_shared, "visibility": new_vis}
 
+
+def rename_project(
+    project_id: str,
+    actor: Optional[Dict[str, Any]],
+    alias: Optional[str] = None,
+    project: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Actualiza el alias / referencia coloquial (y opcionalmente el título) de un proyecto guardado sin alterar su folio ni partidas."""
+    safe_pid = _safe_id(project_id)
+    if not safe_pid:
+        return None
+    existing = get_project(safe_pid, actor=None)
+    if not existing:
+        return None
+    if actor is not None and not can_access_project(existing, actor, action="write"):
+        raise ProjectPermissionError("No tienes permiso para renombrar este proyecto.")
+
+    new_alias = str(alias if alias is not None else (existing.get("alias") or "")).strip()[:200]
+    new_project = str(
+        project if (project is not None and str(project).strip()) else (existing.get("project") or "")
+    ).strip()[:240]
+    updated_by = str(
+        (actor or {}).get("email") or (actor or {}).get("name") or existing.get("updated_by") or ""
+    ).strip()[:120]
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if _use_gcs():
+        bucket = _get_gcs_bucket()
+        blob = bucket.blob(f"{GCS_PROJECTS_PREFIX}{safe_pid}.json")
+        blob.reload()
+        rec = json.loads(blob.download_as_text(encoding="utf-8"))
+        rec["alias"] = new_alias
+        rec["project"] = new_project
+        rec["updated_by"] = updated_by
+        rec["updated_at"] = now_iso
+        if isinstance(rec.get("payload"), dict):
+            rec["payload"]["alias"] = new_alias
+            if project is not None and new_project:
+                rec["payload"].setdefault("metadata", {})["project"] = new_project
+        meta = dict(blob.metadata or {})
+        meta["alias"] = new_alias[:200]
+        meta["project"] = new_project[:240]
+        meta["updated_by"] = updated_by[:120]
+        meta["updated_at"] = now_iso
+        blob.metadata = meta
+        blob.upload_from_string(json.dumps(rec, ensure_ascii=False), content_type="application/json; charset=utf-8")
+        return {
+            "status": "ok",
+            "id": safe_pid,
+            "quote_id": str(rec.get("quote_id") or ""),
+            "alias": new_alias,
+            "project": new_project,
+            "updated_at": now_iso,
+        }
+
+    payload_obj = dict(existing.get("payload") or {})
+    payload_obj["alias"] = new_alias
+    if project is not None and new_project:
+        meta_obj = dict(payload_obj.get("metadata") or {})
+        meta_obj["project"] = new_project
+        payload_obj["metadata"] = meta_obj
+
+    init_db()
+    with _open_db() as conn:
+        conn.execute(
+            """
+            UPDATE projects
+            SET alias = ?, project = ?, updated_by = ?, payload_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_alias, new_project, updated_by, json.dumps(payload_obj, ensure_ascii=False), now_iso, safe_pid),
+        )
+        conn.commit()
+    return {
+        "status": "ok",
+        "id": safe_pid,
+        "quote_id": str(existing.get("quote_id") or ""),
+        "alias": new_alias,
+        "project": new_project,
+        "updated_at": now_iso,
+    }
+
     init_db()
     with _open_db() as conn:
         conn.execute(
@@ -932,6 +1042,88 @@ def update_project_permissions(
         )
         conn.commit()
     return {"id": safe_pid, "owner_email": new_owner, "shared_with": new_shared, "visibility": new_vis}
+
+
+def rename_project(
+    project_id: str,
+    actor: Optional[Dict[str, Any]],
+    alias: Optional[str] = None,
+    project: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Actualiza el alias / referencia coloquial (y opcionalmente el título) de un proyecto guardado sin alterar su folio ni partidas."""
+    safe_pid = _safe_id(project_id)
+    if not safe_pid:
+        return None
+    existing = get_project(safe_pid, actor=None)
+    if not existing:
+        return None
+    if actor is not None and not can_access_project(existing, actor, action="write"):
+        raise ProjectPermissionError("No tienes permiso para renombrar este proyecto.")
+
+    new_alias = str(alias if alias is not None else (existing.get("alias") or "")).strip()[:200]
+    new_project = str(
+        project if (project is not None and str(project).strip()) else (existing.get("project") or "")
+    ).strip()[:240]
+    updated_by = str(
+        (actor or {}).get("email") or (actor or {}).get("name") or existing.get("updated_by") or ""
+    ).strip()[:120]
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if _use_gcs():
+        bucket = _get_gcs_bucket()
+        blob = bucket.blob(f"{GCS_PROJECTS_PREFIX}{safe_pid}.json")
+        blob.reload()
+        rec = json.loads(blob.download_as_text(encoding="utf-8"))
+        rec["alias"] = new_alias
+        rec["project"] = new_project
+        rec["updated_by"] = updated_by
+        rec["updated_at"] = now_iso
+        if isinstance(rec.get("payload"), dict):
+            rec["payload"]["alias"] = new_alias
+            if project is not None and new_project:
+                rec["payload"].setdefault("metadata", {})["project"] = new_project
+        meta = dict(blob.metadata or {})
+        meta["alias"] = new_alias[:200]
+        meta["project"] = new_project[:240]
+        meta["updated_by"] = updated_by[:120]
+        meta["updated_at"] = now_iso
+        blob.metadata = meta
+        blob.upload_from_string(json.dumps(rec, ensure_ascii=False), content_type="application/json; charset=utf-8")
+        return {
+            "status": "ok",
+            "id": safe_pid,
+            "quote_id": str(rec.get("quote_id") or ""),
+            "alias": new_alias,
+            "project": new_project,
+            "updated_at": now_iso,
+        }
+
+    payload_obj = dict(existing.get("payload") or {})
+    payload_obj["alias"] = new_alias
+    if project is not None and new_project:
+        meta_obj = dict(payload_obj.get("metadata") or {})
+        meta_obj["project"] = new_project
+        payload_obj["metadata"] = meta_obj
+
+    init_db()
+    with _open_db() as conn:
+        conn.execute(
+            """
+            UPDATE projects
+            SET alias = ?, project = ?, updated_by = ?, payload_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_alias, new_project, updated_by, json.dumps(payload_obj, ensure_ascii=False), now_iso, safe_pid),
+        )
+        conn.commit()
+    return {
+        "status": "ok",
+        "id": safe_pid,
+        "quote_id": str(existing.get("quote_id") or ""),
+        "alias": new_alias,
+        "project": new_project,
+        "updated_at": now_iso,
+    }
 
 
 # ===========================================================================

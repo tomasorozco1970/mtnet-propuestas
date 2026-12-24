@@ -283,7 +283,7 @@
         <!-- Título estilo Hoja Membretada Word + GP Global -->
         <div id="exec-approval-header" style="background:#FFFFFF;padding:14px 28px 8px;display:flex;justify-content:space-between;align-items:center;gap:14px;">
           <div>
-            <h2 id="ea-project-title" style="margin:0 0 3px;font-family:'Helvetica Neue',sans-serif;font-size:19px;font-weight:500;color:#162139;line-height:1.25;">—</h2>
+            <h2 id="ea-project-title" style="margin:0 0 3px;font-family:'Space Grotesk',sans-serif;font-size:19px;font-weight:500;color:#162139;line-height:1.25;">—</h2>
             <div id="ea-meta-line" style="font-size:11.5px;color:#0057FE;font-weight:600;">—</div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">

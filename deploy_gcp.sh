@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SERVICE_NAME="${1:-mtnet-proposal-studio}"
+SERVICE_NAME="${1:-mtnet-propuestas}"
 REGION="${2:-us-central1}"
 
 echo "=== Desplegando ${SERVICE_NAME} en Google Cloud Run (${REGION}) ==="

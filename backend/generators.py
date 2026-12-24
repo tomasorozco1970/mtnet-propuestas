@@ -36,7 +36,11 @@ from pptx.dml.color import RGBColor as PptxRGB
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 
-from pricing_engine import calculate_proposal, resolve_commercial_terms_lines
+from pricing_engine import (
+    build_leasing_justification_content,
+    calculate_proposal,
+    resolve_commercial_terms_lines,
+)
 from parsers import _reconstruct_flowing_paragraphs, _convert_licitacion_to_mtnet_proposal
 
 
@@ -183,8 +187,8 @@ def generate_excel_bytes(payload: Dict[str, Any], template_xlsm_path: str) -> by
     ws["K20"].value = float(gp_cfg.get("Travel Expenses", 0.30))
     ws["K21"].value = float(gp_cfg.get("general_discount", 0.0))
 
-    ws["T2"].value = float(gp_cfg.get("mt_service_rate_usd", 52.0))
-    ws["T3"].value = float(gp_cfg.get("mt_cloud_rate_usd", 78.0))
+    ws["T2"].value = float(gp_cfg.get("mt_service_rate_usd", 45.0))
+    ws["T3"].value = float(gp_cfg.get("mt_cloud_rate_usd", 60.0))
 
     # Tabla de Viáticos (S5:T14)
     t_rows = trav.get("rows", [])
@@ -377,6 +381,14 @@ def generate_excel_bytes(payload: Dict[str, Any], template_xlsm_path: str) -> by
         pay1_txt = _translate_es_to_en_fallback(pay1_txt)
         pay2_txt = _translate_es_to_en_fallback(pay2_txt)
         pay3_txt = _translate_es_to_en_fallback(pay3_txt)
+
+    leasing_xl = calc.get("leasing") or {}
+    if leasing_xl.get("enabled"):
+        lease_xl_info = build_leasing_justification_content(
+            leasing_xl, meta.get("currency", "USD"), is_en=is_en
+        )
+        if "arrendamiento" not in assump_txt.lower() and "lease" not in assump_txt.lower():
+            assump_txt = f"{assump_txt}\n{lease_xl_info['terms_bullet']}".strip()
 
     ws[f"B{38 + delta}"].value = deliv_txt
     ws[f"B{41 + delta}"].value = assump_txt
@@ -636,7 +648,7 @@ def _render_styled_md_table(doc, rows: List[List[str]], DARK_NAVY: RGBColor, MTN
             _add_rich_runs(
                 p,
                 val,
-                "Helvetica Neue" if is_hdr else "Inter Tight Light",
+                "Space Grotesk" if is_hdr else "Inter Tight Light",
                 9.5 if is_hdr else 8.8,
                 WHITE if is_hdr else DARK_NAVY,
                 base_bold=False if is_hdr else False,
@@ -707,7 +719,7 @@ def _render_structured_annex_body(
                 bp.paragraph_format.space_before = Pt(2)
                 bp.paragraph_format.space_after = Pt(2)
                 brun = bp.add_run(sec_title)
-                brun.font.name = "Helvetica Neue"
+                brun.font.name = "Space Grotesk"
                 brun.font.size = Pt(10.5)
                 brun.font.bold = False
                 brun.font.color.rgb = MTNET_BLUE
@@ -720,7 +732,7 @@ def _render_structured_annex_body(
                 p = doc.add_paragraph()
                 p.paragraph_format.space_before = Pt(10)
                 p.paragraph_format.space_after = Pt(4)
-                _add_rich_runs(p, line, "Helvetica Neue", 10.5, DARK_NAVY, base_bold=False)
+                _add_rich_runs(p, line, "Space Grotesk", 10.5, DARK_NAVY, base_bold=False)
                 idx += 1
                 continue
 
@@ -895,6 +907,75 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         p_elem = p._element
         p_elem.getparent().remove(p_elem)
 
+    # Helper para hipervínculos reales en Word (.docx)
+    def _add_word_hyperlink(paragraph, url: str, label: str, font_name: str = "Inter Tight Light", size_pt: float = 9.5, color_hex: str = "0057FE", underline: bool = True):
+        part = paragraph.part
+        r_id = part.relate_to(url, docx.opc.constants.RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+        hl = OxmlElement("w:hyperlink")
+        hl.set(qn("r:id"), r_id)
+        new_run = OxmlElement("w:r")
+        rPr = OxmlElement("w:rPr")
+        rFonts = OxmlElement("w:rFonts")
+        rFonts.set(qn("w:ascii"), font_name)
+        rFonts.set(qn("w:hAnsi"), font_name)
+        rPr.append(rFonts)
+        c_el = OxmlElement("w:color")
+        c_el.set(qn("w:val"), color_hex)
+        rPr.append(c_el)
+        sz = OxmlElement("w:sz")
+        sz.set(qn("w:val"), str(int(size_pt * 2)))
+        rPr.append(sz)
+        if underline:
+            u_el = OxmlElement("w:u")
+            u_el.set(qn("w:val"), "single")
+            rPr.append(u_el)
+        new_run.append(rPr)
+        t_el = OxmlElement("w:t")
+        t_el.text = label
+        new_run.append(t_el)
+        hl.append(new_run)
+        paragraph._p.append(hl)
+
+    # Ajustar Header (hipervínculo en MTNET.COM.MX e INFO@MTNET.COM.MX) y Footer (Folio + Página sin encimarse)
+    quote_id_str = str(meta.get("quote_id") or "SCJ2926-A01").strip()
+    try:
+        sec0 = doc.sections[0]
+        for hp in sec0.header.paragraphs:
+            txt_u = hp.text.strip().upper()
+            if "MTNET.COM.MX" in txt_u and "INFO@" not in txt_u:
+                hp.clear()
+                _add_word_hyperlink(hp, "https://www.mtnet.com.mx", "MTNET.COM.MX", font_name="Inter Tight Light", size_pt=9.5, color_hex="0057FE", underline=False)
+            elif "INFO@MTNET.COM.MX" in txt_u:
+                hp.clear()
+                _add_word_hyperlink(hp, "mailto:info@mtnet.com.mx", "INFO@MTNET.COM.MX", font_name="Inter Tight Light", size_pt=9.5, color_hex="0057FE", underline=False)
+
+        # Limpiar textos antiguos del footer y colocar PROPUESTA: <FOLIO> + PÁGINA <N> limpia
+        fp_list = [fp for fp in sec0.footer.paragraphs]
+        for idx_fp, fp in enumerate(fp_list):
+            fp.clear()
+            if idx_fp == 0:
+                r_f1 = fp.add_run(f"{'PROPOSAL' if is_en else 'PROPUESTA'}: {quote_id_str}")
+                r_f1.font.name = "Inter Tight Light"
+                r_f1.font.size = Pt(9.0)
+                r_f1.font.color.rgb = RGBColor(0x00, 0x57, 0xFE)
+            elif idx_fp == 1:
+                r_f2 = fp.add_run(f"{'PAGE' if is_en else 'PÁGINA'} ")
+                r_f2.font.name = "Inter Tight Light"
+                r_f2.font.size = Pt(9.0)
+                r_f2.font.color.rgb = RGBColor(0x00, 0x57, 0xFE)
+                fld = OxmlElement("w:fldSimple")
+                fld.set(qn("w:instr"), "PAGE")
+                r_num = OxmlElement("w:r")
+                rPr = OxmlElement("w:rPr")
+                c_el = OxmlElement("w:color"); c_el.set(qn("w:val"), "0057FE"); rPr.append(c_el)
+                sz = OxmlElement("w:sz"); sz.set(qn("w:val"), "18"); rPr.append(sz)
+                r_num.append(rPr)
+                t_el = OxmlElement("w:t"); t_el.text = "1"; r_num.append(t_el)
+                fld.append(r_num)
+                fp._p.append(fld)
+    except Exception as exc:
+        print(f"Warning: could not customize Word header/footer: {exc}")
+
     DARK_NAVY = RGBColor(0x16, 0x21, 0x39)
     MTNET_BLUE = RGBColor(0x00, 0x57, 0xFE)
     SLATE_GRAY = RGBColor(0x63, 0x70, 0x83)
@@ -927,13 +1008,13 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     p_hdr.paragraph_format.space_before = Pt(4)
     p_hdr.paragraph_format.space_after = Pt(8)
     r_title = p_hdr.add_run(f"{meta.get('company', 'Cliente')} – {meta.get('project', 'Proyecto')}")
-    r_title.font.name = "Helvetica Neue"
+    r_title.font.name = "Space Grotesk"
     r_title.font.size = Pt(20)
     r_title.font.bold = False
     r_title.font.color.rgb = DARK_NAVY
     r_title.add_break()
     r_kicker = p_hdr.add_run(header_kicker)
-    r_kicker.font.name = "Inter Tight Light"
+    r_kicker.font.name = "Space Grotesk Light"
     r_kicker.font.size = Pt(11)
     r_kicker.font.bold = False
     r_kicker.font.color.rgb = MTNET_BLUE
@@ -953,7 +1034,15 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     author_name = str(meta.get("created_by") or meta.get("author") or "Tomas Orozco").strip()
     contact_val = str(meta.get("contact") or meta.get("email") or meta.get("author_email") or tbd_str).strip()
 
-    meta_table = doc.add_table(rows=5, cols=4)
+    leasing_w = calc.get("leasing") or {}
+    lease_w_enabled = bool(leasing_w.get("enabled"))
+    lease_w_info = (
+        build_leasing_justification_content(leasing_w, meta.get("currency", "USD"), is_en=is_en)
+        if lease_w_enabled
+        else None
+    )
+
+    meta_table = doc.add_table(rows=6 if lease_w_enabled else 5, cols=4)
     meta_table.alignment = WD_TABLE_ALIGNMENT.CENTER
     if is_en:
         meta_pairs = [
@@ -963,6 +1052,11 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             [("SCOPE:", _translate_es_to_en_fallback(meta.get("scope", ""))), ("CURRENCY / TERMS:", f"{meta.get('currency', 'USD')} · Net {meta.get('credit_days', 30)} days")],
             [("LEAD TIME:", f"{delivery_weeks}"), ("CREATED BY:", author_name)],
         ]
+        if lease_w_enabled:
+            meta_pairs.append([
+                ("MODALITY:", f"Operating Lease ({leasing_w['term_months']}m · ${leasing_w['buyout_usd']:,.2f} USD buyout)"),
+                ("MONTHLY RENT:", f"${leasing_w['monthly_rent']:,.2f} {meta.get('currency', 'USD')}/mo + VAT (Factor {leasing_w['factor']:.4f})"),
+            ])
     else:
         meta_pairs = [
             [("CLIENTE:", meta.get("company", "")), ("FOLIO:", meta.get("quote_id", ""))],
@@ -971,6 +1065,11 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
             [("ALCANCE:", meta.get("scope", "")), ("MONEDA / CRÉDITO:", f"{meta.get('currency', 'USD')} · Crédito {meta.get('credit_days', 30)} días")],
             [("TIEMPO DE ENTREGA:", f"{delivery_weeks}"), ("CREADO POR:", author_name)],
         ]
+        if lease_w_enabled:
+            meta_pairs.append([
+                ("MODALIDAD:", f"Arrendamiento Puro ({leasing_w['term_months']} meses · Compra ${leasing_w['buyout_usd']:,.2f} USD)"),
+                ("RENTA MENSUAL:", f"${leasing_w['monthly_rent']:,.2f} {meta.get('currency', 'USD')}/mes + IVA (Factor {leasing_w['factor']:.4f})"),
+            ])
     for r_idx, row_pairs in enumerate(meta_pairs):
         for p_idx, (lbl, val) in enumerate(row_pairs):
             c_lbl = meta_table.cell(r_idx, p_idx * 2)
@@ -997,12 +1096,12 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     sec_title = _format_sentence_heading(annex_w.get("section_title", "Background" if is_en else "Antecedentes"))
     add_styled_para(
         f"01. {sec_title}",
-        size=13.0, bold=False, color=DARK_NAVY, font_name="Helvetica Neue", space_before=16, space_after=4
+        size=13.0, bold=False, color=DARK_NAVY, font_name="Space Grotesk", space_before=16, space_after=4
     )
     if annex_w.get("subtitle"):
         add_styled_para(
             annex_w.get("subtitle", ""),
-            size=13.0, bold=False, color=DARK_NAVY, font_name="Helvetica Neue", space_before=0, space_after=8
+            size=13.0, bold=False, color=DARK_NAVY, font_name="Space Grotesk", space_before=0, space_after=8
         )
     antecedentes_raw = str(annex_w.get("antecedentes", ""))
     antecedentes_paras = _reconstruct_flowing_paragraphs(antecedentes_raw)
@@ -1051,6 +1150,79 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 jr_txt.font.name = "Inter Tight Light"
                 jr_txt.font.size = Pt(9.5)
                 jr_txt.font.color.rgb = DARK_NAVY
+
+    if lease_w_enabled and lease_w_info:
+        p_lsp = doc.add_paragraph()
+        p_lsp.paragraph_format.space_before = Pt(6)
+        p_lsp.paragraph_format.space_after = Pt(2)
+        l_box = doc.add_table(rows=1, cols=1)
+        l_box.alignment = WD_TABLE_ALIGNMENT.CENTER
+        l_cell = l_box.cell(0, 0)
+        l_cell.width = Inches(7.5)
+        _set_cell_background(l_cell, "EFF6FF")
+        _set_cell_margins(l_cell, top=110, bottom=110, left=150, right=150)
+
+        lp_t = l_cell.paragraphs[0]
+        lp_t.paragraph_format.space_before = Pt(0)
+        lp_t.paragraph_format.space_after = Pt(3)
+        lr_t = lp_t.add_run(f"★ {lease_w_info['title'].upper()}")
+        lr_t.font.name = "Helvetica Neue"
+        lr_t.font.size = Pt(9.5)
+        lr_t.font.bold = True
+        lr_t.font.color.rgb = MTNET_BLUE
+
+        lp_sub = l_cell.add_paragraph()
+        lp_sub.paragraph_format.space_before = Pt(0)
+        lp_sub.paragraph_format.space_after = Pt(4)
+        lr_sub = lp_sub.add_run(lease_w_info["subtitle"])
+        lr_sub.font.name = "Inter Tight Light"
+        lr_sub.font.size = Pt(8.8)
+        lr_sub.font.bold = True
+        lr_sub.font.color.rgb = DARK_NAVY
+
+        lp_body = l_cell.add_paragraph()
+        lp_body.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        lp_body.paragraph_format.space_before = Pt(0)
+        lp_body.paragraph_format.space_after = Pt(4)
+        lp_body.paragraph_format.line_spacing = 1.15
+        lr_body = lp_body.add_run(lease_w_info["summary_paragraph"])
+        lr_body.font.name = "Inter Tight Light"
+        lr_body.font.size = Pt(9.2)
+        lr_body.font.color.rgb = DARK_NAVY
+
+        p_ltbl_sp = doc.add_paragraph()
+        p_ltbl_sp.paragraph_format.space_before = Pt(3)
+        p_ltbl_sp.paragraph_format.space_after = Pt(2)
+        l_tbl = doc.add_table(rows=1, cols=3)
+        l_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        l_headers = (
+            ["Criterion", "Pure Operating Lease (OPEX · 100% Deductible)", "Direct Physical Purchase (CAPEX)"]
+            if is_en
+            else ["Criterio Financiero / Fiscal", "Arrendamiento Puro (OPEX · 100% Deducible)", "Compra Física Directa (CAPEX)"]
+        )
+        l_widths = [Inches(1.55), Inches(3.10), Inches(2.85)]
+        for ci, h_txt in enumerate(l_headers):
+            hc = l_tbl.rows[0].cells[ci]
+            hc.width = l_widths[ci]
+            _set_cell_background(hc, "002781" if ci != 1 else "0057FE")
+            _set_cell_margins(hc, 65, 65, 80, 80)
+            hr = hc.paragraphs[0].add_run(h_txt)
+            hr.font.name = "Space Grotesk"
+            hr.font.size = Pt(8.8)
+            hr.font.bold = True
+            hr.font.color.rgb = WHITE
+        for r_idx, lrow in enumerate(lease_w_info["comparison_rows"]):
+            rc = l_tbl.add_row().cells
+            bg = "FFFFFF" if r_idx % 2 == 0 else "F8FAFC"
+            for ci in range(3):
+                rc[ci].width = l_widths[ci]
+                _set_cell_background(rc[ci], bg)
+                _set_cell_margins(rc[ci], 55, 55, 80, 80)
+                rr = rc[ci].paragraphs[0].add_run(str(lrow[ci]))
+                rr.font.name = "Inter Tight Light"
+                rr.font.size = Pt(8.5)
+                rr.font.bold = (ci == 0)
+                rr.font.color.rgb = MTNET_BLUE if ci == 1 else DARK_NAVY
 
     # 4. Alcance Técnico (solo narrativa conceptual; tablas redundantes de partidas se omiten porque abajo van en Alcance Técnico y Económico)
     sec_num = 2
@@ -1109,6 +1281,58 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         except Exception as e:
             print(f"Warning: could not insert architecture image into docx: {e}")
 
+    # Estudio Comparativo Gráfico: Infraestructura Actual vs. Nueva (si viene de Dell Architect)
+    comp_chart_b64 = annex_w.get("comparison_chart_b64")
+    comp_rows = annex_w.get("comparison_rows") or []
+    if comp_chart_b64 or comp_rows:
+        comp_title = (
+            "Comparative Study: Current Infrastructure vs. New Dell Proposal"
+            if is_en
+            else "Estudio comparativo gráfico: Infraestructura actual vs. nueva propuesta Dell"
+        )
+        add_styled_para(
+            f"{sec_num:02d}. {comp_title}",
+            size=13.0, bold=False, color=DARK_NAVY, font_name="Helvetica Neue", space_before=14, space_after=6
+        )
+        sec_num += 1
+        comp_bytes = _decode_architecture_image_png(comp_chart_b64)
+        if comp_bytes:
+            try:
+                p_cimg = doc.add_paragraph()
+                p_cimg.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_cimg.paragraph_format.space_before = Pt(4)
+                p_cimg.paragraph_format.space_after = Pt(6)
+                p_cimg.add_run().add_picture(io.BytesIO(comp_bytes), width=Inches(6.8))
+            except Exception as exc:
+                print(f"Warning: could not insert comparison chart into docx: {exc}")
+        if comp_rows:
+            c_tbl = doc.add_table(rows=1, cols=4)
+            c_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            c_headers = ["Dimensión / Rubro", "Infraestructura Actual", "Nueva Propuesta Dell", "Mejora Obtenida"]
+            c_widths = [Inches(1.45), Inches(1.70), Inches(1.85), Inches(2.40)]
+            for i, ch in enumerate(c_headers):
+                cell = c_tbl.rows[0].cells[i]
+                cell.width = c_widths[i]
+                _set_cell_background(cell, "0A1128")
+                _set_cell_margins(cell, 70, 70, 80, 80)
+                r = cell.paragraphs[0].add_run(ch)
+                r.font.name = "Helvetica Neue"
+                r.font.size = Pt(9.0)
+                r.font.bold = True
+                r.font.color.rgb = WHITE
+            for r_idx, crow in enumerate(comp_rows):
+                rc = c_tbl.add_row().cells
+                bg = "FFFFFF" if r_idx % 2 == 0 else "F8FAFC"
+                for ci in range(4):
+                    rc[ci].width = c_widths[ci]
+                    _set_cell_background(rc[ci], bg)
+                    _set_cell_margins(rc[ci], 60, 60, 80, 80)
+                    rr = rc[ci].paragraphs[0].add_run(str(crow[ci] if ci < len(crow) else ""))
+                    rr.font.name = "Inter Tight Light"
+                    rr.font.size = Pt(8.5)
+                    rr.font.bold = (ci == 0 or ci == 3)
+                    rr.font.color.rgb = DARK_NAVY if ci != 3 else MTNET_BLUE
+
     # 5. Entregables Considerados
     if annex_w.get("entregables"):
         deliv_heading = (
@@ -1118,7 +1342,7 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         )
         add_styled_para(
             f"{sec_num:02d}. {deliv_heading}",
-            size=13.0, bold=False, color=DARK_NAVY, font_name="Helvetica Neue", space_before=16, space_after=6
+            size=13.0, bold=False, color=DARK_NAVY, font_name="Space Grotesk", space_before=16, space_after=6
         )
         sec_num += 1
         if delivery_weeks and delivery_weeks.lower() not in ("por definir", "to be confirmed"):
@@ -1143,9 +1367,22 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
 
     # 6. Alcance Técnico y Económico de la Solución + Resumen Ejecutivo antes de la Tabla
     currency = meta.get("currency", "USD")
+    hide_prices = bool(meta.get("hide_prices") or payload.get("hide_prices"))
+    if hide_prices:
+        sec6_title = (
+            "Technical scope & equipment schedule (Engineering — No pricing)"
+            if is_en
+            else "Alcance técnico y relación de equipamiento (Ingeniería — Sin precios)"
+        )
+    else:
+        sec6_title = (
+            f"Technical & commercial solution scope ({currency})"
+            if is_en
+            else f"Alcance técnico y económico de la solución ({currency})"
+        )
     add_styled_para(
-        f"{sec_num:02d}. " + (f"Technical & commercial solution scope ({currency})" if is_en else f"Alcance técnico y económico de la solución ({currency})"),
-        size=13.0, bold=False, color=DARK_NAVY, font_name="Helvetica Neue", space_before=8, space_after=6
+        f"{sec_num:02d}. {sec6_title}",
+        size=13.0, bold=False, color=DARK_NAVY, font_name="Space Grotesk", space_before=8, space_after=6
     )
 
     # Caja de Resumen Ejecutivo (justo antes de la tabla económica)
@@ -1196,43 +1433,74 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         for it in items
     )
 
-    if show_item_delivery:
+    if hide_prices:
+        if show_item_delivery:
+            headers = (
+                ["Item", "Brand", "Description / Specifications", "SKU", "Qty", "Unit", "Lead Time"]
+                if is_en
+                else ["Partida", "Marca", "Descripción / Especificaciones", "SKU", "Cant.", "Unidad", "Entrega"]
+            )
+            col_widths = [Inches(0.50), Inches(0.62), Inches(3.58), Inches(1.00), Inches(0.45), Inches(0.55), Inches(0.80)]
+            center_cols = {0, 1, 3, 4, 5, 6}
+            right_cols = set()
+        else:
+            headers = (
+                ["Item", "Brand", "Description / Specifications", "SKU", "Qty", "Unit"]
+                if is_en
+                else ["Partida", "Marca", "Descripción / Especificaciones", "SKU", "Cant.", "Unidad"]
+            )
+            col_widths = [Inches(0.50), Inches(0.68), Inches(4.14), Inches(1.10), Inches(0.48), Inches(0.60)]
+            center_cols = {0, 1, 3, 4, 5}
+            right_cols = set()
+    elif show_item_delivery:
         headers = (
-            ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", "Lead Time", f"Unit Price ({currency})", f"Extended ({currency})"]
+            ["Item", "Brand", "Description / Specifications", "SKU", "Qty", "Unit", "Lead Time", f"Unit Price ({currency})", f"Extended ({currency})"]
             if is_en
-            else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", "Entrega", f"P. Unitario ({currency})", f"Monto ({currency})"]
+            else ["Partida", "Marca", "Descripción", "SKU", "Cant.", "Unidad", "Entrega", f"Precio Unitario ({currency})", f"Monto ({currency})"]
         )
-        col_widths = [Inches(0.50), Inches(0.55), Inches(2.55), Inches(0.80), Inches(0.45), Inches(0.45), Inches(0.95), Inches(1.05), Inches(1.15)]
+        col_widths = [Inches(0.48), Inches(0.54), Inches(2.21), Inches(0.88), Inches(0.42), Inches(0.46), Inches(0.65), Inches(0.90), Inches(0.96)]
         center_cols = {0, 1, 3, 4, 5, 6}
         right_cols = {7, 8}
     else:
         headers = (
-            ["Item", "Brand", "Description / Specifications", "Part Number", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
+            ["Item", "Brand", "Description / Specifications", "SKU", "Qty", "Unit", f"Unit Price ({currency})", f"Extended ({currency})"]
             if is_en
-            else ["Partida", "Marca", "Descripción / Especificaciones", "Núm. Parte", "Cant.", "Unidad", f"P. Unitario ({currency})", f"Monto ({currency})"]
+            else ["Partida", "Marca", "Descripción", "SKU", "Cant.", "Unidad", f"Precio Unitario ({currency})", f"Monto ({currency})"]
         )
-        col_widths = [Inches(0.55), Inches(0.65), Inches(3.15), Inches(0.85), Inches(0.50), Inches(0.55), Inches(1.05), Inches(1.15)]
+        col_widths = [Inches(0.50), Inches(0.56), Inches(2.54), Inches(0.96), Inches(0.44), Inches(0.50), Inches(0.98), Inches(1.02)]
         center_cols = {0, 1, 3, 4, 5}
         right_cols = {6, 7}
 
     tbl = doc.add_table(rows=1, cols=len(headers))
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    tbl.autofit = False
+    for c_i, c_w in enumerate(col_widths):
+        tbl.columns[c_i].width = c_w
+    # Repetir encabezado en cada página automáticamente
+    trPr_hdr = tbl.rows[0]._tr.get_or_add_trPr()
+    trPr_hdr.append(OxmlElement("w:tblHeader"))
+    trPr_hdr.append(OxmlElement("w:cantSplit"))
 
     hdr_cells = tbl.rows[0].cells
     for i, h_text in enumerate(headers):
         hdr_cells[i].width = col_widths[i]
         _set_cell_background(hdr_cells[i], "0057FE")
-        _set_cell_margins(hdr_cells[i], 80, 80, 80, 80)
+        _set_cell_margins(hdr_cells[i], 55, 55, 65, 65)
         p = hdr_cells[i].paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER if i not in (2,) else WD_ALIGN_PARAGRAPH.LEFT
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.08
         run = p.add_run(h_text)
-        run.font.name = "Helvetica Neue"
-        run.font.size = Pt(10.0)
+        run.font.name = "Space Grotesk"
+        run.font.size = Pt(6.5)
         run.font.bold = False
         run.font.color.rgb = WHITE
 
     for idx, item in enumerate(items):
-        row_cells = tbl.add_row().cells
+        row = tbl.add_row()
+        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+        row_cells = row.cells
         bg_hex = "FFFFFF" if idx % 2 == 0 else "F7F9FC"
         unit_val = str(item.get("unit", "pza"))
         if is_en and unit_val.lower() == "pza":
@@ -1247,14 +1515,15 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         ]
         if show_item_delivery:
             vals.append(str(item.get("delivery_time") or "").strip() or tbd_str)
-        vals.extend([
-            f"${float(item.get('unit_price', 0)):,.2f}",
-            f"${float(item.get('amount', 0)):,.2f}",
-        ])
+        if not hide_prices:
+            vals.extend([
+                f"${float(item.get('unit_price', 0)):,.2f}",
+                f"${float(item.get('amount', 0)):,.2f}",
+            ])
         for c_i, val in enumerate(vals):
             row_cells[c_i].width = col_widths[c_i]
             _set_cell_background(row_cells[c_i], bg_hex)
-            _set_cell_margins(row_cells[c_i], 70, 70, 80, 80)
+            _set_cell_margins(row_cells[c_i], 45, 45, 60, 60)
             p = row_cells[c_i].paragraphs[0]
             if c_i in right_cols:
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -1262,39 +1531,137 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             else:
                 p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.08
             run = p.add_run(val)
             run.font.name = "Inter Tight Light"
-            run.font.size = Pt(8.5 if c_i == 2 and len(val) > 120 else 9.0)
+            run.font.size = Pt(5.0)
             run.font.bold = c_i == 0 or c_i == (len(headers) - 1) or (show_item_delivery and c_i == 6)
             run.font.color.rgb = DARK_NAVY
 
-    sub_cells = tbl.add_row().cells
-    lbl_idx = len(headers) - 2
-    val_idx = len(headers) - 1
-    for c_i in range(lbl_idx):
-        _set_cell_background(sub_cells[c_i], "EEF0F5")
-    _set_cell_background(sub_cells[lbl_idx], "0057FE")
-    _set_cell_background(sub_cells[val_idx], "0056FF")
-    _set_cell_margins(sub_cells[lbl_idx], 90, 90, 80, 80)
-    _set_cell_margins(sub_cells[val_idx], 90, 90, 80, 80)
+    if not hide_prices:
+        sub_cells = tbl.add_row().cells
+        lbl_idx = len(headers) - 2
+        val_idx = len(headers) - 1
+        for c_i in range(len(headers)):
+            sub_cells[c_i].width = col_widths[c_i]
+            p_empty = sub_cells[c_i].paragraphs[0]
+            p_empty.paragraph_format.space_before = Pt(0)
+            p_empty.paragraph_format.space_after = Pt(0)
+            p_empty.paragraph_format.line_spacing = 1.08
+        for c_i in range(lbl_idx):
+            _set_cell_background(sub_cells[c_i], "EEF0F5")
+            _set_cell_margins(sub_cells[c_i], 55, 55, 60, 60)
+        _set_cell_background(sub_cells[lbl_idx], "0057FE")
+        _set_cell_background(sub_cells[val_idx], "0056FF")
+        _set_cell_margins(sub_cells[lbl_idx], 60, 60, 65, 65)
+        _set_cell_margins(sub_cells[val_idx], 60, 60, 65, 65)
 
-    p_sub_lbl = sub_cells[lbl_idx].paragraphs[0]
-    p_sub_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    r_sub_lbl = p_sub_lbl.add_run(f"Subtotal ({currency})")
-    r_sub_lbl.font.name = "Helvetica Neue"
-    r_sub_lbl.font.size = Pt(10.0)
-    r_sub_lbl.font.bold = True
-    r_sub_lbl.font.color.rgb = WHITE
+        p_sub_lbl = sub_cells[lbl_idx].paragraphs[0]
+        p_sub_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        r_sub_lbl = p_sub_lbl.add_run(f"Subtotal ({currency})")
+        r_sub_lbl.font.name = "Space Grotesk"
+        r_sub_lbl.font.size = Pt(6.5)
+        r_sub_lbl.font.bold = True
+        r_sub_lbl.font.color.rgb = WHITE
 
-    p_sub_val = sub_cells[val_idx].paragraphs[0]
-    p_sub_val.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    r_sub_val = p_sub_val.add_run(f"${float(summary.get('subtotal_sale', 0)):,.2f}")
-    r_sub_val.font.name = "Inter Tight Light"
-    r_sub_val.font.size = Pt(9.0)
-    r_sub_val.font.bold = True
-    r_sub_val.font.color.rgb = WHITE
+        p_sub_val = sub_cells[val_idx].paragraphs[0]
+        p_sub_val.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        r_sub_val = p_sub_val.add_run(f"${float(summary.get('subtotal_sale', 0)):,.2f}")
+        r_sub_val.font.name = "Inter Tight Light"
+        r_sub_val.font.size = Pt(6.0)
+        r_sub_val.font.bold = True
+        r_sub_val.font.color.rgb = WHITE
 
-    # 5. Términos y condiciones comerciales (editables desde la app y precargados por defecto)
+    if not hide_prices and lease_w_enabled:
+        p_lfin_sp = doc.add_paragraph()
+        p_lfin_sp.paragraph_format.space_before = Pt(4)
+        p_lfin_sp.paragraph_format.space_after = Pt(2)
+        lfin_tbl = doc.add_table(rows=4, cols=2)
+        lfin_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        lfin_rows = (
+            [
+                ("OPERATING LEASE SCHEDULE", f"{leasing_w['term_months']} months ({leasing_w['term_years']} years) · Factor {leasing_w['factor']:.4f}"),
+                (f"Estimated Monthly Lease Payment ({currency}, before VAT)", f"${leasing_w['monthly_rent']:,.2f} {currency} / month"),
+                (f"Estimated Monthly Payment incl. 16% VAT ({currency})", f"${leasing_w['monthly_rent_with_iva']:,.2f} {currency} / month"),
+                ("End-of-Term Purchase Option", f"${leasing_w['buyout_usd']:,.2f} USD"),
+            ]
+            if is_en
+            else [
+                ("ESQUEMA DE ARRENDAMIENTO PURO", f"{leasing_w['term_months']} meses ({leasing_w['term_years']} años) · Factor {leasing_w['factor']:.4f}"),
+                (f"Renta Mensual Estimada ({currency}, antes de IVA)", f"${leasing_w['monthly_rent']:,.2f} {currency} / mes"),
+                (f"Renta Mensual Estimada con IVA (16%)", f"${leasing_w['monthly_rent_with_iva']:,.2f} {currency} / mes"),
+                ("Opción de Adquisición al Término del Plazo", f"${leasing_w['buyout_usd']:,.2f} USD"),
+            ]
+        )
+        for lr_idx, (lk, lv) in enumerate(lfin_rows):
+            c0, c1 = lfin_tbl.rows[lr_idx].cells
+            c0.width = Inches(4.75)
+            c1.width = Inches(2.75)
+            bg_c = "002781" if lr_idx == 0 else ("EFF6FF" if lr_idx == 1 else "FFFFFF")
+            _set_cell_background(c0, bg_c)
+            _set_cell_background(c1, bg_c)
+            _set_cell_margins(c0, 60, 60, 100, 100)
+            _set_cell_margins(c1, 60, 60, 100, 100)
+            p0 = c0.paragraphs[0]
+            r0 = p0.add_run(lk)
+            r0.font.name = "Space Grotesk" if lr_idx <= 1 else "Inter Tight Light"
+            r0.font.size = Pt(9.2)
+            r0.font.bold = lr_idx <= 1
+            r0.font.color.rgb = WHITE if lr_idx == 0 else DARK_NAVY
+            p1 = c1.paragraphs[0]
+            p1.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            r1 = p1.add_run(lv)
+            r1.font.name = "Space Grotesk" if lr_idx <= 1 else "Inter Tight Light"
+            r1.font.size = Pt(9.5 if lr_idx == 1 else 9.0)
+            r1.font.bold = lr_idx <= 1 or lr_idx == 3
+            r1.font.color.rgb = WHITE if lr_idx == 0 else (MTNET_BLUE if lr_idx == 1 else DARK_NAVY)
+
+    # 5. Sección de Pedidos con Órdenes de Compra + Términos y condiciones comerciales
+    p_po_sp = doc.add_paragraph()
+    p_po_sp.paragraph_format.space_before = Pt(4)
+    p_po_sp.paragraph_format.space_after = Pt(4)
+    po_box = doc.add_table(rows=1, cols=1)
+    po_box.alignment = WD_TABLE_ALIGNMENT.CENTER
+    po_cell = po_box.cell(0, 0)
+    po_cell.width = Inches(7.5)
+    _set_cell_background(po_cell, "EEF2F7")
+    _set_cell_margins(po_cell, top=110, bottom=110, left=140, right=140)
+    p_po_t = po_cell.paragraphs[0]
+    p_po_t.paragraph_format.space_before = Pt(2)
+    p_po_t.paragraph_format.space_after = Pt(4)
+    p_po_t.paragraph_format.keep_with_next = True
+    r_po_t = p_po_t.add_run("Purchase Order Instructions" if is_en else "Pedidos con órdenes de compra")
+    r_po_t.font.name = "Space Grotesk"
+    r_po_t.font.size = Pt(12.0)
+    r_po_t.font.bold = False
+    r_po_t.font.color.rgb = DARK_NAVY
+
+    p_po_b = po_cell.add_paragraph()
+    p_po_b.paragraph_format.space_before = Pt(0)
+    p_po_b.paragraph_format.space_after = Pt(2)
+    po_email = str(meta.get("author_email") or meta.get("email") or "torozco@mtnet.com.mx").strip()
+    if "@" not in po_email:
+        po_email = "torozco@mtnet.com.mx"
+    r_po_b1 = p_po_b.add_run(
+        "Please send all purchase orders via email to: "
+        if is_en
+        else "Favor de enviar todas las órdenes de compra por correo electrónico a la cuenta: "
+    )
+    r_po_b1.font.name = "Inter Tight Light"; r_po_b1.font.size = Pt(9.5); r_po_b1.font.color.rgb = DARK_NAVY
+    _add_word_hyperlink(p_po_b, f"mailto:{po_email}", po_email, font_name="Inter Tight Light", size_pt=9.5, color_hex="0057FE", underline=True)
+    r_po_b1.add_break() if False else None
+    p_po_b2 = po_cell.add_paragraph()
+    p_po_b2.paragraph_format.space_before = Pt(1)
+    p_po_b2.paragraph_format.space_after = Pt(2)
+    r_po_b2 = p_po_b2.add_run(
+        "All orders are subject to approval and acceptance by MTnet."
+        if is_en
+        else "Todos los pedidos están sujetos a la aprobación y aceptación de MTnet."
+    )
+    r_po_b2.font.name = "Inter Tight Light"; r_po_b2.font.size = Pt(9.5); r_po_b2.font.color.rgb = DARK_NAVY
+
     raw_pay_terms = [
         str(annex_xl.get("payment_terms_1") or "").strip(),
         str(annex_xl.get("payment_terms_2") or "").strip(),
@@ -1306,7 +1673,7 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
     terms_heading = "Commercial terms & conditions" if is_en else "Términos y condiciones comerciales"
     add_styled_para(
         terms_heading,
-        size=13.0, bold=False, color=DARK_NAVY, font_name="Helvetica Neue", space_before=12, space_after=4
+        size=13.0, bold=False, color=DARK_NAVY, font_name="Space Grotesk", space_before=12, space_after=4
     )
 
     raw_terms = annexes_dict.get("commercial_terms") or payload.get("commercial_terms")
@@ -1318,6 +1685,8 @@ def generate_word_bytes(payload: Dict[str, Any], template_docx_path: str) -> byt
         expires_date=str(meta.get("expires_date", "")),
         is_en=is_en,
     )
+    if lease_w_enabled and lease_w_info:
+        terms_lines.append(lease_w_info["terms_bullet"])
     for t_idx, line_txt in enumerate(terms_lines):
         clean_line = line_txt if line_txt.startswith("•") else f"• {line_txt}"
         add_styled_para(
@@ -1405,6 +1774,10 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
         ded_en = deduce_annexes_from_proposal(payload, "")
         annex_p = ded_en["annexes"]["pptx_details"]
         annex_xl = ded_en["annexes"]["excel_notes"]
+
+    corp_path = os.path.join(os.path.dirname(template_pptx_path), "plantilla_corporativa_mtnet.pptx")
+    if os.path.exists(corp_path):
+        return _generate_pptx_from_corporativa(calc, annex_p, annex_w, annex_xl, corp_path)
 
     prs = pptx.Presentation(template_pptx_path)
     slides = list(prs.slides)
@@ -1870,10 +2243,18 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
             terms_box = target_slide.shapes.add_textbox(PptxInches(0.71), PptxInches(bar_top + 0.62), PptxInches(11.94), PptxInches(0.32))
             tp = terms_box.text_frame.paragraphs[0]
             tr = tp.add_run()
+            leasing_p_legacy = calc.get("leasing") or {}
+            lease_foot_legacy = ""
+            if leasing_p_legacy.get("enabled"):
+                lease_foot_legacy = (
+                    f"  |  Operating Lease ({leasing_p_legacy['term_months']}m, factor {leasing_p_legacy['factor']:.4f}): ${leasing_p_legacy['monthly_rent']:,.2f} {currency}/mo + VAT · Buyout ${leasing_p_legacy['buyout_usd']:,.2f} USD"
+                    if is_en
+                    else f"  |  Arrendamiento Puro ({leasing_p_legacy['term_months']}m, factor {leasing_p_legacy['factor']:.4f}): ${leasing_p_legacy['monthly_rent']:,.2f} {currency}/mes + IVA · Compra ${leasing_p_legacy['buyout_usd']:,.2f} USD"
+                )
             tr.text = (
-                f"Validity: {meta.get('validity_days', 15)} days    Terms: Net {meta.get('credit_days', 30)} days    Lead time: {delivery_weeks}"
+                f"Validity: {meta.get('validity_days', 15)} days    Terms: Net {meta.get('credit_days', 30)} days    Lead time: {delivery_weeks}{lease_foot_legacy}"
                 if is_en
-                else f"Vigencia: {meta.get('validity_days', 15)} días    Crédito: {meta.get('credit_days', 30)} días    Entrega: {delivery_weeks}"
+                else f"Vigencia: {meta.get('validity_days', 15)} días    Crédito: {meta.get('credit_days', 30)} días    Entrega: {delivery_weeks}{lease_foot_legacy}"
             )
             tr.font.name = "Aptos"
             tr.font.size = PptxPt(10)
@@ -2082,6 +2463,711 @@ def generate_pptx_bytes(payload: Dict[str, Any], template_pptx_path: str) -> byt
             sldIdLst.remove(new_sld_el)
             sldIdLst.insert(seq_insert_pos, new_sld_el)
             seq_insert_pos += 1
+
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+def _generate_pptx_from_corporativa(
+    calc: Dict[str, Any],
+    annex_p: Dict[str, Any],
+    annex_w: Dict[str, Any],
+    annex_xl: Dict[str, Any],
+    corp_pptx_path: str,
+) -> bytes:
+    """
+    Genera la Presentación Ejecutiva (.pptx) usando el Look & Feel oficial de
+    plantilla_corporativa_mtnet.pptx (26.67x15.00 in, carátula con recuadro azul inferior derecho
+    y última filmina Contacto), conservando intacto el contenido de la propuesta.
+    """
+    meta = calc["metadata"]
+    summary = calc["summary"]
+    is_en = _is_english(meta)
+    active_items = [it for it in calc["items"] if float(it.get("qty", 0)) > 0] or calc["items"]
+
+    prs = pptx.Presentation(corp_pptx_path)
+    company = str(meta.get("company") or "Cliente").strip()
+    project = str(meta.get("project") or ("Infrastructure Evolution" if is_en else "Evolución de Infraestructura")).strip()
+    scope = _translate_es_to_en_fallback(meta.get("scope", "")) if is_en else str(meta.get("scope") or "Propuesta Técnica y Comercial").strip()
+    currency = meta.get("currency", "USD")
+    quote_folio = str(meta.get("quote_id") or "SCJ2926-A01").strip()
+    tbd_str = "To be confirmed" if is_en else "Por definir"
+    delivery_weeks = (
+        str(meta.get("delivery_weeks") or "").strip()
+        or str(meta.get("delivery_time") or "").strip()
+        or str(annex_xl.get("delivery_time") or "").strip()
+        or tbd_str
+    )
+    has_services = _has_service_scope(active_items, meta)
+    proj_ver = str(meta.get("project_version") or "1")
+    prs.core_properties.title = f"{quote_folio} - {project}".strip(" -")
+    prs.core_properties.comments = f"quote_id={quote_folio};project_version={proj_ver};generated_at={datetime.datetime.now(datetime.timezone.utc).isoformat()}"
+
+    _months_es = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+    _months_en = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    _now = datetime.date.today()
+    _default_month_year = f"{_months_en[_now.month - 1]} {_now.year}" if is_en else f"{_months_es[_now.month - 1]} {_now.year}"
+    cover_client_label = str(annex_p.get("cover_client") or company or "CLIENTE").strip()
+    cover_date_label = str(annex_p.get("cover_date") or _default_month_year).strip()
+
+    # 1. Mantener únicamente Slide 1 (index 0, Portada oficial con ondas + recuadro azul inferior derecho)
+    # y Slide 34 (index 33, Contacto) para evitar colisiones de nombres slideN.xml en add_slide()
+    sldIdLst = prs.slides._sldIdLst
+    keep_indices = {0, len(sldIdLst) - 1}
+    for rem_idx in range(len(sldIdLst) - 1, -1, -1):
+        if rem_idx not in keep_indices:
+            rId = sldIdLst[rem_idx].rId
+            prs.part.drop_rel(rId)
+            del sldIdLst[rem_idx]
+
+    slides_now = list(prs.slides)
+    s_cover = slides_now[0]
+
+    # Actualizar Carátula: Título principal = Nombre del Proyecto; Recuadro azul inferior derecho = Cliente + Mes y Año
+    placed_right_box = False
+    for sh in s_cover.shapes:
+        if not sh.has_text_frame:
+            continue
+        if sh.left.inches < 10.0 and sh.top.inches > 2.5:
+            _replace_shape_text(sh, project)
+        elif sh.left.inches > 15.0 and sh.top.inches > 8.0:
+            placed_right_box = True
+            tf = sh.text_frame
+            tf.clear()
+            p1 = tf.paragraphs[0]
+            r1 = p1.add_run()
+            r1.text = cover_client_label
+            r1.font.name = "Space Grotesk"
+            r1.font.size = PptxPt(32)
+            r1.font.bold = True
+            r1.font.color.rgb = PptxRGB(255, 255, 255)
+            p2 = tf.add_paragraph()
+            r2 = p2.add_run()
+            r2.text = cover_date_label
+            r2.font.name = "Space Grotesk Light"
+            r2.font.size = PptxPt(24)
+            r2.font.bold = False
+            r2.font.color.rgb = PptxRGB(219, 234, 254)
+    if not placed_right_box:
+        # Slide 1 (Portada) tiene el recuadro azul en el layout: insertamos ahí Cliente + Mes y Año
+        rb = s_cover.shapes.add_textbox(PptxInches(18.55), PptxInches(10.75), PptxInches(4.60), PptxInches(2.90))
+        tf = rb.text_frame
+        tf.word_wrap = True
+        p1 = tf.paragraphs[0]
+        p1.space_after = PptxPt(8)
+        r1 = p1.add_run()
+        r1.text = cover_client_label
+        r1.font.name = "Space Grotesk"
+        r1.font.size = PptxPt(30)
+        r1.font.bold = True
+        r1.font.color.rgb = PptxRGB(255, 255, 255)
+        p2 = tf.add_paragraph()
+        r2 = p2.add_run()
+        r2.text = cover_date_label
+        r2.font.name = "Space Grotesk Light"
+        r2.font.size = PptxPt(22)
+        r2.font.bold = False
+        r2.font.color.rgb = PptxRGB(219, 234, 254)
+
+    # Layouts oficiales del nuevo Look & Feel (26.67 x 15.00 in)
+    lay_title_sub = prs.slide_layouts[2]   # Título + subtítulo + texto
+    lay_sep = prs.slide_layouts[4]         # Separador
+    lay_white = prs.slide_layouts[9]       # Blanco + folio
+    lay_blue = prs.slide_layouts[10]       # Azul + folio
+
+    NAVY = PptxRGB(22, 33, 57)
+    BLUE = PptxRGB(0, 87, 254)
+    SLATE = PptxRGB(71, 85, 105)
+    WHITE = PptxRGB(255, 255, 255)
+    CARD_BG = PptxRGB(248, 250, 252)
+    BORDER = PptxRGB(203, 213, 225)
+
+    def _add_card(slide, left_in, top_in, w_in, h_in, title_txt, body_txt, dark=False, accent_rgb=None):
+        card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, PptxInches(left_in), PptxInches(top_in), PptxInches(w_in), PptxInches(h_in))
+        card.adjustments[0] = 0.06 if dark else 0.03
+        card.fill.solid()
+        card.fill.fore_color.rgb = PptxRGB(15, 35, 92) if dark else CARD_BG
+        if dark:
+            card.line.fill.background()
+            spPr = card._element.spPr
+            for old_eff in spPr.findall(qn("a:effectLst")):
+                spPr.remove(old_eff)
+            eff_lst = OxmlElement("a:effectLst")
+            soft_edge = OxmlElement("a:softEdge")
+            soft_edge.set("rad", "177800")  # ~14 pt bordes suaves
+            eff_lst.append(soft_edge)
+            spPr.append(eff_lst)
+        else:
+            card.line.color.rgb = BORDER
+            bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(left_in), PptxInches(top_in), PptxInches(0.16), PptxInches(h_in))
+            bar.fill.solid()
+            bar.fill.fore_color.rgb = accent_rgb or BLUE
+            bar.line.fill.background()
+        tf = card.text_frame
+        tf.word_wrap = True
+        tf.margin_left = PptxInches(0.55 if not dark else 0.45)
+        tf.margin_right = PptxInches(0.45)
+        tf.margin_top = PptxInches(0.35)
+        tf.margin_bottom = PptxInches(0.28)
+        p1 = tf.paragraphs[0]
+        p1.space_after = PptxPt(10)
+        if dark:
+            p1.alignment = PP_ALIGN.CENTER
+        r1 = p1.add_run()
+        r1.text = str(title_txt or "")
+        r1.font.name = "Space Grotesk"
+        r1.font.size = PptxPt(26 if dark else 25)
+        r1.font.bold = True
+        r1.font.color.rgb = PptxRGB(147, 197, 253) if dark else BLUE
+        p2 = tf.add_paragraph()
+        if dark:
+            p2.alignment = PP_ALIGN.CENTER
+        r2 = p2.add_run()
+        r2.text = str(body_txt or "")
+        r2.font.name = "Inter Tight Light"
+        r2.font.size = PptxPt(22 if dark else 19.5)
+        r2.font.color.rgb = WHITE if dark else NAVY
+        return card
+
+    def _build_investment_mix_chart() -> Optional[bytes]:
+        """Genera una gráfica horizontal visual con la composición del proyecto por rubro."""
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+
+            cat_totals: Dict[str, float] = {}
+            for it in active_items:
+                ct = str(it.get("cost_type") or "Material").strip()
+                lbl_map = {
+                    "Material": "Equipamiento / Material" if not is_en else "Equipment / Material",
+                    "MT Service": "Ingeniería MTnet" if not is_en else "MTnet Engineering",
+                    "Inst. Specialized": "Inst. Especializada" if not is_en else "Specialized Inst.",
+                    "Inst. Conduit": "Canalización / Obra" if not is_en else "Conduit / Civil",
+                    "Inst. SCS": "Cableado Estructurado" if not is_en else "Structured Cabling",
+                    "Travel Expenses": "Viáticos" if not is_en else "Travel Expenses",
+                    "Additional Expenses": "Gastos Adicionales" if not is_en else "Additional Expenses",
+                }
+                lbl = lbl_map.get(ct, ct)
+                val = float(it.get("amount", 0) or 0) or float(it.get("qty", 1) or 1)
+                cat_totals[lbl] = cat_totals.get(lbl, 0.0) + val
+            if not cat_totals:
+                return None
+
+            pairs = sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)[:5]
+            labels = [p[0] for p in pairs][::-1]
+            values = [p[1] for p in pairs][::-1]
+            total_v = sum(values) or 1.0
+            pcts = [(v / total_v) * 100.0 for v in values]
+
+            fig, ax = plt.subplots(figsize=(5.6, 4.3), dpi=160)
+            fig.patch.set_facecolor("#F8FAFC")
+            ax.set_facecolor("#F8FAFC")
+            colors = ["#64748B", "#0D9488", "#0284C7", "#1D4ED8", "#0057FE"][-len(labels):]
+            bars = ax.barh(labels, pcts, color=colors, height=0.55)
+            ax.set_title("Distribución de Solución (%)" if not is_en else "Solution Mix (%)", fontsize=12, fontweight="bold", color="#162139", pad=10)
+            ax.set_xlim(0, max(pcts) * 1.28)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.spines["bottom"].set_visible(False)
+            ax.xaxis.set_visible(False)
+            ax.tick_params(axis="y", labelsize=10, colors="#162139")
+            for b, pct in zip(bars, pcts):
+                ax.text(b.get_width() + 2.0, b.get_y() + b.get_height() / 2, f"{pct:.1f}%", va="center", ha="left", fontsize=10, fontweight="bold", color="#0057FE")
+            plt.tight_layout(pad=1.2)
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", bbox_inches="tight")
+            plt.close(fig)
+            return buf.getvalue()
+        except Exception:
+            return None
+
+    def _set_title_sub(slide, title_txt, sub_txt):
+        for ph in slide.placeholders:
+            if ph.placeholder_format.idx == 0:
+                _replace_shape_text(ph, title_txt)
+            elif ph.placeholder_format.idx == 1:
+                _replace_shape_text(ph, sub_txt)
+
+    def _add_header_on_blank(slide, title_txt, sub_txt):
+        tb = slide.shapes.add_textbox(PptxInches(1.05), PptxInches(0.95), PptxInches(24.5), PptxInches(1.3))
+        p = tb.text_frame.paragraphs[0]
+        r = p.add_run()
+        r.text = title_txt
+        r.font.name = "Space Grotesk"
+        r.font.size = PptxPt(40)
+        r.font.bold = True
+        r.font.color.rgb = NAVY
+        sb = slide.shapes.add_textbox(PptxInches(1.05), PptxInches(2.25), PptxInches(24.5), PptxInches(0.65))
+        sp = sb.text_frame.paragraphs[0]
+        sr = sp.add_run()
+        sr.text = sub_txt
+        sr.font.name = "Space Grotesk Light"
+        sr.font.size = PptxPt(20)
+        sr.font.color.rgb = BLUE
+
+    def _add_clean_block(slide, left_in, top_in, w_in, tag_txt, title_txt, body_txt, accent_rgb=BLUE):
+        """Bloque tipográfico limpio estilo Caso de Éxito (sin cajitas pesadas, tipografía amplia)."""
+        line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, PptxInches(left_in), PptxInches(top_in), PptxInches(w_in), PptxInches(0.07))
+        line.fill.solid(); line.fill.fore_color.rgb = accent_rgb; line.line.fill.background()
+        tb = slide.shapes.add_textbox(PptxInches(left_in), PptxInches(top_in + 0.20), PptxInches(w_in), PptxInches(5.4))
+        tf = tb.text_frame; tf.word_wrap = True
+        if tag_txt:
+            p0 = tf.paragraphs[0]; p0.space_after = PptxPt(6)
+            r0 = p0.add_run(); r0.text = str(tag_txt).upper()
+            r0.font.name = "Space Grotesk"; r0.font.size = PptxPt(16); r0.font.bold = True; r0.font.color.rgb = accent_rgb
+            p1 = tf.add_paragraph()
+        else:
+            p1 = tf.paragraphs[0]
+        p1.space_after = PptxPt(12)
+        r1 = p1.add_run(); r1.text = str(title_txt or "")
+        r1.font.name = "Space Grotesk"; r1.font.size = PptxPt(32); r1.font.bold = True; r1.font.color.rgb = NAVY
+        p2 = tf.add_paragraph()
+        p2.line_spacing = 1.22
+        r2 = p2.add_run(); r2.text = str(body_txt or "")
+        r2.font.name = "Inter Tight Light"; r2.font.size = PptxPt(23.5); r2.font.color.rgb = SLATE
+        return tb
+
+    def _build_consolidated_groups(items_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Deduce si las partidas se consolidan en 1 bloque conceptual o en pilares funcionales separados."""
+        sub_val = float(summary.get("subtotal_sale", 0) or 0)
+        custom_blocks = annex_p.get("consolidated_blocks")
+        if isinstance(custom_blocks, list) and custom_blocks:
+            parsed_custom = []
+            for idx_c, blk in enumerate(custom_blocks, 1):
+                if isinstance(blk, dict) and blk.get("concept"):
+                    parsed_custom.append({
+                        "code": str(blk.get("code") or f"1.{idx_c}"),
+                        "concept": str(blk.get("concept")).strip(),
+                        "amount": float(blk.get("amount", 0) or 0),
+                    })
+            if parsed_custom and abs(sum(b["amount"] for b in parsed_custom) - sub_val) <= 1.0:
+                return parsed_custom
+
+        order = [
+            "Cómputo y Almacenamiento Central" if not is_en else "Compute & Central Storage",
+            "Protección y Respaldo de Datos" if not is_en else "Backup & Data Protection",
+            "Conectividad, Redes y Cableado" if not is_en else "Networking & Structured Cabling",
+            "Licenciamiento y Software" if not is_en else "Licensing & Software",
+            "Servicios Profesionales e Implementación" if not is_en else "Professional Services & Deployment",
+            "Viáticos y Gastos Adicionales" if not is_en else "Travel & Additional Expenses",
+        ]
+
+        def _classify(it: Dict[str, Any]) -> str:
+            ct = str(it.get("cost_type") or "").strip()
+            txt = f"{it.get('description', '')} {it.get('part_number', '')}".lower()
+            if ct in ("MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS"):
+                return order[4]
+            if ct in ("Travel Expenses", "Additional Expenses"):
+                return order[5]
+            if any(k in txt for k in ("licenc", "license", "windows", "rhel", "ubuntu", "vmware", "nutanix", "suscrip", "cal ", "self-paced", "plataforma", "busuu")):
+                return order[3]
+            if any(k in txt for k in ("powerprotect", "data domain", "dd6", "dd3", "dd9", "dm55", "respaldo", "backup", "veeam")):
+                return order[1]
+            if any(k in txt for k in ("switch", "powerswitch", "transceiver", "sfp", "om4", "cat 6", "cat6", "utp", "fibra", "jack", "patch", "charofil", "cablofil", "cable")):
+                return order[2]
+            return order[0]
+
+        buckets: Dict[str, Dict[str, Any]] = {}
+        for it in items_list:
+            grp = _classify(it)
+            b = buckets.setdefault(grp, {"items": [], "amount": 0.0})
+            dl = str(it.get("description") or "").splitlines()[0].replace("Modelo:", "").strip()
+            pn = str(it.get("part_number") or "").strip()
+            qty_n = int(float(it.get("qty", 0) or 0))
+            short_lbl = f"{qty_n:,}× {pn or dl[:42]}"
+            if len(b["items"]) < 4:
+                b["items"].append(short_lbl)
+            b["amount"] += float(it.get("amount", 0) or 0)
+
+        present_groups = [g for g in order if g in buckets]
+        has_services_or_travel = any(g in buckets for g in (order[4], order[5]))
+        has_infra_pillars = sum(1 for g in (order[0], order[1], order[2]) if g in buckets) > 1
+        ctx_text = " ".join([
+            str(project or ""),
+            str(scope or ""),
+            str(annex_w.get("alcance_tecnico") or ""),
+            str(annex_p.get("summary_headline") or ""),
+        ]).lower()
+        is_unified_supply = (
+            not has_services_or_travel
+            and not has_infra_pillars
+            and len(items_list) <= 3
+            and set(present_groups).issubset({order[0], order[3]})
+            and (
+                len(present_groups) == 1
+                or any(k in ctx_text for k in ("suministro", "incluy", "paquete", "solución integral", "equipamiento", "supply", "bundle"))
+            )
+        )
+
+        if is_unified_supply and items_list:
+            # Consolidar conceptualmente en 1 bloque (ej. Equipamiento + Licencia incluida)
+            main_it = max(items_list, key=lambda x: float(x.get("amount", 0) or 0))
+            main_qty = int(float(main_it.get("qty", 0) or 0))
+            main_desc = str(main_it.get("description") or main_it.get("part_number") or project).splitlines()[0].strip()
+            if len(main_desc) > 75:
+                main_desc = main_desc[:72].rstrip() + "..."
+            lic_items = [it for it in items_list if _classify(it) == order[3] and it is not main_it]
+            if lic_items:
+                lic_desc = str(lic_items[0].get("description") or lic_items[0].get("part_number") or "licenciamiento").splitlines()[0].strip()
+                if len(lic_desc) > 55:
+                    lic_desc = lic_desc[:52].rstrip() + "..."
+                concept_txt = (
+                    f"{project}: {main_qty:,}× {main_desc} incluyendo {lic_desc}"
+                    if not is_en
+                    else f"{project}: {main_qty:,}× {main_desc} including {lic_desc}"
+                )
+            else:
+                concept_txt = f"{project}: {main_qty:,}× {main_desc}"
+            total_amt = sub_val if sub_val > 0 else sum(float(it.get("amount", 0) or 0) for it in items_list)
+            return [{"code": "1.1", "concept": concept_txt, "amount": total_amt}]
+
+        out_groups = []
+        idx_num = 1
+        for g_name in order:
+            b = buckets.get(g_name)
+            if not b:
+                continue
+            detail = ", ".join(b["items"])
+            extra = " + adicionales" if len(b["items"]) >= 4 else ""
+            out_groups.append({
+                "code": f"{idx_num:02d}",
+                "concept": f"{g_name}: {detail}{extra}",
+                "amount": b["amount"],
+            })
+            idx_num += 1
+        return out_groups
+
+    # 2. Filmina 2 · Antecedentes (Filmina azul con olitas - formato ejecutivo con tarjetas)
+    s_ant = prs.slides.add_slide(lay_blue)
+    hb = s_ant.shapes.add_textbox(PptxInches(1.05), PptxInches(1.05), PptxInches(24.5), PptxInches(1.2))
+    hr = hb.text_frame.paragraphs[0].add_run()
+    hr.text = "Background & Context" if is_en else "Antecedentes"
+    hr.font.name = "Space Grotesk"; hr.font.size = PptxPt(48); hr.font.bold = True; hr.font.color.rgb = WHITE
+    sb_e = s_ant.shapes.add_textbox(PptxInches(1.05), PptxInches(2.35), PptxInches(24.5), PptxInches(0.75))
+    sr_e = sb_e.text_frame.paragraphs[0].add_run()
+    sr_e.text = f"{company.upper()} · {project.upper()} ({quote_folio})"
+    sr_e.font.name = "Space Grotesk Light"; sr_e.font.size = PptxPt(22); sr_e.font.color.rgb = PptxRGB(147, 197, 253)
+
+    ant_txt = str(annex_w.get("antecedentes") or annex_p.get("summary_headline") or (
+        f"{company} requiere evolucionar su infraestructura actual para garantizar continuidad operativa, desempeño y escalabilidad."
+        if not is_en else f"{company} requires evolving its current infrastructure to ensure operational continuity, performance, and scalability."
+    )).strip()
+    ant_box = s_ant.shapes.add_textbox(PptxInches(1.05), PptxInches(3.55), PptxInches(24.5), PptxInches(4.3))
+    ant_box.text_frame.word_wrap = True
+    ant_p = ant_box.text_frame.paragraphs[0]
+    ant_p.line_spacing = 1.25
+    ant_r = ant_p.add_run()
+    ant_r.text = ant_txt[:600]
+    ant_r.font.name = "Inter Tight Light"; ant_r.font.size = PptxPt(29); ant_r.font.color.rgb = WHITE
+
+    _add_card(
+        s_ant, 1.05, 8.35, 7.8, 3.35,
+        "01 · MODALIDAD / ALCANCE" if not is_en else "01 · SCOPE",
+        scope,
+        dark=True,
+    )
+    _add_card(
+        s_ant, 9.40, 8.35, 7.8, 3.35,
+        "02 · TIEMPO ESTIMADO" if not is_en else "02 · LEAD TIME",
+        delivery_weeks,
+        dark=True,
+    )
+    _add_card(
+        s_ant, 17.75, 8.35, 7.8, 3.35,
+        "03 · FOLIO Y VIGENCIA" if not is_en else "03 · QUOTE & VALIDITY",
+        f"{quote_folio} · {meta.get('validity_days', 10)} días ({currency})",
+        dark=True,
+    )
+
+    # 3. Filmina 3 · Propuesta / Separador (Filmina azul con letras blancas)
+    s_sep = prs.slides.add_slide(lay_sep)
+    for ph in s_sep.placeholders:
+        if ph.placeholder_format.idx == 0:
+            _replace_shape_text(ph, f"{'Proposal' if is_en else 'Propuesta'}: {project}")
+
+    # 4. Filmina 4 · Situación Actual y Objetivo (Estilo visual Caso de Éxito: tipografía limpia, sin cuadros feos)
+    s_sit = prs.slides.add_slide(lay_title_sub)
+    _set_title_sub(s_sit, "Current Situation & Objective" if is_en else "Situación actual y objetivo", f"{company.upper()} | {project.upper()}")
+    curr_bullets = list(annex_p.get("current_situation") or [])
+    prop_bullets = list(annex_p.get("proposed_solution") or [])
+    while len(curr_bullets) < 3:
+        curr_bullets.append("Operational continuity and technological scalability." if is_en else "Continuidad operativa y escalabilidad tecnológica.")
+    while len(prop_bullets) < 3:
+        prop_bullets.append("Manufacturer warranty and certified engineering support by MTnet." if is_en else "Garantía y acompañamiento especializado por ingeniería MTnet.")
+    _add_clean_block(
+        s_sit, 1.05, 4.15, 11.4,
+        "01 · DIAGNÓSTICO" if not is_en else "01 · DIAGNOSIS",
+        "Situación actual" if not is_en else "Current situation",
+        "\n\n".join(f"•  {b}" for b in curr_bullets[:3]),
+        accent_rgb=PptxRGB(100, 116, 139),
+    )
+    _add_clean_block(
+        s_sit, 13.85, 4.15, 11.7,
+        "02 · META DEL PROYECTO" if not is_en else "02 · PROJECT GOAL",
+        "Objetivo estratégico" if not is_en else "Strategic objective",
+        "\n\n".join(f"•  {b}" for b in prop_bullets[:3]),
+        accent_rgb=BLUE,
+    )
+
+    # 5. Filmina 5 · Solución (Descriptiva: qué solucionamos y de qué manera + Diagrama/Render si existe)
+    s_sol = prs.slides.add_slide(lay_title_sub)
+    _set_title_sub(s_sol, "Proposed Solution" if is_en else "Solución propuesta", f"{'HOW WE SOLVE IT' if is_en else 'QUÉ SOLUCIONAMOS Y DE QUÉ MANERA'} · {company.upper()}")
+    sol_desc = str(annex_w.get("alcance_tecnico") or annex_p.get("pillar_1_desc") or "").strip()
+    if not sol_desc:
+        sol_desc = f"MTnet integra una solución de {project} para {company} bajo modalidad {scope}, asegurando disponibilidad, rendimiento y soporte especializado."
+    arch_img_data = calc.get("annexes", {}).get("architecture_image") or annex_w.get("architecture_image")
+    arch_png = _decode_architecture_image_png(arch_img_data)
+    if arch_png:
+        _add_clean_block(
+            s_sol, 1.05, 3.95, 9.6,
+            "ARQUITECTURA INTEGRAL" if not is_en else "END-TO-END ARCHITECTURE",
+            "Descripción de la solución" if not is_en else "Solution overview",
+            sol_desc[:520],
+            accent_rgb=BLUE,
+        )
+        s_sol.shapes.add_picture(io.BytesIO(arch_png), PptxInches(11.15), PptxInches(3.75), width=PptxInches(14.4))
+    else:
+        _add_clean_block(
+            s_sol, 1.05, 4.15, 11.4,
+            "QUÉ SOLUCIONAMOS" if not is_en else "WHAT WE SOLVE",
+            "Enfoque operativo" if not is_en else "Operational approach",
+            sol_desc[:460],
+            accent_rgb=BLUE,
+        )
+        _add_clean_block(
+            s_sol, 13.85, 4.15, 11.7,
+            "DE QUÉ MANERA" if not is_en else "HOW WE DELIVER IT",
+            "Modalidad y entregables" if not is_en else "Scope & deliverables",
+            f"• Modalidad: {scope}\n\n• Tiempo de entrega: {delivery_weeks}\n\n• Partidas integradas: {len(active_items)}",
+            accent_rgb=PptxRGB(5, 150, 105),
+        )
+
+    # 6. Filmina 6 · Especificación de la Solución (formato limpio tipográfico sin bloques repetidos)
+    s_spec = prs.slides.add_slide(lay_title_sub)
+    _set_title_sub(s_spec, "Solution Specifications" if is_en else "Especificaciones de la solución", f"PARTIDAS PRINCIPALES · {company.upper()}")
+    if len(active_items) == 1:
+        it = active_items[0]
+        first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+        vend = str(it.get("vendor", "")).strip()
+        pn = str(it.get("part_number", "")).strip()
+        head_lbl = pn if (not vend or vend.lower() in pn.lower()) else f"{vend} {pn}"
+        _add_clean_block(s_spec, 1.05, 4.15, 11.4, "ESPECIFICACIÓN 01", f"{head_lbl} ({int(it.get('qty', 0)):,} {it.get('unit', 'ea' if is_en else 'pza')})", first_line[:220])
+        _add_clean_block(s_spec, 13.85, 4.15, 11.7, "CONDICIONES", "Entrega, Alcance y Garantía", f"• Modalidad: {scope}\n\n• Tiempo de entrega: {delivery_weeks}\n\n• Garantía directa de fabricante")
+    else:
+        coords_4 = [(1.05, 4.05), (13.85, 4.05), (1.05, 8.75), (13.85, 8.75)]
+        fillers = [
+            ("CONDICIONES", "Entrega y Alcance" if not is_en else "Delivery & Scope", f"Modalidad: {scope} · Entrega: {delivery_weeks}"),
+            ("RESPALDO", "Garantía y Soporte" if not is_en else "Warranty & Support", "Cobertura de garantía oficial de fabricante y acompañamiento MTnet."),
+        ]
+        f_idx = 0
+        for c_idx, (cx, cy) in enumerate(coords_4):
+            if c_idx < len(active_items):
+                it = active_items[c_idx]
+                first_line = str(it.get("description", "")).splitlines()[0].replace("Modelo:", "").strip()
+                vend = str(it.get("vendor", "")).strip()
+                pn = str(it.get("part_number", "")).strip()
+                head_lbl = pn if (not vend or vend.lower() in pn.lower()) else f"{vend} {pn}"
+                _add_clean_block(s_spec, cx, cy, 11.7, f"ESPECIFICACIÓN 0{c_idx + 1}", f"{head_lbl} ({int(it.get('qty', 0)):,} {it.get('unit', 'ea' if is_en else 'pza')})", first_line[:140])
+            else:
+                ftag, ftitle, fdesc = fillers[min(f_idx, len(fillers) - 1)]
+                f_idx += 1
+                _add_clean_block(s_spec, cx, cy, 11.7, ftag, ftitle, fdesc)
+
+    # 7. Filmina 7 · Justificación Tecnológica + Gráfica Visual de Composición
+    s_just = prs.slides.add_slide(lay_title_sub)
+    _set_title_sub(
+        s_just,
+        "Technological Justification & Value" if is_en else "Justificación tecnológica y valor operativo",
+        annex_p.get("justification_footer") or f"{company.upper()} · {scope.upper()}",
+    )
+    just_bullets = list(annex_p.get("justification_bullets") or [])
+    if not just_bullets:
+        just_bullets = [
+            {"title": "01 Continuidad Operativa", "desc": "Arquitectura diseñada para alta disponibilidad y resiliencia ante fallas."},
+            {"title": "02 Vigencia Tecnológica", "desc": "Equipamiento de generación vigente con respaldo directo del fabricante."},
+            {"title": "03 Escalabilidad", "desc": "Crecimiento modular acorde a la demanda operativa del cliente."},
+            {"title": "04 Ingeniería Certificada", "desc": "Acompañamiento especializado de MTnet hasta la entrega final."},
+        ]
+    def _unpack_td(item: Any, default_title: str = "") -> Tuple[str, str]:
+        if isinstance(item, (list, tuple)):
+            t = str(item[0]) if len(item) > 0 else default_title
+            d = str(item[1]) if len(item) > 1 else ""
+            return t, d
+        if isinstance(item, dict):
+            return str(item.get("title", default_title)), str(item.get("desc", ""))
+        return default_title, str(item or "")
+
+    mix_png = _build_investment_mix_chart()
+    if mix_png:
+        for j_idx in range(4):
+            jb = just_bullets[j_idx] if j_idx < len(just_bullets) else {"title": "", "desc": ""}
+            jb_t, jb_d = _unpack_td(jb)
+            _add_clean_block(s_just, 1.05, 3.85 + j_idx * 2.35, 14.3, "", jb_t, jb_d)
+        s_just.shapes.add_picture(io.BytesIO(mix_png), PptxInches(15.85), PptxInches(4.10), width=PptxInches(9.75))
+    else:
+        for j_idx, (jx, jy) in enumerate(coords_4):
+            jb = just_bullets[j_idx] if j_idx < len(just_bullets) else {"title": "", "desc": ""}
+            jb_t, jb_d = _unpack_td(jb)
+            _add_clean_block(s_just, jx, jy, 11.7, "", jb_t, jb_d)
+
+    # 7B. Filmina Opcional · Arrendamiento Puro (OPEX vs CAPEX) con opción de adquisición a $1 USD
+    leasing_p = calc.get("leasing") or {}
+    if leasing_p.get("enabled"):
+        lease_p_info = build_leasing_justification_content(leasing_p, currency, is_en=is_en)
+        s_lease = prs.slides.add_slide(lay_title_sub)
+        _set_title_sub(
+            s_lease,
+            "Operating Lease ($1 USD Buyout)" if is_en else "Arrendamiento puro con opción a $1 USD",
+            lease_p_info["subtitle"],
+        )
+        opex_body = "\n\n".join(
+            f"•  {row[0]}: {row[1]}" for row in lease_p_info["comparison_rows"]
+        )
+        _add_card(
+            s_lease,
+            1.05,
+            3.95,
+            13.6,
+            9.3,
+            "01 · ARRENDAMIENTO PURO (OPEX — 100% DEDUCIBLE)" if not is_en else "01 · OPERATING LEASE (OPEX — 100% DEDUCTIBLE)",
+            opex_body,
+            dark=False,
+            accent_rgb=BLUE,
+        )
+        capex_body = (
+            (
+                f"•  Compra Física (CAPEX): Desembolso inicial del 100% del capital (${float(summary.get('subtotal_sale', 0)):,.2f} {currency} + IVA) y deducción diferida por depreciación fiscal de activo fijo.\n\n"
+                f"•  Esquema Arrendamiento ({leasing_p['term_months']} meses / {leasing_p['term_years']} años): Factor {leasing_p['factor']:.4f}\n\n"
+                f"•  Renta Mensual Estimada: ${leasing_p['monthly_rent']:,.2f} {currency}/mes + IVA (${leasing_p['monthly_rent_with_iva']:,.2f} {currency} c/IVA)\n\n"
+                f"•  Opción de Adquisición Final: ${leasing_p['buyout_usd']:,.2f} USD al concluir el plazo"
+            )
+            if not is_en
+            else (
+                f"•  Direct Purchase (CAPEX): 100% upfront capital outlay (${float(summary.get('subtotal_sale', 0)):,.2f} {currency} + VAT) with deferred multi-year depreciation.\n\n"
+                f"•  Lease Terms ({leasing_p['term_months']} months / {leasing_p['term_years']} years): Factor {leasing_p['factor']:.4f}\n\n"
+                f"•  Estimated Monthly Rent: ${leasing_p['monthly_rent']:,.2f} {currency}/mo + VAT (${leasing_p['monthly_rent_with_iva']:,.2f} {currency} incl. VAT)\n\n"
+                f"•  End-of-Term Buyout Option: ${leasing_p['buyout_usd']:,.2f} USD"
+            )
+        )
+        _add_card(
+            s_lease,
+            15.15,
+            3.95,
+            10.45,
+            9.3,
+            "02 · RESUMEN OPEX VS. COMPRA FÍSICA" if not is_en else "02 · OPEX VS. CAPEX SUMMARY",
+            capex_body,
+            dark=True,
+        )
+
+    # 8. Filmina 8 · Inversión Consolidada (Mismo tamaño de título/subtítulo que el resto + tabla amplia)
+    consolidated_rows = _build_consolidated_groups(active_items)
+    chunk_sz = 7
+    chunks = [consolidated_rows[i:i + chunk_sz] for i in range(0, len(consolidated_rows), chunk_sz)] or [[]]
+    for ch_idx, chunk in enumerate(chunks):
+        s_inv = prs.slides.add_slide(lay_title_sub)
+        ttl = (
+            f"Consolidated Investment ({ch_idx + 1}/{len(chunks)})" if len(chunks) > 1 else "Consolidated Investment"
+        ) if is_en else (
+            f"Inversión consolidada ({ch_idx + 1}/{len(chunks)})" if len(chunks) > 1 else "Inversión consolidada"
+        )
+        _set_title_sub(s_inv, ttl, f"FOLIO {quote_folio} · BLOQUES CONCEPTUALES EN {currency} (ANTES DE IVA)")
+        include_tot = (ch_idx == len(chunks) - 1)
+        n_rows = 1 + len(chunk) + (1 if include_tot else 0)
+        row_h = 1.25 if n_rows <= 4 else 1.05
+        tbl_h = min(8.8, row_h * n_rows)
+        tbl_sh = s_inv.shapes.add_table(n_rows, 3, PptxInches(1.05), PptxInches(4.05), PptxInches(24.55), PptxInches(tbl_h))
+        tbl = tbl_sh.table
+        tbl.columns[0].width = PptxInches(2.4)
+        tbl.columns[1].width = PptxInches(17.15)
+        tbl.columns[2].width = PptxInches(5.0)
+        hdrs = ["Bloque" if not is_en else "Block", "Solución / Concepto Consolidado" if not is_en else "Consolidated Solution / Concept", f"Importe ({currency})"]
+        for ci, htxt in enumerate(hdrs):
+            cell = tbl.cell(0, ci)
+            cell.fill.solid(); cell.fill.fore_color.rgb = BLUE
+            p = cell.text_frame.paragraphs[0]
+            p.alignment = PP_ALIGN.RIGHT if ci == 2 else (PP_ALIGN.CENTER if ci == 0 else PP_ALIGN.LEFT)
+            r = p.add_run(); r.text = htxt; r.font.name = "Space Grotesk"; r.font.size = PptxPt(22); r.font.bold = True; r.font.color.rgb = WHITE
+        for ri, grp_row in enumerate(chunk, start=1):
+            bg = WHITE if ri % 2 == 1 else CARD_BG
+            vals = [grp_row["code"], grp_row["concept"], f"${grp_row['amount']:,.2f}"]
+            for ci, v in enumerate(vals):
+                cell = tbl.cell(ri, ci)
+                cell.fill.solid(); cell.fill.fore_color.rgb = bg
+                p = cell.text_frame.paragraphs[0]
+                p.alignment = PP_ALIGN.RIGHT if ci == 2 else (PP_ALIGN.CENTER if ci == 0 else PP_ALIGN.LEFT)
+                r = p.add_run(); r.text = v; r.font.name = "Inter Tight Light"; r.font.size = PptxPt(21); r.font.color.rgb = NAVY
+        if include_tot:
+            t_row = len(chunk) + 1
+            for ci, v in enumerate(["", f"Subtotal ({currency})", f"${float(summary.get('subtotal_sale', 0)):,.2f}"]):
+                cell = tbl.cell(t_row, ci)
+                cell.fill.solid(); cell.fill.fore_color.rgb = NAVY
+                p = cell.text_frame.paragraphs[0]
+                p.alignment = PP_ALIGN.RIGHT if ci >= 1 else PP_ALIGN.LEFT
+                r = p.add_run(); r.text = v; r.font.name = "Space Grotesk"; r.font.size = PptxPt(22); r.font.bold = True; r.font.color.rgb = WHITE
+            if leasing_p.get("enabled"):
+                l_top = 4.05 + tbl_h + 0.22
+                if l_top < 12.2:
+                    l_bar = s_inv.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, PptxInches(1.05), PptxInches(l_top), PptxInches(24.55), PptxInches(0.95))
+                    l_bar.adjustments[0] = 0.08
+                    l_bar.fill.solid(); l_bar.fill.fore_color.rgb = PptxRGB(239, 246, 255)
+                    l_bar.line.color.rgb = BLUE
+                    ltf = l_bar.text_frame; ltf.word_wrap = True
+                    ltf.margin_left = PptxInches(0.35); ltf.margin_top = PptxInches(0.20)
+                    lp0 = ltf.paragraphs[0]
+                    lr0 = lp0.add_run()
+                    lr0.text = (
+                        f"Operating Lease Option ({leasing_p['term_months']}m · Factor {leasing_p['factor']:.4f}): "
+                        f"${leasing_p['monthly_rent']:,.2f} {currency}/month + VAT · 100% OPEX tax-deductible · "
+                        f"End-of-term buyout: ${leasing_p['buyout_usd']:,.2f} USD"
+                        if is_en
+                        else f"Opción Arrendamiento Puro ({leasing_p['term_months']} meses · Factor {leasing_p['factor']:.4f}): "
+                        f"${leasing_p['monthly_rent']:,.2f} {currency}/mes + IVA · 100% deducible OPEX · "
+                        f"Adquisición al término: ${leasing_p['buyout_usd']:,.2f} USD"
+                    )
+                    lr0.font.name = "Space Grotesk"; lr0.font.size = PptxPt(19); lr0.font.bold = True; lr0.font.color.rgb = NAVY
+
+    # 9. Filmina 9 · Secuencia Recomendada (Workflow gráfico visual con Chevrons + Hitos de Seguimiento)
+    s_seq = prs.slides.add_slide(lay_title_sub)
+    _set_title_sub(
+        s_seq,
+        "Implementation Workflow" if is_en else "Workflow de implementación y seguimiento",
+        str(annex_p.get("sequence_footer") or f"Ruta crítica estimada sujeta a Orden de Compra ({delivery_weeks})."),
+    )
+    steps = list(annex_p.get("steps") or [])
+    if not steps:
+        steps = [
+            ("Orden de Compra", f"Recepción formal de OC, validación técnica y arranque con {company}."),
+            ("Abasto y Logística", f"Colocación con fabricante, seguimiento de embarque y tránsito ({delivery_weeks})."),
+            ("Despliegue / Entrega", "Recepción en sitio, integración física y pruebas de operación."),
+            ("Cierre y Garantías", "Acta de entrega, números de serie, memoria técnica y pólizas."),
+        ]
+    wf_colors = [PptxRGB(0, 87, 254), PptxRGB(2, 132, 199), PptxRGB(13, 148, 136), PptxRGB(22, 33, 57)]
+    for s_idx in range(4):
+        sx = 1.05 + s_idx * 6.25
+        # Chevron superior de fase
+        chev = s_seq.shapes.add_shape(MSO_SHAPE.CHEVRON, PptxInches(sx), PptxInches(4.20), PptxInches(6.05), PptxInches(1.45))
+        chev.fill.solid(); chev.fill.fore_color.rgb = wf_colors[s_idx]; chev.line.fill.background()
+        cp = chev.text_frame.paragraphs[0]; cp.alignment = PP_ALIGN.CENTER
+        cr = cp.add_run(); cr.text = f"FASE 0{s_idx + 1}"; cr.font.name = "Space Grotesk"; cr.font.size = PptxPt(24); cr.font.bold = True; cr.font.color.rgb = WHITE
+
+        st = steps[s_idx] if s_idx < len(steps) else ("Fase", "")
+        st_t = st[0] if isinstance(st, (list, tuple)) else st.get("title", f"Fase {s_idx+1}")
+        st_d = st[1] if isinstance(st, (list, tuple)) else st.get("desc", "")
+        _add_clean_block(
+            s_seq, sx + 0.15, 6.10, 5.65,
+            f"SEGUIMIENTO · HITO {s_idx + 1}",
+            st_t,
+            st_d,
+            accent_rgb=wf_colors[s_idx],
+        )
+
+    # 10. Mover la filmina de Contacto (índice 1) al final absoluto
+    contact_el = sldIdLst[1]
+    sldIdLst.remove(contact_el)
+    sldIdLst.append(contact_el)
 
     out = io.BytesIO()
     prs.save(out)

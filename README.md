@@ -106,8 +106,8 @@ $$\text{[2 letras Cliente]} + \text{[1 letra Mes]} + \text{[2 dígitos Día]} + 
 
 ### Constructor Desplegable de Viáticos y Horas de Ingeniería (S1:T14)
 * **Parámetros de Comisión:** Permite configurar personas que viajan, días de estancia en sitio y tarifas por hora de ingeniería:
-  * **Ingeniería MT en Sitio:** Tarifa base `$52.00 USD/hora`.
-  * **Ingeniería Cloud / Especializada:** Tarifa base `$78.00 USD/hora`.
+  * **Ingeniería MT en Sitio:** Tarifa base `$45.00 USD/hora`.
+  * **Ingeniería Cloud / Especializada:** Tarifa base `$60.00 USD/hora`.
 * **Conceptos Desglosados:** Hospedaje, vuelos, casetas, alimentos, fletes foráneos y fianzas con categoría de costo asignada.
 * **Aplicación:** Botones para reflejar los costos calculados directamente en el **Resumen Financiero (`K2:K8`)** o sumarlos como una **Partida Nueva** en la cotización.
 
@@ -232,3 +232,16 @@ $$\text{[2 letras Cliente]} + \text{[1 letra Mes]} + \text{[2 dígitos Día]} + 
 * **🎨 Subagente de Renderizado:** Genera los renders tridimensionales y esquemas de ingeniería con acabados oficiales de hardware.
 * **🔍 Subagente Auditor:** Valida visualmente que el hardware renderizado corresponda exactamente a las partidas cotizadas.
 * **📄 Subagente Documental:** Redacta textos formales, justificando el valor operativo de la tecnología y manteniendo el tono institucional de MTnet.
+
+---
+
+## 9. Suite Unificada de 5 Módulos y Capacidades Transversales (Actualización 2026-12-09)
+
+Además del **Módulo 1 · Cotizador TI (`/datacenter`)**, la plataforma integra otros 4 módulos conectados bajo la misma autenticación corporativa (`@mtnet.com.mx`), persistencia en **Google Cloud Storage** y **T.C. DOF automático al abrir cada módulo**:
+
+1. **Módulo 2 · Estudio de Cableado Estructurado SCS (`/cabling`):** Calibración unificada de 2 puntos, selección y borrado universal (`Supr` / 🗑️), ruteo ortogonal TIA-568/569, interconexión automática **Backbone de Fibra MDF ↔ IDF/TE**, Consorcio Multiagente con caché de fichas técnicas (30 días), BD Vectorial Semántica (TIA/BICSI + PDFs) y panel de Fichas Técnicas Oficiales.
+2. **Módulo 3 · MTNet Datacenter Infraestructura Física (`/dc-physical`):** Diseño físico TIA-942-C / BICSI 002-2024 / ASHRAE (cálculos y layout deterministas preservados) conectado a la BD Vectorial Semántica para consulta RAG y subida de PDFs técnicos.
+3. **Módulo 4 · Estudio CCTV & Analítica DORI (`/cctv`):** Estudio óptico IEC/EN 62676-4 sobre planos PDF/DXF/Imagen, selección/borrado universal, presupuesto PoE+ y RAID, Consorcio Multiagente verificador de fichas, BD Vectorial de estándares y panel de Fichas Técnicas Oficiales.
+4. **Módulo 5 · Dell Technologies Enterprise Solution Architect (`/dell-architect`):** Módulo exclusivo de diseño arquitectónico **sin precios ni costos visibles** (con exclusión explícita de VxRail y bloqueo Anti-EOL). Soporta dictado por voz/narrativa o RVTools/LiveOptics, Consorcio Multiagente respaldado por **Dell Technologies Info Hub** y **BD Vectorial**, despiece de **Infraestructura Desagregada**, exportación oficial de **PowerSizer JSON (`Structures` + Checksum SHA-512)**, auditoría técnica de configuraciones y puente directo hacia `/datacenter?from_dell=1` para cotización financiera.
+
+> Para la especificación técnica completa orientada a auditoría de código, consulta [respaldos_ia/INSTRUCTIVO_Y_ESPECIFICACION_COMPLETA_MTNET.md](respaldos_ia/INSTRUCTIVO_Y_ESPECIFICACION_COMPLETA_MTNET.md).

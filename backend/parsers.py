@@ -12,7 +12,9 @@ Motor de Inteligencia Artificial y Analizador Estructural de Documentos MTnet (p
 """
 
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
 import ast
+import base64
 import csv
 import io
 import json
@@ -24,6 +26,7 @@ from typing import Dict, List, Any, Optional, Tuple
 import openpyxl
 import docx
 import pptx
+from pricing_engine import calculate_proposal, build_leasing_justification_content
 
 try:
     import xlrd
@@ -245,10 +248,29 @@ def _extract_gemini_json_text(resp_json: Dict[str, Any]) -> Optional[str]:
     return raw
 
 
-def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Dict[str, Any]]:
+_LAST_GEMINI_ERROR: str = ""
+
+
+def _sanitize_pdf_quote_text(text: str) -> str:
+    """Normaliza guiones Unicode / reemplazos U+FFFD y espacios duros en texto extraído de PDFs."""
+    if not text:
+        return ""
+    cleaned = text.replace("\ufffd", "-")
+    cleaned = re.sub(r"[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]", "-", cleaned)
+    cleaned = cleaned.replace("\xa0", " ")
+    return cleaned
+
+
+def _call_gemini_json(
+    system_instruction: str,
+    user_content: str,
+    media_parts: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
     """
-    Invoca al modelo de lenguaje configurado (por defecto gemini-3.8-flash) para extracción y redacción JSON.
+    Invoca al modelo de lenguaje configurado (por defecto gemini-3.8-flash) para extracción y redacción JSON,
+    con soporte opcional multimodal (imágenes / capturas).
     """
+    global _LAST_GEMINI_ERROR
     try:
         from ai_diagrams import get_api_key, text_model
         api_key = get_api_key()
@@ -259,9 +281,17 @@ def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Di
 
     if not api_key or requests is None:
         return None
+    if not media_parts and not (user_content and user_content.strip()):
+        return None
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+
+    parts: List[Dict[str, Any]] = []
+    if media_parts:
+        parts.extend(media_parts)
+    if user_content:
+        parts.append({"text": user_content})
 
     gen_cfg_fast = {
         "temperature": 0.15,
@@ -276,24 +306,367 @@ def _call_gemini_json(system_instruction: str, user_content: str) -> Optional[Di
     for cfg in (gen_cfg_fast, gen_cfg_plain):
         payload = {
             "systemInstruction": {"parts": [{"text": system_instruction}]},
-            "contents": [{"role": "user", "parts": [{"text": user_content}]}],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": cfg,
         }
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=(10, 65))
             if resp.status_code == 200:
+                _LAST_GEMINI_ERROR = ""
                 txt = _extract_gemini_json_text(resp.json())
                 if txt:
                     return json.loads(txt)
             elif resp.status_code == 400 and cfg is gen_cfg_fast:
                 continue
             else:
+                _LAST_GEMINI_ERROR = f"HTTP {resp.status_code} ({model_name}): {resp.text[:160]}"
                 print(f"[_call_gemini_json] Gemini ({model_name}) HTTP {resp.status_code}: {resp.text[:250]}")
                 return None
         except Exception as exc:
+            _LAST_GEMINI_ERROR = str(exc)[:160]
             print(f"[_call_gemini_json] Error llamando a {model_name}: {exc}")
             return None
     return None
+
+
+_QUOTE_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+_DOCX_MEDIA_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+_WML_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
+_KNOWN_VENDOR_PATTERNS: Tuple[Tuple[str, str], ...] = (
+    (r"\bomnissa\b", "Omnissa"),
+    (r"\bvmware\b", "VMware"),
+    (r"\bbroadcom\b", "Broadcom"),
+    (r"\bdell(?:\s+technologies|\s+emc)?\b|poweredge|powerstore|powervault|powerswitch|idrac|prosupport|precision|optiplex|latitude", "Dell"),
+    (r"\bnvidia\b", "NVIDIA"),
+    (r"\bhpe\b|hewlett\s+packard\s+enterprise|proliant|\baruba\b", "HPE"),
+    (r"\bhp\b|laserjet|elitebook|probook|zbook", "HP"),
+    (r"\bcisco\b|catalyst|\bnexus\b|meraki", "Cisco"),
+    (r"\blenovo\b|thinksystem|thinkpad|thinkcentre", "Lenovo"),
+    (r"\bmicrosoft\b|windows\s+server|office\s+365|microsoft\s+365|sql\s+server|\bazure\b", "Microsoft"),
+    (r"\bfortinet\b|fortigate|fortiswitch|fortiap", "Fortinet"),
+    (r"\bpalo\s+alto\b", "Palo Alto Networks"),
+    (r"\bveeam\b", "Veeam"),
+    (r"\bapc\b|schneider\s+electric", "APC"),
+    (r"\bpanduit\b", "Panduit"),
+    (r"\bcharofil\b", "Charofil"),
+    (r"\baxis\b", "Axis"),
+    (r"\bgenetec\b", "Genetec"),
+    (r"\bmilestone\b", "Milestone"),
+    (r"\bjuniper\b", "Juniper"),
+    (r"\bubiquiti\b|\bunifi\b", "Ubiquiti"),
+    (r"\bmikrotik\b", "MikroTik"),
+    (r"\bstarlink\b", "Starlink"),
+    (r"\bsamsung\b", "Samsung"),
+    (r"\btp-?link\b", "TP-Link"),
+    (r"\bhikvision\b", "Hikvision"),
+    (r"\bhanwha\b", "Hanwha"),
+    (r"\beaton\b", "Eaton"),
+    (r"\bvertiv\b|\bliebert\b", "Vertiv"),
+    (r"\bred\s*hat\b|\brhel\b", "Red Hat"),
+    (r"\bnutanix\b", "Nutanix"),
+    (r"\bpure\s+storage\b", "Pure Storage"),
+    (r"\bnetapp\b", "NetApp"),
+    (r"\bcitrix\b", "Citrix"),
+    (r"\bsophos\b", "Sophos"),
+    (r"\bcheck\s*point\b", "Check Point"),
+)
+
+
+def _infer_vendor_from_text(text: str, default_vendor: str = "Proveedor") -> str:
+    low = str(text or "").lower()
+    if not low:
+        return default_vendor
+    for pat, label in _KNOWN_VENDOR_PATTERNS:
+        if re.search(pat, low, re.IGNORECASE):
+            return label
+    return default_vendor
+
+
+def _wml_local(tag: Any) -> str:
+    s = str(tag or "")
+    return s.rsplit("}", 1)[-1] if "}" in s else s
+
+
+def _extract_wml_paragraph_text(p_elem: Any) -> str:
+    """Extrae texto de un párrafo Word (<w:p>) incluyendo inserciones/hipervínculos/campos, sin duplicar <mc:Fallback> ni cajas embebidas."""
+    chunks: List[str] = []
+
+    def _walk(node: Any) -> None:
+        loc = _wml_local(node.tag)
+        if loc in ("del", "instrText", "delInstrText", "txbxContent", "tbl"):
+            return
+        if loc == "AlternateContent":
+            choice = next((c for c in node if _wml_local(c.tag) == "Choice"), None)
+            targets = [choice] if choice is not None else [c for c in node if _wml_local(c.tag) == "Fallback"]
+            for tgt in targets:
+                _walk(tgt)
+            return
+        if loc == "t":
+            if node.text:
+                chunks.append(node.text)
+        elif loc == "noBreakHyphen":
+            chunks.append("-")
+        elif loc == "tab":
+            chunks.append(" ")
+        elif loc in ("br", "cr"):
+            chunks.append("\n")
+        for child in node:
+            _walk(child)
+
+    _walk(p_elem)
+    txt = "".join(chunks).replace("\r", "").replace("\xa0", " ")
+    return txt.strip()
+
+
+def _extract_wml_cell_text(tc_elem: Any) -> str:
+    """Extrae el texto directo de una celda <w:tc> sin absorber tablas anidadas ni cajas de texto flotantes."""
+    para_texts: List[str] = []
+
+    def _collect_cell_paras(node: Any) -> None:
+        for child in node:
+            loc = _wml_local(child.tag)
+            if loc in ("tbl", "txbxContent"):
+                continue
+            if loc == "AlternateContent":
+                choice = next((c for c in child if _wml_local(c.tag) == "Choice"), None)
+                targets = [choice] if choice is not None else [c for c in child if _wml_local(c.tag) == "Fallback"]
+                for tgt in targets:
+                    _collect_cell_paras(tgt)
+                continue
+            if loc == "p":
+                pt = _extract_wml_paragraph_text(child)
+                if pt:
+                    para_texts.append(pt)
+            else:
+                _collect_cell_paras(child)
+
+    _collect_cell_paras(tc_elem)
+    return "\n".join(para_texts).strip()
+
+
+def _extract_wml_table_rows(tbl_elem: Any) -> List[List[str]]:
+    """Extrae filas de una tabla Word (<w:tbl>) respetando gridSpan sin duplicar celdas combinadas."""
+    rows_out: List[List[str]] = []
+
+    def _collect_trs(node: Any) -> List[Any]:
+        trs: List[Any] = []
+        for child in node:
+            loc = _wml_local(child.tag)
+            if loc == "tr":
+                trs.append(child)
+            elif loc in ("sdt", "sdtContent"):
+                trs.extend(_collect_trs(child))
+        return trs
+
+    def _collect_tcs(tr_node: Any) -> List[Any]:
+        tcs: List[Any] = []
+        for child in tr_node:
+            loc = _wml_local(child.tag)
+            if loc == "tc":
+                tcs.append(child)
+            elif loc in ("sdt", "sdtContent"):
+                tcs.extend(_collect_tcs(child))
+        return tcs
+
+    for tr in _collect_trs(tbl_elem):
+        tcs = _collect_tcs(tr)
+        if not tcs:
+            continue
+        row_cells: List[str] = []
+        for tc in tcs:
+            c_txt = _extract_wml_cell_text(tc)
+            grid_span = 1
+            tc_pr = next((c for c in tc if _wml_local(c.tag) == "tcPr"), None)
+            if tc_pr is not None:
+                gs_el = next((c for c in tc_pr if _wml_local(c.tag) == "gridSpan"), None)
+                if gs_el is not None:
+                    val_attr = gs_el.attrib.get(f"{{{_WML_NS}}}val") or gs_el.attrib.get("val")
+                    try:
+                        grid_span = max(1, min(64, int(val_attr)))
+                    except (TypeError, ValueError):
+                        grid_span = 1
+            if len(tcs) == 1:
+                row_cells.append(c_txt)
+            else:
+                row_cells.append(c_txt)
+                if grid_span > 1:
+                    row_cells.extend([""] * (grid_span - 1))
+        if any(c.strip() for c in row_cells):
+            rows_out.append(row_cells)
+    return rows_out
+
+
+def _walk_wml_container(
+    elem: Any,
+    tables_out: List[List[List[str]]],
+    paras_out: List[str],
+    in_table: bool = False,
+) -> None:
+    """Recorre contenedores Word en orden de documento, incluyendo cuadros de texto (<w:txbxContent>), SDTs y tablas anidadas."""
+    for child in elem:
+        loc = _wml_local(child.tag)
+        if loc == "AlternateContent":
+            choice = next((c for c in child if _wml_local(c.tag) == "Choice"), None)
+            targets = [choice] if choice is not None else [c for c in child if _wml_local(c.tag) == "Fallback"]
+            for tgt in targets:
+                _walk_wml_container(tgt, tables_out, paras_out, in_table=in_table)
+        elif loc == "tbl":
+            tbl_rows = _extract_wml_table_rows(child)
+            if tbl_rows:
+                tables_out.append(tbl_rows)
+            _walk_wml_container(child, tables_out, paras_out, in_table=True)
+        elif loc == "txbxContent":
+            _walk_wml_container(child, tables_out, paras_out, in_table=False)
+        elif loc == "p":
+            if not in_table:
+                pt = _extract_wml_paragraph_text(child)
+                if pt:
+                    paras_out.append(pt)
+            _walk_wml_container(child, tables_out, paras_out, in_table=in_table)
+        else:
+            _walk_wml_container(child, tables_out, paras_out, in_table=in_table)
+
+
+def _extract_docx_quote_content(content: bytes) -> Tuple[List[List[List[str]]], str]:
+    """
+    Extrae todas las tablas (incluyendo tablas dentro de cuadros de texto, SDTs, tablas anidadas y encabezados/pies)
+    y párrafos fuera de tabla de un documento Word (.docx).
+    """
+    _validate_office_zip_safety(content)
+    doc = docx.Document(io.BytesIO(content))
+    tables_out: List[List[List[str]]] = []
+    paras_out: List[str] = []
+
+    if doc.element.body is not None:
+        _walk_wml_container(doc.element.body, tables_out, paras_out, in_table=False)
+
+    seen_parts: set = set()
+    for sec in doc.sections:
+        for hf in (
+            sec.header,
+            sec.first_page_header,
+            sec.even_page_header,
+            sec.footer,
+            sec.first_page_footer,
+            sec.even_page_footer,
+        ):
+            try:
+                if hf is None or hf.is_linked_to_previous:
+                    continue
+                pname = str(hf.part.partname)
+                if pname in seen_parts:
+                    continue
+                seen_parts.add(pname)
+                _walk_wml_container(hf._element, tables_out, paras_out, in_table=False)
+            except Exception:
+                continue
+
+    return tables_out, "\n".join(paras_out)
+
+
+def _extract_docx_media_parts(content: bytes, max_images: int = 6) -> List[Dict[str, Any]]:
+    """Extrae imágenes raster embebidas en word/media/* de un .docx para respaldo multimodal con IA."""
+    media_cands: List[Tuple[int, str, bytes]] = []
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
+            for name in zf.namelist():
+                low = name.lower()
+                if not low.startswith("word/media/") or not low.endswith(_DOCX_MEDIA_EXTS):
+                    continue
+                try:
+                    info = zf.getinfo(name)
+                    if info.file_size <= 0 or info.file_size > 15 * 1024 * 1024:
+                        continue
+                    raw = zf.read(name)
+                    area = len(raw)
+                    enc_ext = low
+                    enc_bytes = raw
+                    if Image is not None:
+                        with Image.open(io.BytesIO(raw)) as im:
+                            w, h = im.size
+                            area = w * h
+                            if w < 120 or h < 80:
+                                continue
+                            if low.endswith((".tif", ".tiff", ".bmp", ".gif")) or max(w, h) > 1800:
+                                conv = im.convert("RGB") if im.mode not in ("RGB", "L") else im
+                                if max(conv.size) > 1800:
+                                    conv.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+                                buf = io.BytesIO()
+                                conv.save(buf, format="JPEG", quality=88, optimize=True)
+                                enc_bytes = buf.getvalue()
+                                enc_ext = "image.jpg"
+                    media_cands.append((area, enc_ext, enc_bytes))
+                except Exception:
+                    continue
+    except Exception:
+        return []
+
+    if not media_cands:
+        return []
+    media_cands.sort(key=lambda x: x[0], reverse=True)
+    return [_encode_image_media_part(ext_name, img_b) for _, ext_name, img_b in media_cands[:max_images]]
+
+
+def _render_pdf_media_parts(content: bytes, max_pages: int = 6) -> List[Dict[str, Any]]:
+    """Renderiza páginas clave de un PDF a JPEG con pypdfium2 para respaldo multimodal cuando el texto no es extraíble."""
+    media_parts: List[Dict[str, Any]] = []
+    try:
+        import pypdfium2 as pdfium
+        from PIL import Image
+    except ImportError:
+        return media_parts
+
+    pdf = None
+    try:
+        pdf = pdfium.PdfDocument(content)
+        for idx in range(min(len(pdf), max_pages)):
+            try:
+                bitmap = pdf[idx].render(scale=1.75)
+                pil_img = bitmap.to_pil()
+                if pil_img.mode != "RGB":
+                    pil_img = pil_img.convert("RGB")
+                if max(pil_img.size) > 1800:
+                    pil_img.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                pil_img.save(buf, format="JPEG", quality=88, optimize=True)
+                media_parts.append({
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    }
+                })
+            except Exception:
+                continue
+    except Exception:
+        return []
+    finally:
+        if pdf is not None:
+            try:
+                pdf.close()
+            except Exception:
+                pass
+    return media_parts
+
+
+def _encode_image_media_part(filename: str, content: bytes) -> Dict[str, Any]:
+    low = (filename or "").lower()
+    mime = "image/png"
+    if low.endswith((".jpg", ".jpeg")):
+        mime = "image/jpeg"
+    elif low.endswith(".webp"):
+        mime = "image/webp"
+    elif low.endswith(".gif"):
+        mime = "image/gif"
+    elif low.endswith(".bmp"):
+        mime = "image/bmp"
+    return {"inline_data": {"mime_type": mime, "data": base64.b64encode(content).decode("ascii")}}
 
 
 def _extract_pdf_text(content: bytes) -> str:
@@ -301,10 +674,10 @@ def _extract_pdf_text(content: bytes) -> str:
         try:
             reader = PdfReader(io.BytesIO(content))
             pages = [page.extract_text() or "" for page in reader.pages]
-            return "\n".join(pages)
+            return _sanitize_pdf_quote_text("\n".join(pages))
         except Exception:
             pass
-    return content.decode("latin1", errors="ignore")
+    return _sanitize_pdf_quote_text(content.decode("latin1", errors="ignore"))
 
 
 def detect_currency_from_text(text: str, sample_prices: List[float] = None) -> str:
@@ -413,11 +786,11 @@ def _extract_sku_from_block(title: str, specs: List[str], quote_id: str, fallbac
     if m_comp:
         return m_comp.group(1)
 
-    # 4. Buscar cualquier SKU alfanumérico con guión o letras+números (excluyendo fechas, CP y teléfonos)
-    for token in re.findall(r"\b([A-Z0-9]{2,6}-[A-Z0-9]{3,8}|[A-Z]{2,5}[0-9]{3,6}[A-Z0-9]*)\b", combined):
-        if token.upper() in ("MTN040706LVA", "UTF-8", "RAID-5", "DDR5-5600"):
+    # 4. Buscar cualquier SKU alfanumérico con uno o múltiples guiones o letras+números (excluyendo fechas, CP y teléfonos)
+    for token in re.findall(r"\b([A-Z0-9]{1,8}(?:-[A-Za-z0-9]{1,10}){1,5}|[A-Z]{2,5}[0-9]{3,6}[A-Z0-9]*)\b", combined):
+        if token.upper() in ("MTN040706LVA", "UTF-8", "RAID-5", "DDR5-5600", "ON-PREM"):
             continue
-        if re.match(r"^[0-9]+$", token):
+        if re.match(r"^[0-9\-]+$", token):
             continue
         return token
 
@@ -432,7 +805,8 @@ def _clean_product_title(raw_title: str, specs: List[str]) -> str:
     t = raw_title.strip()
     t = re.sub(r"^Modelo\s*:\s*[0-9]{1,3}\s*$", "", t, flags=re.IGNORECASE).strip()
     t = re.sub(r"^Modelo\s*:\s*", "", t, flags=re.IGNORECASE).strip()
-    t = re.sub(r"^[0-9]{1,2}\.\s*\*{0,2}\s*", "", t).strip()
+    t = re.sub(r"^(?:[0-9]{1,2}\.[0-9]{1,2}\.?|[0-9]{1,2}\.)\s*\*{0,2}\s*", "", t).strip()
+    t = re.sub(r"^[0-9]{1,2}\s+(?=[A-ZÁÉÍÓÚÑ])", "", t).strip()
     t = re.sub(r"\b(?:Cantidad|Cant\.?|Qty|Precio\s+unitario|Precio|Importe|Total|Subtotal)\s*:?\s*[0-9.,$]*", "", t, flags=re.IGNORECASE).strip(" -–|:,\t*")
 
     # Si el título quedó vacío o era solo un número o dirección, promover la primera línea técnica real de specs
@@ -463,27 +837,46 @@ def _synthesize_dell_server_specs(comp_text: str, is_en: bool = False) -> str:
         else:
             bullets.append("• Procesadores: 2× AMD EPYC 9655 (96 núcleos / 192 hilos a 2.60 GHz, 384 MB caché L3, 400 W c/u - Total 192 núcleos / 384 hilos)")
     else:
-        procs = re.findall(r"(AMD\s+EPYC\s+[0-9]{4}[A-Za-z]?|Intel\s+Xeon\s+[A-Za-z0-9\-]+)", comp_text, re.IGNORECASE)
-        cpu_count = len(re.findall(r"(?:Processor|Additional\s+Processor)\s+(?:AMD|Intel)", comp_text, re.IGNORECASE))
+        procs = re.findall(r"(AMD[ \t]+EPYC[ \t]+[0-9]{4}[A-Za-z0-9\-]*[^\n\|;\[\]]{0,70}|Intel[ \t]+Xeon[ \t]+[A-Za-z0-9\-\t \+\.,/]{3,70})", comp_text, re.IGNORECASE)
+        m_cpu_q = re.search(r"(?:^|\n)\s*(\d)\s*[x×]\s*(?:Processor|Additional\s+Processor|Procesador|AMD[ \t]+EPYC|Intel[ \t]+Xeon)\b", comp_text, re.IGNORECASE)
+        cpu_count = int(m_cpu_q.group(1)) if m_cpu_q else len(re.findall(r"(?:Processor|Additional\s+Processor|Procesador)\b", comp_text, re.IGNORECASE))
         if procs:
             p_lbl = "Processors" if is_en else "Procesadores"
-            bullets.append(f"• {p_lbl}: {cpu_count or 1}× {procs[0]}")
+            best_p = max(procs, key=lambda x: (any(k in x.lower() for k in ("ghz", "c/", "core", "mb")), len(x)))
+            p_clean = re.sub(r"[ \t]{2,}", " ", best_p).strip(" -–|,")
+            p_clean = re.sub(r"\s+[0-9]{1,2}$", "", p_clean).strip()[:95]
+            bullets.append(f"• {p_lbl}: {max(1, min(4, cpu_count)) if cpu_count else 2}× {p_clean}")
 
     # 2. Memoria RAM
-    if "768 GB" in comp_text or "64 GB de RDIMM" in comp_text or "64 GB RDIMM" in comp_text:
+    if re.search(r"768\s*GB|12\s*[x×]\s*64\s*GB", comp_text, re.IGNORECASE):
         if is_en:
             bullets.append("• Memory: 768 GB DDR5 RDIMM @ 6400 MT/s (12× 64 GB Dual-Rank, performance optimized)")
         else:
             bullets.append("• Memoria RAM: 768 GB DDR5 RDIMM a 6400 MT/s (12 módulos de 64 GB en doble rango, optimizada para rendimiento)")
     else:
-        mem_m = re.search(r"([0-9]{2,4})\s*GB\s+(?:de\s+)?RDIMM[^\n]*?([0-9]{4})\s*MT/s[^\n]*?(\d+)\s*$", comp_text, re.MULTILINE | re.IGNORECASE)
-        if mem_m:
-            sz, spd, cnt = mem_m.group(1), mem_m.group(2), mem_m.group(3)
-            tot = int(sz) * int(cnt)
+        ram_lines = [
+            ln.strip() for ln in comp_text.splitlines()
+            if re.search(r"[0-9]{1,4}\s*GB\s*(?:de\s+)?(?:Appliance\s+)?(?:RDIMM|LRDIMM|UDIMM|DDR[45])", ln, re.IGNORECASE)
+        ]
+        if ram_lines:
+            rln = ram_lines[0]
+            mem_sz_m = re.search(r"([0-9]{1,4})\s*GB\b", rln, re.IGNORECASE)
+            sz = int(mem_sz_m.group(1)) if mem_sz_m else 64
+            spd_m = re.search(r"([0-9]{4})\s*MT/s", rln, re.IGNORECASE) or re.search(r"([0-9]{4})\s*MT/s", comp_text, re.IGNORECASE)
+            spd = spd_m.group(1) if spd_m else "5600"
+            m_cnt = (
+                re.search(r"^\s*([0-9]{1,3})\s*[x×]\b", rln)
+                or re.search(r"\b([0-9]{1,3})\s*[x×]\s*" + str(sz) + r"\s*GB", rln, re.IGNORECASE)
+                or re.search(r"^\s*([0-9]{1,3})\s+(?=" + str(sz) + r"\s*GB)", rln, re.IGNORECASE)
+                or re.search(r"\s([0-9]{1,3})\s*$", re.sub(r"\[[^\]]+\]|\$\s*[0-9.,]+", "", rln).strip())
+            )
+            cnt = int(m_cnt.group(1)) if (m_cnt and 1 <= int(m_cnt.group(1)) <= 64) else 1
+            tot = sz * cnt
+            ddr_gen = "DDR4" if int(spd) < 4000 else "DDR5"
             if is_en:
-                bullets.append(f"• Memory: {tot} GB DDR5 RDIMM @ {spd} MT/s ({cnt}× {sz} GB)")
+                bullets.append(f"• Memory: {tot} GB {ddr_gen} RDIMM @ {spd} MT/s ({cnt}× {sz} GB)")
             else:
-                bullets.append(f"• Memoria RAM: {tot} GB DDR5 RDIMM a {spd} MT/s ({cnt} módulos de {sz} GB)")
+                bullets.append(f"• Memoria RAM: {tot} GB {ddr_gen} RDIMM a {spd} MT/s ({cnt} módulos de {sz} GB)")
 
     # 3. GPUs
     if "RTX PRO 6000" in comp_text or "RTX 6000" in comp_text:
@@ -491,53 +884,404 @@ def _synthesize_dell_server_specs(comp_text: str, is_en: bool = False) -> str:
             bullets.append("• GPU Acceleration: 4× NVIDIA RTX PRO 6000 Blackwell Server Edition PCIe (96 GB GDDR7 per GPU, with 600W CEM cables)")
         else:
             bullets.append("• Aceleración Gráfica: 4× NVIDIA RTX PRO 6000 Blackwell Server Edition PCIe (96 GB GDDR7 por GPU, con cables CEM de 600W)")
-    elif "GPU" in comp_text:
-        gpu_matches = re.findall(r"NVIDIA\s+[A-Za-z0-9\s\-]+(?:PCIe|SXM[0-9]?)", comp_text)
+    elif "GPU" in comp_text or "NVIDIA" in comp_text:
+        gpu_matches = re.findall(r"(?:(\d{1,2})\s*[x×]\s*)?(NVIDIA\s+(?:L40S|L4|H100|H200|B200|A100|A16|T4|RTX)[^\n\|;\[\]]{0,55})", comp_text, re.IGNORECASE)
         if gpu_matches:
+            g_q, g_nm = gpu_matches[0]
             lbl = "GPU Acceleration" if is_en else "Aceleración Gráfica"
-            bullets.append(f"• {lbl}: {gpu_matches[0].strip()}")
+            bullets.append(f"• {lbl}: {(g_q + '× ') if g_q else ''}{g_nm.strip()}")
 
-    # 4. Almacenamiento Primario y de Arranque
+    # 4. Almacenamiento Primario, RAID y Arranque
     if "7,68 TB" in comp_text or "7.68 TB" in comp_text:
+        m_drv = re.search(r"(\d{1,2})\s*[x×]?\s*[^\n]*?7[.,]68\s*TB", comp_text, re.IGNORECASE)
+        dc = f"{m_drv.group(1)}× " if m_drv else ""
         if is_en:
-            bullets.append("• Primary & Boot Storage: 8× NVMe Read Intensive 7.68 TB E3.s Gen 5 SSDs (61.44 TB raw high-speed NVMe storage) + BOSS-N1 controller (2× 480 GB M.2 NVMe RAID 1)")
+            bullets.append(f"• Storage: {dc}NVMe Read Intensive 7.68 TB SSDs" + (" + BOSS-N1 RAID 1" if "BOSS" in comp_text else ""))
         else:
-            bullets.append("• Almacenamiento Primario y Arranque: 8× SSD NVMe Read Intensive 7.68 TB E3.s Gen 5 (61.44 TB brutos NVMe de ultrabaja latencia) + Tarjeta BOSS-N1 (2× SSD M.2 480 GB RAID 1 espejo)")
-    elif "BOSS" in comp_text:
-        boss_m = re.search(r"BOSS[^\n]+", comp_text)
-        if boss_m:
-            lbl = "Boot Storage" if is_en else "Almacenamiento de Arranque"
-            bullets.append(f"• {lbl}: {boss_m.group(0).strip()}")
+            bullets.append(f"• Almacenamiento: {dc}SSD NVMe Read Intensive 7.68 TB" + (" + Controladora BOSS-N1 RAID 1" if "BOSS" in comp_text else ""))
+    else:
+        drv_lines = [
+            ln.strip() for ln in comp_text.splitlines()
+            if "boss" not in ln.lower()
+            and "no hard drive" not in ln.lower()
+            and re.search(r"(?:[0-9]+(?:[.,][0-9]+)?\s*(?:TB|GB)\s+(?:Enterprise\s+)?(?:NVMe|SSD|SAS|SATA|Hot-Plug)|(?:NVMe|SAS|SATA)\s+[0-9]+(?:[.,][0-9]+)?\s*(?:TB|GB))", ln, re.IGNORECASE)
+        ]
+        perc_m = re.search(r"(PERC\s+H[0-9]{3,4}[A-Za-z]?)", comp_text, re.IGNORECASE)
+        if drv_lines or perc_m or "BOSS" in comp_text:
+            parts_st = []
+            for dln in drv_lines[:2]:
+                d_qty_m = re.search(r"^\s*(\d{1,3})\s*[x×]\b|\b(\d{1,3})\s*[x×]\s*[0-9]+(?:[.,][0-9]+)?\s*(?:TB|GB)", dln, re.IGNORECASE)
+                d_nm_m = re.search(r"([0-9]+(?:[.,][0-9]+)?\s*(?:TB|GB)[^\n\|;\[\]]{0,52})", dln, re.IGNORECASE)
+                if d_nm_m:
+                    dq = (d_qty_m.group(1) or d_qty_m.group(2)) if d_qty_m else ""
+                    d_nm_c = re.sub(r"\s+[0-9]{1,2}$", "", d_nm_m.group(1).strip()).strip()
+                    parts_st.append(f"{dq + '× ' if dq else ''}{d_nm_c}")
+            if perc_m:
+                parts_st.append(perc_m.group(1).upper())
+            if "BOSS" in comp_text:
+                parts_st.append("BOSS-N1 M.2 RAID 1")
+            if parts_st:
+                lbl = "Storage & RAID" if is_en else "Almacenamiento y RAID"
+                bullets.append(f"• {lbl}: {' + '.join(parts_st)}")
 
     # 5. Red
-    if "Broadcom 57608" in comp_text or "ConnectX-6" in comp_text:
-        if is_en:
-            bullets.append("• Networking: 1× OCP 3.0 Broadcom 57608 Quad-Port 25 GbE + 2× Broadcom 57608 Dual-Port 100 GbE QSFP56 + 2× NVIDIA ConnectX-6 DX Dual-Port 100 GbE + 8× QSFP28 100 GbE SR4 Optics")
-        else:
-            bullets.append("• Conectividad de Red: 1× OCP 3.0 Broadcom 57608 Quad-Port 25 GbE + 2× Broadcom 57608 Dual-Port 100 GbE QSFP56 + 2× NVIDIA ConnectX-6 DX Dual-Port 100 GbE + 8× Transceptores Ópticos QSFP28 100 GbE SR4")
+    if "Broadcom 57608" in comp_text or "ConnectX-6" in comp_text or any(k in comp_text.lower() for k in ("ocp 3.0", "25gbe", "100gbe", "sfp28", "10gbe")):
+        nics = re.findall(r"((?:Broadcom|Intel|NVIDIA\s+ConnectX|Mellanox)[^\n\|;\[\]]{5,60}(?:25GbE|100GbE|10GbE|SFP28|QSFP\d*|OCP\s*3\.0)[^\n\|;\[\]]{0,25})", comp_text, re.IGNORECASE)
+        if nics:
+            lbl = "Networking" if is_en else "Conectividad de Red"
+            bullets.append(f"• {lbl}: " + " + ".join(dict.fromkeys(n.strip()[:65] for n in nics[:3])))
 
     # 6. Energía y Chasis
-    if "Titanium" in comp_text or "3200 W" in comp_text:
-        if is_en:
-            bullets.append("• Power & Chassis: 4U 8-GPU chassis, 8× 3200W Titanium hot-plug redundant power supplies (4+4), ReadyRails sliding rails and security bezel")
-        else:
-            bullets.append("• Energía y Chasis: Chasis 4U para 8 GPUs, 8× fuentes redundantes Titanium 3200W hot-plug (4+4), rieles ReadyRails y bisel de seguridad")
+    if any(k in comp_text.lower() for k in ("titanium", "platinum", "3200 w", "power supply", "fuente", "readyrails", "hot-plug")):
+        psu_m = re.search(r"((?:Dual|Octo|Single|Redundant)[^\n\|;\[\]]{0,55}(?:Titanium|Platinum|\d{3,4}\s*W\b|Power\s+Supply)[^\n\|;\[\]]{0,25})", comp_text, re.IGNORECASE)
+        if psu_m:
+            lbl = "Power & Rack" if is_en else "Energía y Chasis"
+            psu_clean = re.sub(r"^\s*\d+[x×]\s*", "", psu_m.group(1).strip())
+            extra_r = " + ReadyRails" if "readyrail" in comp_text.lower() else ""
+            bullets.append(f"• {lbl}: {psu_clean}{extra_r}")
 
     # 7. Gestión y Sistema Operativo
-    if "iDRAC" in comp_text or "Ubuntu" in comp_text:
-        if is_en:
-            bullets.append("• Management & Security: iDRAC10 Datacenter 17G + OpenManage Enterprise Advanced Plus + Secure Enterprise Key Manager 3.0 + Ubuntu Server x64 (5-Year Premium Support)")
-        else:
-            bullets.append("• Gestión y Seguridad: iDRAC10 Datacenter 17G, OpenManage Enterprise Advanced Plus, Secure Enterprise Key Manager 3.0 y Ubuntu Server x64 (5 años soporte Premium)")
+    if "iDRAC" in comp_text or "Ubuntu" in comp_text or "VMware" in comp_text or "Red Hat" in comp_text or "Windows Server" in comp_text:
+        mg = []
+        id_m = re.search(r"(iDRAC\s*(?:9|10)\s*(?:Datacenter|Enterprise)?)", comp_text, re.IGNORECASE)
+        if id_m:
+            mg.append(id_m.group(1).strip())
+        os_m = re.search(r"(Ubuntu\s+Server[^\n\|;\[\]]{0,35}|Windows\s+Server[^\n\|;\[\]]{0,35}|VMware\s+vSphere[^\n\|;\[\]]{0,35}|Red\s+Hat[^\n\|;\[\]]{0,35})", comp_text, re.IGNORECASE)
+        if os_m:
+            mg.append(os_m.group(1).strip())
+        if mg:
+            lbl = "Management & OS" if is_en else "Gestión y SO"
+            bullets.append(f"• {lbl}: {' + '.join(mg)}")
 
     # 8. Garantía y Servicios
     if "ProSupport" in comp_text or "ProDeploy" in comp_text:
-        if is_en:
-            bullets.append("• Warranty & Deployment: 4-Year Dell ProSupport Plus Mission Critical 7×24 (4-Hour Onsite Response) + ProDeploy Plus PowerEdge XE Series deployment service")
-        else:
-            bullets.append("• Garantía y Servicios: 4 años Dell ProSupport Plus Mission Critical 7×24 (en sitio en 4 horas) + Servicio de despliegue ProDeploy Plus PowerEdge XE Series")
+        ps_m = re.search(r"(\d+\s*(?:Years?|Años?)\s*ProSupport[^\n\|;\[\]]{0,55}|ProSupport[^\n\|;\[\]]{0,55})", comp_text, re.IGNORECASE)
+        pd_m = re.search(r"(ProDeploy[^\n\|;\[\]]{0,55})", comp_text, re.IGNORECASE)
+        srv_p = [m.group(1).strip() for m in (ps_m, pd_m) if m]
+        if srv_p:
+            lbl = "Warranty & Services" if is_en else "Garantía y Servicios"
+            bullets.append(f"• {lbl}: {' + '.join(srv_p)}")
 
     return "\n".join(bullets)
+
+
+_NON_SERVER_ANCHOR_RE = re.compile(
+    r"\b(?:powerstore|powervault|powerscale|powerprotect|powerswitch|catalyst|nexus|fortigate|"
+    r"switch|router|firewall|ups|apc|no[\-\s]*break|monitor|laptop|latitude|optiplex|"
+    r"workstation|impresora|printer|scanner|esc[aá]ner|c[aá]mara|camera|irisity|genetec|milestone|veeam)\b",
+    re.IGNORECASE,
+)
+
+_SERVER_COMPONENT_SUBLINE_RE = re.compile(
+    r"\b(?:rail|readyrail|bezel|riser|cable|cord|power\s+supply|psu\b|prosupport|prodeploy|"
+    r"onsite|warranty|garant[ií]a|heatsink|thermal|tpm\b|trusted\s+platform|idrac|boss-|perc\b|"
+    r"rdimm|lrdimm|udimm|ddr[45]|dimm\b|nvme|ssd\b|hdd\b|hard\s+drive|xeon|epyc|processor|"
+    r"procesador|broadcom|mellanox|connectx|nic\b|adapter|motherboard|tarjeta\s+madre|fan\b|"
+    r"shroud|os\s+media|system\s+doc|regulatory|eccn|shipping|cma\b|backplane)\b",
+    re.IGNORECASE,
+)
+
+_DELL_COMPONENT_SKU_PREFIX_RE = re.compile(
+    r"^(?:321|325|329|330|338|340|343|350|370|379|384|385|400|403|405|412|450|461|470|490|540|555|610|618|619|634|750|770|800|812|865|891)-[A-Z0-9]{3,}",
+    re.IGNORECASE,
+)
+
+
+def _is_server_anchor_text(desc: str, sku: str = "") -> bool:
+    """Detecta si una partida representa el chasis/base principal de un servidor físico."""
+    head = str(desc or "").splitlines()[0].strip()
+    d = head.lower()
+    s = str(sku or "").strip().upper()
+    if not d:
+        return False
+    if _NON_SERVER_ANCHOR_RE.search(d):
+        return False
+    is_srv_model = bool(
+        re.search(
+            r"\b(?:poweredge|proliant|thinksystem|ucs\s*[cb]\d+|servidor|xe\d{4}|mx\d{3}c?|hs\d{4}|c6\d{3})\b",
+            d,
+        )
+        or (
+            re.search(r"\bserver\b", d)
+            and not re.search(
+                r"\b(?:windows\s+server|ubuntu\s+server|sql\s+server|server\s+edition|server\s+cal|license|licencia)\b",
+                d,
+            )
+        )
+    )
+    if not is_srv_model:
+        return False
+    has_base_flag = bool(re.search(r"\b(?:server\s+base|base|chasis\s+base)\b", d)) or s.startswith("210-")
+    if has_base_flag:
+        return True
+    if _SERVER_COMPONENT_SUBLINE_RE.search(d):
+        return False
+    return True
+
+
+def _is_server_component_item(it: Dict[str, Any], anchor_it: Dict[str, Any]) -> bool:
+    """Indica si una partida desglosada con o sin costo pertenece al servidor abierto `anchor_it`."""
+    desc = str(it.get("description") or "").strip()
+    head = desc.splitlines()[0].strip()
+    d = head.lower()
+    s = str(it.get("part_number") or "").strip().upper()
+    if not d:
+        return False
+    if _is_server_anchor_text(desc, s):
+        return False
+    if s.startswith("210-") or _NON_SERVER_ANCHOR_RE.search(d):
+        return False
+
+    # No mezclar monedas distintas si ambos tienen precio no nulo
+    a_usd = float(anchor_it.get("base_cost_usd") or 0.0)
+    a_mxn = float(anchor_it.get("base_cost_mxn") or 0.0)
+    i_usd = float(it.get("base_cost_usd") or 0.0)
+    i_mxn = float(it.get("base_cost_mxn") or 0.0)
+    if (a_usd > 0 and i_mxn > 0 and i_usd == 0) or (a_mxn > 0 and i_usd > 0 and i_mxn == 0):
+        return False
+
+    # Respetar servicios de implementación en sitio/viáticos de MTnet fuera del servidor OEM
+    if str(it.get("cost_type") or "") in ("MT Service", "Travel Expenses", "Inst. Specialized", "Inst. Conduit", "Inst. SCS"):
+        if not any(k in d for k in ("prosupport", "prodeploy", "warranty", "garant")):
+            return False
+
+    if _DELL_COMPONENT_SKU_PREFIX_RE.match(s):
+        return True
+
+    return bool(
+        re.search(
+            r"\b(?:xeon|epyc|processor|additional\s+processor|procesador|heatsink|thermal|"
+            r"rdimm|lrdimm|udimm|ddr[45]|dimm|memory\s+(?:capacity|config|dimm)|memoria\s+ram|"
+            r"nvme|enterprise\s+ssd|sas\b|sata\b|hard\s+drive|hdd|ssd|u\.[23]|e3\.s|m\.2|perc\b|hba\b|boss|boot\s+optimized|raid|backplane|"
+            r"nvidia|rtx|tesla|l40?s?|h100|h200|a100|gpu|riser|pcie\s+riser|chassis|chasis|bezel|tpm|trusted\s+platform|readyrails|rack\s+rails|rails|cma|fan\b|"
+            r"ocp\b|broadcom|mellanox|connectx|x710|e810|qlogic|emulex|25gbe|10gbe|100gbe|sfp28|qsfp|network\s+daughter|network\s+adapter|adapter|nic\b|"
+            r"power\s+supply|psu\b|titanium|platinum|fuente\s+de\s+poder|power\s+cord|cable\s+de\s+alimentaci[oó]n|c13|c19|"
+            r"idrac|openmanage|bmc|ubuntu\s+server|windows\s+server|red\s+hat|rhel|vmware\s+esxi|os\s+media|system\s+doc|regulatory|eccn|shipping|"
+            r"prosupport|prodeploy|next\s+business\s+day|4[\-\s]?hour|mission\s+critical|onsite\s+service|kyhd|keep\s+your\s+hard\s+drive|garant[ií]a|warranty|"
+            r"base\b)\b",
+            d,
+        )
+    )
+
+
+def _extract_server_base_title(desc: str, is_en: bool = False) -> str:
+    """Construye el título ejecutivo limpio de la base del servidor consolidado."""
+    head = str(desc or "").splitlines()[0].strip()
+    head = re.sub(r"^(?:[0-9]{1,2}\.[0-9]{1,2}\.?|[0-9]{1,2}\.)\s*", "", head).strip()
+    head = re.sub(r"\[[^\]]+\]", "", head).strip(" -–|,:")
+    head = re.sub(r"\b(?:server\s+base|chasis\s+base|configuraci[oó]n\s+base)\b", "", head, flags=re.IGNORECASE).strip(" -–|,:")
+    head = re.sub(r"\s{2,}", " ", head).strip()
+    if "poweredge" in head.lower() and not head.lower().startswith(("servidor", "dell", "server")):
+        return f"Server Dell {head}" if is_en else f"Servidor Dell {head}"
+    return head or ("Server Dell PowerEdge" if is_en else "Servidor Dell PowerEdge")
+
+
+def _reconcile_sub_costs(sub_costs: List[Dict[str, Any]], target_total: float) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Normaliza montos a 2 decimales ajustando centavos al mayor componente y genera fórmula Excel =a+b+..."""
+    clean_subs = [
+        {"label": str(sc.get("label") or "Componente").strip()[:65], "amount": round(float(sc.get("amount") or 0.0), 2)}
+        for sc in sub_costs
+        if float(sc.get("amount") or 0.0) > 0
+    ]
+    if not clean_subs:
+        return [], None
+    sum_s = round(sum(c["amount"] for c in clean_subs), 2)
+    diff = round(target_total - sum_s, 2)
+    if 0.0 < abs(diff) <= max(1.0, target_total * 0.01):
+        max_i = max(range(len(clean_subs)), key=lambda idx: clean_subs[idx]["amount"])
+        clean_subs[max_i]["amount"] = round(clean_subs[max_i]["amount"] + diff, 2)
+    formula = ("=" + "+".join(f"{c['amount']:.2f}" for c in clean_subs)) if len(clean_subs) > 1 else None
+    return clean_subs, formula
+
+
+def _consolidate_itemized_server_groups(items: List[Dict[str, Any]], is_en: bool = False) -> List[Dict[str, Any]]:
+    """
+    Si una cotización viene desglosada renglón por renglón para un servidor (ej. Dell PowerEdge con
+    Base, CPU, RAM, discos, NIC, PSU, iDRAC y ProSupport en partidas separadas con costo propio):
+    - Consolida todo el bloque bajo 1 sola partida de servidor.
+    - Calcula el costo proporcional por servidor de cada componente, lo guarda en sub_costs_usd / sub_costs_mxn
+      con fórmula (=c1+c2+...) y actualiza base_cost_usd / base_cost_mxn exacto.
+    - Genera el resumen ejecutivo de la base + viñetas técnicas (_synthesize_dell_server_specs).
+    """
+    if not items or len(items) < 2:
+        return items
+
+    groups: List[Tuple[bool, List[Dict[str, Any]]]] = []
+    active_srv: Optional[List[Dict[str, Any]]] = None
+
+    for it in items:
+        desc = str(it.get("description") or "")
+        sku = str(it.get("part_number") or "")
+        if _is_server_anchor_text(desc, sku):
+            if active_srv is not None:
+                groups.append((True, active_srv))
+            active_srv = [it]
+        elif active_srv is not None and _is_server_component_item(it, active_srv[0]):
+            active_srv.append(it)
+        else:
+            if active_srv is not None:
+                groups.append((True, active_srv))
+                active_srv = None
+            groups.append((False, [it]))
+
+    if active_srv is not None:
+        groups.append((True, active_srv))
+
+    consolidated: List[Dict[str, Any]] = []
+    for is_srv, grp in groups:
+        if not is_srv or len(grp) == 1:
+            consolidated.extend(grp)
+            continue
+
+        anchor = dict(grp[0])
+        srv_qty = max(1.0, float(anchor.get("qty") or 1.0))
+        a_usd = float(anchor.get("base_cost_usd") or 0.0)
+        a_mxn = float(anchor.get("base_cost_mxn") or 0.0)
+
+        # Si la cabecera venía en $0 y cant=1 pero el Base/ProSupport interno indica cantidad real de nodos
+        if a_usd == 0 and a_mxn == 0 and srv_qty == 1.0:
+            for c_it in grp[1:]:
+                cd_l = str(c_it.get("description") or "").lower()
+                cq_c = float(c_it.get("qty") or 1.0)
+                if cq_c > 1 and any(k in cd_l for k in ("base", "chassis", "idrac", "prosupport")):
+                    srv_qty = cq_c
+                    anchor["qty"] = srv_qty
+                    break
+
+        tot_usd_raw = sum(float(it.get("qty") or 1.0) * float(it.get("base_cost_usd") or 0.0) for it in grp)
+        tot_mxn_raw = sum(float(it.get("qty") or 1.0) * float(it.get("base_cost_mxn") or 0.0) for it in grp)
+        use_usd = tot_usd_raw > 0 and tot_mxn_raw <= 0
+
+        sub_costs: List[Dict[str, Any]] = []
+        synth_lines: List[str] = []
+        pns_seen: List[str] = []
+        base_210_sku = ""
+
+        for idx_g, it in enumerate(grp):
+            raw_d = str(it.get("description") or "").strip()
+            pn = str(it.get("part_number") or "").strip()
+            if pn and pn.upper() not in ("S/N", "N/A") and not pn.upper().startswith("SKU-"):
+                pns_seen.append(pn)
+                if pn.upper().startswith("210-") and not base_210_sku:
+                    base_210_sku = pn
+
+            c_qty = max(1.0, float(it.get("qty") or 1.0))
+            per_srv_qty = c_qty / srv_qty
+            if abs(per_srv_qty - round(per_srv_qty)) < 0.01 and round(per_srv_qty) >= 1:
+                qi = int(round(per_srv_qty))
+                q_pref = f"{qi}x " if qi > 1 else ""
+            else:
+                q_pref = f"{per_srv_qty:g}x "
+
+            for ln in raw_d.splitlines():
+                ln_c = ln.strip(" -•*")
+                if ln_c:
+                    synth_lines.append(f"{q_pref}{ln_c}" if ln == raw_d.splitlines()[0] else ln_c)
+
+            u_cost = float(it.get("base_cost_usd") or 0.0) if use_usd else float(it.get("base_cost_mxn") or 0.0)
+            if u_cost > 0:
+                # Respetar sub_costs previos si ya venía compuesto (y ajustar por relación de cantidad)
+                existing_subs = it.get("sub_costs_usd" if use_usd else "sub_costs_mxn") or []
+                if len(existing_subs) > 1 and abs(sum(float(sc.get("amount") or 0) for sc in existing_subs) - u_cost) < 1.0:
+                    scale_q = c_qty / srv_qty
+                    for sc in existing_subs:
+                        amt_s = float(sc.get("amount") or 0.0) * scale_q
+                        if amt_s > 0:
+                            sub_costs.append({"label": str(sc.get("label") or "Componente")[:60], "amount": round(amt_s, 2)})
+                else:
+                    per_srv_c = (c_qty * u_cost) / srv_qty
+                    head_ln = raw_d.splitlines()[0].strip()
+                    lbl = f"{q_pref}{head_ln}"[:62]
+                    sub_costs.append({"label": lbl, "amount": round(per_srv_c, 2)})
+
+        exact_unit_total = round((tot_usd_raw if use_usd else tot_mxn_raw) / srv_qty, 2)
+        clean_subs, formula_str = _reconcile_sub_costs(sub_costs, exact_unit_total)
+        if not clean_subs and exact_unit_total > 0:
+            clean_subs = [{"label": _extract_server_base_title(anchor.get("description", ""), is_en=is_en)[:55], "amount": exact_unit_total}]
+            formula_str = None
+
+        base_title = _extract_server_base_title(anchor.get("description", ""), is_en=is_en)
+        synth_bullets = _synthesize_dell_server_specs("\n".join(synth_lines), is_en=is_en)
+        anchor_pn = str(anchor.get("part_number") or "").strip()
+        if not base_210_sku:
+            m_210 = re.search(r"\b(210-[A-Z0-9]{4,6})\b", "\n".join(synth_lines), re.IGNORECASE)
+            if m_210:
+                base_210_sku = m_210.group(1).upper()
+        if base_210_sku:
+            chosen_pn = base_210_sku
+            base_title = re.sub(rf"\b{re.escape(base_210_sku)}\b", "", base_title, flags=re.IGNORECASE).strip(" -–|,:")
+            base_title = re.sub(r"\s{2,}", " ", base_title)
+        elif anchor_pn and anchor_pn.upper() not in ("S/N", "N/A") and not anchor_pn.upper().startswith("SKU-"):
+            chosen_pn = anchor_pn
+        elif pns_seen:
+            chosen_pn = pns_seen[0]
+        else:
+            chosen_pn = _extract_sku_from_block(base_title, [], "", len(consolidated) + 1)
+
+        if synth_bullets and len(synth_bullets.splitlines()) >= 2:
+            full_desc = f"{base_title}\n{synth_bullets}"
+        else:
+            fallback_specs = []
+            for it in grp[1:]:
+                fl = str(it.get("description") or "").splitlines()[0].strip()
+                if fl and fl not in fallback_specs:
+                    fallback_specs.append(fl)
+            full_desc = base_title + ("\n" + "\n".join(f"- {s}" for s in fallback_specs[:12]) if fallback_specs else "")
+
+        anchor["vendor"] = "Dell" if ("dell" in base_title.lower() or "poweredge" in base_title.lower() or base_210_sku) else anchor.get("vendor", "Proveedor")
+        anchor["description"] = full_desc
+        anchor["part_number"] = chosen_pn
+        anchor["qty"] = srv_qty
+        anchor["unit"] = "equipo" if str(anchor.get("unit") or "").lower() in ("", "pza", "unit", "ea") else anchor["unit"]
+        anchor["cost_type"] = "Material"
+        if use_usd:
+            anchor["base_cost_usd"] = exact_unit_total
+            anchor["base_cost_usd_formula"] = formula_str
+            anchor["sub_costs_usd"] = clean_subs
+            anchor["base_cost_mxn"] = 0.0
+            anchor["base_cost_mxn_formula"] = None
+            anchor["sub_costs_mxn"] = [{"label": "Costo Base MXN", "amount": 0.0}]
+        else:
+            anchor["base_cost_mxn"] = exact_unit_total
+            anchor["base_cost_mxn_formula"] = formula_str
+            anchor["sub_costs_mxn"] = clean_subs
+            anchor["base_cost_usd"] = 0.0
+            anchor["base_cost_usd_formula"] = None
+            anchor["sub_costs_usd"] = [{"label": "Costo Base USD", "amount": 0.0}]
+        consolidated.append(anchor)
+
+    for idx_c, it in enumerate(consolidated, start=1):
+        it["code"] = f"1.{idx_c}"
+    return consolidated
+
+
+def _scale_item_discount(it: Dict[str, Any], disc_factor: float, osc_discount_pct: float) -> None:
+    """Aplica descuento proporcional a costos base y preserva el desglose multi-componente en sub_costs y fórmula."""
+    if float(it.get("base_cost_usd") or 0) > 0:
+        new_base_u = round(float(it["base_cost_usd"]) * disc_factor, 4)
+        it["base_cost_usd"] = new_base_u
+        orig_subs_u = [sc for sc in (it.get("sub_costs_usd") or []) if float(sc.get("amount") or 0) > 0]
+        if len(orig_subs_u) > 1:
+            scaled_u = [{"label": sc.get("label") or "Componente", "amount": round(float(sc["amount"]) * disc_factor, 2)} for sc in orig_subs_u]
+            clean_u, form_u = _reconcile_sub_costs(scaled_u, round(new_base_u, 2))
+            it["sub_costs_usd"] = clean_u
+            it["base_cost_usd_formula"] = form_u
+        else:
+            it["base_cost_usd_formula"] = None
+            it["sub_costs_usd"] = [{"label": f"Importado (-{osc_discount_pct:g}% desc.)", "amount": new_base_u}]
+
+    if float(it.get("base_cost_mxn") or 0) > 0:
+        new_base_m = round(float(it["base_cost_mxn"]) * disc_factor, 4)
+        it["base_cost_mxn"] = new_base_m
+        orig_subs_m = [sc for sc in (it.get("sub_costs_mxn") or []) if float(sc.get("amount") or 0) > 0]
+        if len(orig_subs_m) > 1:
+            scaled_m = [{"label": sc.get("label") or "Componente", "amount": round(float(sc["amount"]) * disc_factor, 2)} for sc in orig_subs_m]
+            clean_m, form_m = _reconcile_sub_costs(scaled_m, round(new_base_m, 2))
+            it["sub_costs_mxn"] = clean_m
+            it["base_cost_mxn_formula"] = form_m
+        else:
+            it["base_cost_mxn_formula"] = None
+            it["sub_costs_mxn"] = [{"label": f"Importado (-{osc_discount_pct:g}% desc.)", "amount": new_base_m}]
 
 
 def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_en: bool = False) -> Optional[Dict[str, Any]]:
@@ -551,10 +1295,11 @@ def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_e
     - Evita crear partidas fantasmas a partir de direcciones postales de Ciudad Juárez, RFC o números sueltos.
     """
     low_text = text.lower()
-    is_dell_xe_server = any(k in low_text for k in [
-        "xe7745", "nvidia ai enterprise", "731-ai7007", "chasis xe"
-    ]) and any(k in low_text for k in ["propuesta de dell", "dell inc", "poweredge"])
-    if not is_dell_xe_server:
+    is_dell_quote = any(k in low_text for k in [
+        "propuesta de dell", "dell inc", "dell technologies", "dell mexico", "dell emc",
+        "xe7745", "nvidia ai enterprise", "731-ai7007", "chasis xe", "poweredge", "powerstore",
+    ]) and bool(re.search(r"^[0-9]{1,2}\.\s+", text, re.MULTILINE)) and bool(re.search(r"\$[0-9,]+\.[0-9]{2}", text))
+    if not is_dell_quote:
         return None
 
     # 1. Metadata
@@ -647,7 +1392,7 @@ def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_e
         sku = skus_in_parens[idx] if idx < len(skus_in_parens) else f"SKU-{idx+1:02d}"
         d_lower = r_it["desc"].lower()
 
-        if "poweredge" in d_lower or "xe7745" in d_lower or "servidor" in d_lower:
+        if ("poweredge" in d_lower or "xe7745" in d_lower or "servidor" in d_lower) and ("xe7745" in d_lower or "xe7745" in low_text):
             vendor = "Dell"
             sku = sku if sku != f"SKU-{idx+1:02d}" else "210-BNYH"
             synth_bullets = _synthesize_dell_server_specs(comp_section or text, is_en=is_en)
@@ -661,6 +1406,12 @@ def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_e
                     "Servidor Dell PowerEdge XE7745 para Inteligencia Artificial y Cómputo de Alto Rendimiento (HPC):\n"
                     + synth_bullets
                 )
+            unit = "pza"
+        elif "poweredge" in d_lower or "powerstore" in d_lower or "powerswitch" in d_lower or "servidor" in d_lower:
+            vendor = "Dell"
+            synth_bullets = _synthesize_dell_server_specs(comp_section or text, is_en=is_en)
+            clean_head = re.sub(r"\s*\([A-Z0-9\-]+\)\s*", " ", r_it["desc"]).strip()
+            desc = f"{clean_head}\n{synth_bullets}".strip() if synth_bullets else clean_head
             unit = "pza"
         elif "business critical" in d_lower or "731-ai7007" in d_lower:
             vendor = "Dell / NVIDIA"
@@ -696,11 +1447,13 @@ def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_e
             "cost_type": "Material",
             "base_cost_usd": 0.0 if detected_curr == "MXN" else r_it["unit_price"],
             "base_cost_mxn": r_it["unit_price"] if detected_curr == "MXN" else 0.0,
+            "sub_costs_usd": [{"label": "Costo Base USD", "amount": 0.0 if detected_curr == "MXN" else r_it["unit_price"]}],
             "sub_costs_mxn": [{"label": "Costo Base", "amount": r_it["unit_price"] if detected_curr == "MXN" else 0.0}],
             "gp_var": 0.0,
             "cost_var": 0.0,
         })
 
+    items = _consolidate_itemized_server_groups(items, is_en=is_en)
     return {
         "items": items,
         "metadata": meta,
@@ -709,14 +1462,197 @@ def _parse_dell_structured_quote(text: str, default_currency: str = "AUTO", is_e
     }
 
 
+def _extract_quote_from_media_parts(
+    media_parts: List[Dict[str, Any]],
+    filename: str,
+    default_currency: str = "AUTO",
+    is_en: bool = False,
+    source_label: str = "Imagen de Proveedor IA",
+    context_text: str = "",
+) -> Dict[str, Any]:
+    """Extrae partidas comerciales desde imágenes o páginas renderizadas mediante Gemini Vision."""
+    if not media_parts:
+        return {
+            "items": [],
+            "metadata": {},
+            "detected_currency": default_currency if default_currency in ("USD", "MXN") else "USD",
+            "source_type": source_label,
+        }
+
+    sys_inst = (
+        "Eres un ingeniero de costos y preventa de MTnet Services. Analiza estas imágenes/páginas de cotización "
+        "y extrae EXCLUSIVAMENTE las partidas comerciales visibles con precios reales.\n"
+        "REGLAS CRÍTICAS:\n"
+        "0. PROHIBICIÓN DE ALUCINAR: Si las imágenes no muestran partidas ni precios legibles, devuelve 'items': []. "
+        "NUNCA inventes equipos, marcas ni códigos.\n"
+        "1. Si existen columnas de Precio de Lista (MSRP / List Price) y Precio Unitario / Neto con descuento "
+        "(Unit Price / Net Price), usa el Precio Unitario / Neto real en 'unit_cost' (NO el precio de lista sin descuento).\n"
+        "2. Si la imagen muestra un servidor desglosado en componentes con costos individuales (Base, Xeon/EPYC, RAM, "
+        "discos NVMe/SSD, fuentes, iDRAC, ProSupport), extrae cada renglón con su cantidad y unit_cost exacto "
+        "(o si prefieres consolidarlo, conserva todos los SKUs y suma sus costos).\n"
+        "3. NUNCA pongas porcentajes de descuento del fabricante/distribuidor (ej. '35% desc', '20% off') en 'description'; "
+        "aplícalos al costo numérico y deja en 'description' solo la descripción técnica.\n"
+        "Devuelve JSON válido con esquema: "
+        "{'detected_currency': 'USD'|'MXN', 'metadata': {'company': str, 'project': str, 'quote_id': str}, "
+        "'items': [{'vendor': str, 'description': str, 'part_number': str, 'qty': float, 'unit': str, "
+        "'cost_type': 'Material'|'MT Service'|'Inst. Specialized'|'Inst. SCS'|'Travel Expenses'|'Additional Expenses', "
+        "'unit_cost': float}]}"
+    )
+    prompt_user = f"Archivo: {filename}. Moneda sugerida: {default_currency}. Extrae todas las partidas comerciales visibles."
+    if context_text and context_text.strip():
+        prompt_user += f"\n\nTexto auxiliar extraído del documento:\n{context_text[:4000]}"
+
+    ai_res = _call_gemini_json(sys_inst, prompt_user, media_parts=media_parts) or {}
+    det_curr = str(ai_res.get("detected_currency") or (default_currency if default_currency in ("USD", "MXN") else "USD")).upper()
+    if det_curr not in ("USD", "MXN"):
+        det_curr = "USD"
+    out_items: List[Dict[str, Any]] = []
+    for raw_it in ai_res.get("items") or []:
+        if not isinstance(raw_it, dict):
+            continue
+        qty_v = _clean_number(raw_it.get("qty")) or 1.0
+        uc_v = round(_clean_number(raw_it.get("unit_cost")), 2)
+        if qty_v <= 0 or uc_v <= 0:
+            continue
+        desc_v = str(raw_it.get("description") or "").strip()
+        if not desc_v:
+            continue
+        vendor_v = str(raw_it.get("vendor") or "").strip()
+        if not vendor_v or vendor_v.lower() in ("proveedor", "n/a"):
+            vendor_v = _infer_vendor_from_text(desc_v)
+        out_items.append({
+            "section": 1,
+            "code": f"1.{len(out_items) + 1}",
+            "vendor": vendor_v,
+            "description": desc_v,
+            "part_number": str(raw_it.get("part_number") or "S/N").strip(),
+            "qty": qty_v,
+            "unit": str(raw_it.get("unit") or "pza").strip(),
+            "cost_type": str(raw_it.get("cost_type") or "Material").strip(),
+            "base_cost_usd": uc_v if det_curr == "USD" else 0.0,
+            "base_cost_mxn": uc_v if det_curr == "MXN" else 0.0,
+            "sub_costs_usd": [{"label": "Costo Base", "amount": uc_v if det_curr == "USD" else 0.0}],
+            "sub_costs_mxn": [{"label": "Costo Base", "amount": uc_v if det_curr == "MXN" else 0.0}],
+            "gp_var": 0.0,
+            "cost_var": 0.0,
+        })
+    out_items = _consolidate_itemized_server_groups(out_items, is_en=is_en)
+    return {
+        "items": _deduplicate_quote_items(out_items),
+        "metadata": ai_res.get("metadata") or {},
+        "detected_currency": det_curr,
+        "source_type": f"{source_label} ({det_curr})",
+    }
+
+
 def parse_supplier_quote_file(filename: str, content: bytes, default_currency: str = "AUTO", is_en: bool = False) -> Dict[str, Any]:
     fname = filename.lower()
+
+    if fname.endswith(_QUOTE_IMAGE_EXTS):
+        media = [_encode_image_media_part(filename, content)]
+        return _extract_quote_from_media_parts(
+            media,
+            filename,
+            default_currency=default_currency,
+            is_en=is_en,
+            source_label="Imagen de Proveedor IA",
+        )
 
     if fname.endswith(".pdf"):
         pdf_text = _extract_pdf_text(content)
         res = parse_supplier_quote_text(pdf_text, default_currency, is_en=is_en)
+        if res.get("items") and not res.get("_is_coarse_fallback"):
+            res["source_type"] = f"PDF de Proveedor ({res.get('detected_currency', 'MXN')})"
+            return res
+        pdf_media = _render_pdf_media_parts(content)
+        if pdf_media:
+            vis_res = _extract_quote_from_media_parts(
+                pdf_media,
+                filename,
+                default_currency=default_currency,
+                is_en=is_en,
+                source_label="PDF Visual IA",
+                context_text=pdf_text,
+            )
+            if vis_res.get("items"):
+                return vis_res
+        res.pop("_is_coarse_fallback", None)
         res["source_type"] = f"PDF de Proveedor ({res.get('detected_currency', 'MXN')})"
         return res
+
+    if fname.endswith((".xlsx", ".xlsm", ".xls")):
+        try:
+            from dell_architect_engine import _parse_osc_solutions_excel
+            osc = _parse_osc_solutions_excel(filename, content)
+            if osc and osc.get("products"):
+                osc_meta = osc.get("meta") or {}
+                det_curr = default_currency if default_currency in ("USD", "MXN") else str(osc_meta.get("detected_currency") or "MXN").upper()
+                osc_items: List[Dict[str, Any]] = []
+                for op in osc["products"]:
+                    oq = max(1, int(op.get("qty") or 1))
+                    ulp = round(float(op.get("unit_list_price") or 0.0), 2)
+                    raw_lines_blk = [
+                        f"{(str(m.get('qty_per_unit')) + 'x ') if (m.get('qty_per_unit') or 1) > 1 else ''}{m.get('module_name')}: {m.get('option_name')}"
+                        + (f" [{m['sku']}]" if m.get("sku") else "")
+                        for m in (op.get("modules") or [])
+                        if m.get("option_name") and "no hard drive" not in str(m.get("option_name") or "").lower()
+                        and not any(s in str(m.get("module_name") or "").lower() for s in ("shipping", "regulatory", "eccn", "system documentation"))
+                    ]
+                    nm = str(op.get("clean_name") or "Equipo Dell").strip()
+                    synth_txt = _synthesize_dell_server_specs("\n".join(raw_lines_blk), is_en=is_en) if "poweredge" in nm.lower() else ""
+                    if synth_txt and len(synth_txt.splitlines()) >= 3:
+                        desc_body = nm + "\n" + synth_txt
+                    else:
+                        desc_body = nm + ("\n" + "\n".join(f"- {b}" for b in raw_lines_blk[:12]) if raw_lines_blk else "")
+
+                    # Extraer desglose de sub-costos por componente si el OSC export trae precios por módulo
+                    mod_raw_subs = [
+                        {
+                            "label": (
+                                f"{(str(m.get('qty_per_unit')) + 'x ') if (m.get('qty_per_unit') or 1) > 1 else ''}"
+                                f"{m.get('module_name')}: {m.get('option_name')}"
+                            )[:62],
+                            "amount": round(float(m.get("option_list_price") or 0.0), 2),
+                        }
+                        for m in (op.get("modules") or [])
+                        if float(m.get("option_list_price") or 0.0) > 0
+                    ]
+                    mod_sum = sum(c["amount"] for c in mod_raw_subs)
+                    if len(mod_raw_subs) > 1 and ulp > 0 and abs(mod_sum - ulp) <= max(1.0, ulp * 0.015):
+                        osc_subs, osc_formula = _reconcile_sub_costs(mod_raw_subs, ulp)
+                    else:
+                        osc_subs = [{"label": "Precio OSC Lista/Neto", "amount": ulp}]
+                        osc_formula = None
+
+                    osc_items.append({
+                        "section": 1,
+                        "code": f"1.{len(osc_items) + 1}",
+                        "vendor": "Dell Technologies",
+                        "description": desc_body,
+                        "part_number": op.get("base_sku") or nm,
+                        "qty": float(oq),
+                        "unit": "equipo",
+                        "cost_type": "Material",
+                        "base_cost_usd": ulp if det_curr == "USD" else 0.0,
+                        "base_cost_usd_formula": osc_formula if det_curr == "USD" else None,
+                        "base_cost_mxn": ulp if det_curr == "MXN" else 0.0,
+                        "base_cost_mxn_formula": osc_formula if det_curr == "MXN" else None,
+                        "sub_costs_usd": osc_subs if det_curr == "USD" else [{"label": "Costo Base USD", "amount": 0.0}],
+                        "sub_costs_mxn": osc_subs if det_curr == "MXN" else [{"label": "Costo Base MXN", "amount": 0.0}],
+                        "list_unit_price": ulp,
+                        "is_osc_list_price": True,
+                        "gp_var": 0.0,
+                        "cost_var": 0.0,
+                    })
+                return {
+                    "items": osc_items,
+                    "metadata": {"project": str(osc_meta.get("solution_name") or "").strip(), "quote_id": str(osc_meta.get("solution_id") or "").strip()},
+                    "detected_currency": det_curr,
+                    "is_osc_export": True,
+                    "source_type": f"Excel Dell Solutions Configurator ({det_curr})",
+                }
+        except Exception:
+            pass
 
     if fname.endswith((".xlsx", ".xlsm")):
         _validate_office_zip_safety(content)
@@ -823,6 +1759,7 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
         res = _parse_tabular_rows(rows, default_currency, "CSV de Proveedor")
         if res.get("items"):
             refined_items, ai_meta = _refine_quote_items_with_ai(res["items"], context_text=text[:3000], is_en=is_en)
+            refined_items = _consolidate_itemized_server_groups(refined_items, is_en=is_en)
             res["items"] = _deduplicate_quote_items(refined_items)
             if ai_meta:
                 res["metadata"] = {**(res.get("metadata") or {}), **{k: v for k, v in ai_meta.items() if str(v or "").strip()}}
@@ -835,28 +1772,201 @@ def parse_supplier_quote_file(filename: str, content: bytes, default_currency: s
         return res
 
     elif fname.endswith(".docx"):
-        doc = docx.Document(io.BytesIO(content))
-        rows = []
-        for table in doc.tables:
-            for r in table.rows:
-                rows.append([c.text.strip() for c in r.cells])
-        doc_text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-        if rows:
-            res = _parse_tabular_rows(rows, default_currency, "Tabla Word de Proveedor")
-            if res.get("items"):
-                refined_items, ai_meta = _refine_quote_items_with_ai(res["items"], context_text=doc_text[:3000], is_en=is_en)
-                res["items"] = _deduplicate_quote_items(refined_items)
-                if ai_meta:
-                    res["metadata"] = {**(res.get("metadata") or {}), **{k: v for k, v in ai_meta.items() if str(v or "").strip()}}
-                return res
-        text = doc_text
-        if rows:
-            text += "\n" + "\n".join(" | ".join(str(c) for c in r if str(c).strip()) for r in rows)
-        return parse_supplier_quote_text(text, default_currency, is_en=is_en)
+        tables, doc_text = _extract_docx_quote_content(content)
+
+        # Unir tablas partidas entre páginas si la siguiente tabla no tiene encabezado propio y coincide en columnas
+        merged_tables: List[List[List[str]]] = []
+        for tbl in tables:
+            if (
+                merged_tables
+                and tbl
+                and not any(_row_looks_like_quote_header(r) for r in tbl[:4])
+                and abs(max((len(r) for r in merged_tables[-1]), default=0) - max((len(r) for r in tbl), default=0)) <= 1
+            ):
+                merged_tables[-1].extend(tbl)
+            else:
+                merged_tables.append(list(tbl))
+
+        all_table_text = "\n".join(
+            " | ".join(str(c) for c in r if str(c).strip())
+            for tbl in merged_tables
+            for r in tbl
+        )
+        full_context = "\n".join(p for p in (doc_text, all_table_text) if p and p.strip())
+
+        parsed_table_items: List[Dict[str, Any]] = []
+        table_curr = ""
+        for tbl in merged_tables:
+            res_t = _parse_tabular_rows(tbl, default_currency, "Tabla Word de Proveedor", context_text=full_context)
+            if res_t.get("items"):
+                parsed_table_items.extend(res_t["items"])
+                if not table_curr:
+                    table_curr = res_t.get("detected_currency") or ""
+
+        if not parsed_table_items and merged_tables:
+            flat_rows = [r for tbl in merged_tables for r in tbl]
+            res_flat = _parse_tabular_rows(flat_rows, default_currency, "Tabla Word de Proveedor", context_text=full_context)
+            if res_flat.get("items"):
+                parsed_table_items = res_flat["items"]
+                table_curr = res_flat.get("detected_currency") or ""
+
+        if parsed_table_items:
+            det_curr = table_curr or (default_currency if default_currency in ("USD", "MXN") else detect_currency_from_text(full_context))
+            refined_items, ai_meta = _refine_quote_items_with_ai(
+                parsed_table_items,
+                context_text=full_context[:3000],
+                is_en=is_en,
+            )
+            refined_items = _consolidate_itemized_server_groups(refined_items, is_en=is_en)
+            deduped_items = _deduplicate_quote_items(refined_items)
+            if deduped_items:
+                return {
+                    "items": deduped_items,
+                    "metadata": {k: v for k, v in (ai_meta or {}).items() if str(v or "").strip()},
+                    "detected_currency": det_curr,
+                    "source_type": f"Tabla Word de Proveedor ({det_curr})",
+                }
+
+        res_txt: Optional[Dict[str, Any]] = None
+        if full_context.strip() and re.search(r"\d", full_context):
+            res_txt = parse_supplier_quote_text(full_context, default_currency, is_en=is_en)
+            if res_txt.get("items") and not res_txt.get("_is_coarse_fallback"):
+                res_txt.pop("_is_coarse_fallback", None)
+                return res_txt
+
+        docx_media = _extract_docx_media_parts(content)
+        if docx_media:
+            vis_res = _extract_quote_from_media_parts(
+                docx_media,
+                filename,
+                default_currency=default_currency,
+                is_en=is_en,
+                source_label="Word con Imagen IA",
+                context_text=full_context,
+            )
+            if vis_res.get("items"):
+                return vis_res
+
+        if res_txt and res_txt.get("items"):
+            res_txt.pop("_is_coarse_fallback", None)
+            return res_txt
+
+        return {
+            "items": [],
+            "metadata": {},
+            "detected_currency": default_currency if default_currency in ("USD", "MXN") else "USD",
+            "source_type": "Word sin partidas legibles",
+        }
 
     else:
         text = content.decode("utf-8", errors="ignore")
         return parse_supplier_quote_text(text, default_currency, is_en=is_en)
+
+
+def parse_multiple_supplier_quote_files(
+    files_payload: List[Tuple[str, bytes]],
+    default_currency: str = "AUTO",
+    is_en: bool = False,
+    osc_discount_pct: float = 0.0,
+) -> Dict[str, Any]:
+    """
+    Analiza en paralelo múltiples cotizaciones de proveedor (.pdf, .xlsx, .xls, .csv, .docx, .txt e imágenes),
+    conservando la moneda independiente de cada archivo (USD o MXN), aplica descuento opcional sobre exports
+    OSC de lista, deduplica exactos y consolida un solo BOM unificado para el cotizador.
+    """
+    global _LAST_GEMINI_ERROR
+    _LAST_GEMINI_ERROR = ""
+    if not files_payload:
+        raise ValueError("Proporciona al menos un archivo para analizar.")
+
+    disc_factor = max(0.05, 1.0 - max(0.0, min(95.0, float(osc_discount_pct or 0.0))) / 100.0)
+
+    def _run_one(item_tuple: Tuple[int, str, bytes]) -> Tuple[int, str, Dict[str, Any]]:
+        idx_f, fn, raw_b = item_tuple
+        try:
+            res = parse_supplier_quote_file(fn, raw_b, default_currency=default_currency, is_en=is_en)
+            if disc_factor < 0.9999:
+                for it in res.get("items") or []:
+                    _scale_item_discount(it, disc_factor, float(osc_discount_pct))
+                res["applied_extra_discount_pct"] = float(osc_discount_pct)
+            return idx_f, fn, {"ok": True, "res": res}
+        except Exception as exc:
+            return idx_f, fn, {"ok": False, "error": str(exc)}
+
+    indexed = [(i, fn, raw) for i, (fn, raw) in enumerate(files_payload)]
+    ordered_results: List[Tuple[int, str, Dict[str, Any]]] = []
+    if len(indexed) == 1:
+        ordered_results.append(_run_one(indexed[0]))
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(indexed))) as pool:
+            ordered_results = list(pool.map(_run_one, indexed))
+        ordered_results.sort(key=lambda x: x[0])
+
+    merged_items: List[Dict[str, Any]] = []
+    merged_meta: Dict[str, Any] = {}
+    file_summaries: List[Dict[str, Any]] = []
+    currencies_seen: set = set()
+
+    for _, fn, outcome in ordered_results:
+        if not outcome["ok"]:
+            file_summaries.append({
+                "filename": fn,
+                "status": "error",
+                "items_count": 0,
+                "detected_currency": "N/A",
+                "source_type": "Error",
+                "error": outcome["error"],
+            })
+            continue
+        res = outcome["res"]
+        f_items = res.get("items") or []
+        f_curr = str(res.get("detected_currency") or "MXN").upper()
+        if f_items:
+            currencies_seen.add(f_curr)
+        for it in f_items:
+            it_c = dict(it)
+            it_c["_source_file"] = fn
+            merged_items.append(it_c)
+        f_meta = res.get("metadata") or {}
+        for mk in ("company", "project", "quote_id", "scope", "delivery_weeks"):
+            mv = str(f_meta.get(mk) or "").strip()
+            if mv and not merged_meta.get(mk):
+                merged_meta[mk] = mv
+        file_summaries.append({
+            "filename": fn,
+            "status": "ok" if f_items else "error",
+            "items_count": len(f_items),
+            "detected_currency": f_curr,
+            "source_type": res.get("source_type") or fn,
+            "is_osc_export": bool(res.get("is_osc_export")),
+            **({} if f_items else {"error": "No se encontraron partidas con precios legibles en el archivo."}),
+        })
+
+    deduped = _deduplicate_quote_items(merged_items)
+    for idx_i, it in enumerate(deduped, start=1):
+        it["code"] = f"1.{idx_i}"
+
+    if len(currencies_seen) > 1:
+        batch_curr = "MIXTA (USD + MXN)"
+    elif len(currencies_seen) == 1:
+        batch_curr = next(iter(currencies_seen))
+    else:
+        batch_curr = default_currency if default_currency in ("USD", "MXN") else "MXN"
+
+    return {
+        "items": deduped,
+        "metadata": merged_meta,
+        "detected_currency": batch_curr,
+        "files_processed": len(files_payload),
+        "file_summaries": file_summaries,
+        "applied_discount_pct": float(osc_discount_pct or 0.0),
+        "ai_notice": (
+            f"Créditos/cuota de Gemini IA no disponibles ({_LAST_GEMINI_ERROR}); se usó extracción estructural exacta."
+            if _LAST_GEMINI_ERROR
+            else ""
+        ),
+        "source_type": f"Lote Multi-Archivo ({len(files_payload)} archivo(s) · {batch_curr})",
+    }
 
 
 def _rows_to_structured_text(sheets_rows: List[Tuple[str, List[List[Any]]]]) -> str:
@@ -870,10 +1980,45 @@ def _rows_to_structured_text(sheets_rows: List[Tuple[str, List[List[Any]]]]) -> 
     return "\n".join(chunks)
 
 
+def _clean_wrapped_sku(raw_sku: str) -> str:
+    """Reconstruye SKUs partidos por saltos de línea en celdas estrechas (ej. 'HAH\\n-\\nCRC\\nUB-1' -> 'HAH-CRCUB-1')."""
+    s = str(raw_sku or "").replace("\r", "").replace("\xa0", " ").strip()
+    if not s:
+        return ""
+    if "\n" not in s:
+        return re.sub(r"\s{2,}", " ", s).strip()
+    s = re.sub(r"-\s*\n+\s*", "-", s)
+    s = re.sub(r"\s*\n+\s*-", "-", s)
+    lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
+    if len(lines) > 1 and all(" " not in ln for ln in lines) and len("".join(lines)) <= 48:
+        return "".join(lines)
+    return re.sub(r"\s+", " ", " ".join(lines)).strip()
+
+
+def _clean_wrapped_cell_desc(raw_desc: str) -> str:
+    """Limpia saltos de línea de ajuste de columna en celdas tabulares preservando viñetas reales."""
+    s = str(raw_desc or "").replace("\r", "").replace("\xa0", " ").strip()
+    if not s or "\n" not in s:
+        return re.sub(r"\s{2,}", " ", s).strip()
+    lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
+    if len(lines) <= 1:
+        return lines[0] if lines else ""
+    bullet_lines = sum(1 for ln in lines if ln.startswith(("-", "•", "*")))
+    if bullet_lines >= 2:
+        return "\n".join(lines)
+    merged: List[str] = [lines[0]]
+    for ln in lines[1:]:
+        if ln.startswith(("•", "*")) or (ln.startswith("-") and len(ln) > 2 and ln[1] == " "):
+            merged.append(ln)
+        else:
+            merged[-1] = f"{merged[-1]} {ln}"
+    return "\n".join(re.sub(r" {2,}", " ", part).strip() for part in merged if part.strip())
+
+
 def _clean_tabular_desc_and_sku(desc: str, raw_sku: str, vendor: str, fallback_idx: int) -> Tuple[str, str]:
     """Limpia texto crudo tabular y separa el número de parte exacto sin duplicar marca ni SKU en la descripción."""
-    d = str(desc or "").strip()
-    sku = str(raw_sku or "").strip()
+    d = _clean_wrapped_cell_desc(desc)
+    sku = _clean_wrapped_sku(raw_sku)
 
     # Quitar numeración inicial ("1.1 ", "1. ", "2) ")
     d = re.sub(r"^(?:\d+\.\d+\s*[.\-–):]?\s*|\d+\s*[.\-–)]\s*)", "", d).strip()
@@ -932,7 +2077,7 @@ def _refine_quote_items_with_ai(
         "TU TAREA ES PROCESAR Y NORMALIZAR CADA PARTIDA (NO copiarla tal cual en bruto):\n"
         "1. `vendor`: identifica la marca real del fabricante (ej. Dell, Samsung, TP-Link, Panduit, Charofil, Cisco, HPE, Lenovo, Starlink, APC). Nunca repitas la marca dentro de la descripción si ya es redundante como 'Dell Dell Pro 24'.\n"
         "2. `part_number`: extrae y conserva el NÚMERO DE PARTE / SKU / MODELO EXACTO tal cual aparece en la partida o texto del proveedor (sin modificar letras/dígitos ni inventar códigos). Si el número de parte venía incrustado dentro de la descripción cruda, sácalo a `part_number` exacto.\n"
-        "3. `description`: redacta una descripción técnica limpia, comercial y profesional (nombre real del equipo/servicio + especificaciones técnicas clave en máximo 2-3 líneas o viñetas). QUITA de `description` el número de parte si ya quedó en `part_number`, quita numeraciones iniciales ('1.1 ', 'Item 1'), quita precios/monedas o basura de celdas.\n"
+        "3. `description`: redacta una descripción técnica limpia, comercial y profesional (nombre real del equipo/servicio + especificaciones técnicas clave en máximo 2-3 líneas o viñetas). QUITA de `description` el número de parte si ya quedó en `part_number`, quita numeraciones iniciales ('1.1 ', 'Item 1'), quita precios/monedas o basura de celdas y NUNCA incluyas textos de descuentos del proveedor/distribuidor (ej. '35% descuento', '20% off', 'MSRP').\n"
         "4. `is_valid_item`: pon `false` SOLO si la fila es realmente un subtotal, impuesto/IVA, nota al pie o texto administrativo que no es un producto/servicio.\n"
         "5. `metadata`: si el encabezado de contexto menciona cliente (`company`), proyecto (`project`) o folio del proveedor (`supplier_quote_id`), inclúyelos; si no, déjalos vacíos.\n"
         "Devuelve JSON válido: {'metadata': {'company': str, 'project': str, 'supplier_quote_id': str}, "
@@ -974,7 +2119,12 @@ def _refine_quote_items_with_ai(
             if new_vendor and new_vendor.lower() not in ("proveedor", "n/a"):
                 item_copy["vendor"] = new_vendor
             if new_pn and new_pn.upper() not in ("N/A", "S/N", "NONE"):
-                item_copy["part_number"] = new_pn
+                orig_pn = str(item_copy.get("part_number") or "").strip()
+                orig_is_real = bool(orig_pn) and orig_pn.upper() not in ("N/A", "S/N", "NONE") and not orig_pn.upper().startswith("SKU-")
+                haystack_pn = re.sub(r"[\s\-_]+", "", f"{orig_pn} {item_copy.get('description', '')} {context_text[:3000]}".lower())
+                cand_pn = re.sub(r"[\s\-_]+", "", new_pn.lower())
+                if not orig_is_real or cand_pn in haystack_pn:
+                    item_copy["part_number"] = new_pn
             if new_desc:
                 item_copy["description"] = new_desc
             if new_ct in ("Material", "MT Service", "Inst. Specialized", "Inst. Conduit", "Inst. SCS", "Travel Expenses", "Additional Expenses"):
@@ -1004,6 +2154,16 @@ def _parse_excel_sheets_with_ai_fallback(
             context_text=excel_text[:3000],
             is_en=is_en,
         )
+        # Si Gemini no está disponible (ej. HTTP 402), sintetizar bloques crudos de PowerEdge/servidor en viñetas ejecutivas
+        if refined_items is best_res["items"] or not ai_meta:
+            for it in refined_items:
+                d_txt = str(it.get("description") or "")
+                if ("poweredge" in d_txt.lower() or "servidor" in d_txt.lower()) and d_txt.count("\n") >= 5:
+                    head_line = d_txt.splitlines()[0].strip()
+                    synth = _synthesize_dell_server_specs(d_txt, is_en=is_en)
+                    if synth and len(synth.splitlines()) >= 2:
+                        it["description"] = f"{head_line}\n{synth}"
+        refined_items = _consolidate_itemized_server_groups(refined_items, is_en=is_en)
         best_res["items"] = _deduplicate_quote_items(refined_items)
         if ai_meta:
             clean_meta = {k: v for k, v in ai_meta.items() if str(v or "").strip()}
@@ -1042,12 +2202,41 @@ def _is_summary_or_tax_row(desc: str) -> bool:
     return False
 
 
+def _strip_discount_leaks_from_desc(desc: str) -> str:
+    """Elimina menciones de descuentos internos de fabricante/distribuidor para dejar solo descripción técnica."""
+    if not desc:
+        return ""
+    out_lines: List[str] = []
+    for raw_ln in str(desc).splitlines():
+        ln = raw_ln
+        # Quitar fragmentos explícitos de descuento (ej. "Desc. línea: 35%", "Desc. Distribuidor 20%", "(35% off)")
+        ln = re.sub(
+            r"(?:·\s*)?(?:Desc(?:uento)?\.?\s*(?:de\s*)?(?:l[ií]nea|distribuidor|reseller|adicional|extra)?|Distributor\s+Discount|Reseller\s+Discount|Line\s+Discount|Discount)\s*:?\s*-?\s*\d+(?:\.\d+)?\s*%?",
+            "",
+            ln,
+            flags=re.IGNORECASE,
+        )
+        ln = re.sub(
+            r"[\(\[]?\s*(?:\d+(?:\.\d+)?\s*%\s*(?:de\s+)?(?:descuento|desc\.?|discount|off))(?:\s+adicional)?\s*[\)\]]?",
+            "",
+            ln,
+            flags=re.IGNORECASE,
+        )
+        ln = re.sub(r"\s*[·|]\s*$", "", re.sub(r"^\s*-\s*[·|]\s*", "- ", ln)).strip()
+        if ln in ("-", "•", "*", "·"):
+            continue
+        if ln:
+            out_lines.append(ln)
+    return "\n".join(out_lines).strip()
+
+
 def _deduplicate_quote_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Elimina partidas resumen/impuesto coladas y duplicados exactos por SKU, título, cantidad y costo."""
     cleaned: List[Dict[str, Any]] = []
     seen: set = set()
     for it in items:
-        desc = str(it.get("description") or "").strip()
+        desc = _strip_discount_leaks_from_desc(str(it.get("description") or "").strip())
+        it["description"] = desc
         if _is_summary_or_tax_row(desc):
             continue
         pn = str(it.get("part_number") or "").strip().upper()
@@ -1066,59 +2255,144 @@ def _deduplicate_quote_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]
     return cleaned
 
 
-def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_label: str = "Tabla") -> Dict[str, Any]:
-    header_idx = -1
-    col_map: Dict[str, int] = {}
-    all_text = "\n".join(" ".join(str(c or "") for c in r) for r in rows[:60])
+def _clean_cell_number(val: Any) -> float:
+    """Convierte celdas numéricas (incluyendo números partidos por salto de línea en columnas estrechas) a float."""
+    if val is None:
+        return 0.0
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).replace("\r", "").replace("\xa0", " ").strip()
+    if not s or s.upper() in ("N/A", "NA", "TBD", "-", "--", "NONE"):
+        return 0.0
+    if "\n" in s:
+        lines = [ln.strip() for ln in s.splitlines() if ln.strip()]
+        if len(lines) >= 2 and not re.search(r"\.\d{2}\s*$", lines[0]):
+            joined = "".join(lines)
+            if re.search(r"\d", joined):
+                s = joined
+        elif lines:
+            s = lines[0]
+    return _clean_number(s)
 
-    for r_i, row in enumerate(rows[:60]):
-        row_strs = [str(c or "").strip().lower() for c in row]
-        joined = " ".join(row_strs)
-        if any(k in joined for k in ["descrip", "concepto", "producto", "artículo", "articulo", "item", "part", "sku", "clave", "costo", "precio", "price", "p.u", "qty", "cant"]):
+
+def _match_quote_table_headers(row: List[Any]) -> Optional[Dict[str, Any]]:
+    """Detecta y puntúa columnas de una fila candidata a encabezado comercial (ignorando descuentos/márgenes)."""
+    row_norm = [re.sub(r"\s+", " ", str(c or "")).strip().lower() for c in row]
+    if len({v for v in row_norm if v}) < 2:
+        return None
+    joined = " ".join(row_norm)
+    joined_c = re.sub(r"\s+", "", joined)
+    if not any(
+        k in joined_c
+        for k in ("descrip", "concepto", "producto", "artículo", "articulo", "item", "part", "sku", "clave", "costo", "precio", "price", "qty", "cant")
+    ) and not re.search(r"\bp\.?u\.?\b", joined):
+        return None
+
+    col_map: Dict[str, Any] = {}
+    cost_cands: Dict[str, Tuple[int, int]] = {}
+    total_cands: Dict[str, Tuple[int, int]] = {}
+    part_number_cands: List[Tuple[int, int]] = []
+
+    for c_i, val in enumerate(row_norm):
+        if not val:
+            continue
+        val_c = re.sub(r"\s+", "", val)
+        is_discount_or_margin = any(
+            k in val_c for k in ("descuento", "discount", "margen", "margin", "rebate")
+        ) or val.endswith("%")
+        if is_discount_or_margin:
+            continue
+
+        is_usd_hdr = ("usd" in val_c or "dll" in val_c or "us$" in val_c)
+        is_mxn_hdr = ("mxn" in val_c or "peso" in val_c or "m.n" in val_c)
+        curr_suffix = "usd" if is_usd_hdr else ("mxn" if is_mxn_hdr else "generic")
+
+        is_list_hdr = any(
+            k in val_c for k in ("delista", "listprice", "preciolista", "msrp", "alpúblico", "alpublico", "público", "publico", "sugerido")
+        )
+        is_contract_hdr = any(k in val_c for k in ("contrato", "contract"))
+        is_unit_hdr = any(
+            k in val_c
+            for k in (
+                "unitario", "unitcost", "unitprice", "precioneto", "netprice",
+                "costounit", "preciounit", "suprecio", "yourprice", "distribuidor",
+                "reseller", "partnerprice", "precioespecial",
+            )
+        ) or bool(re.search(r"\b(?:p\.?u\.?|pu)\b", val))
+        is_ext_hdr = any(k in val_c for k in ("extend", "extprice", "import", "subtot", "monto", "valortotal", "total"))
+        has_price_word = any(k in val_c for k in ("precio", "price", "costo", "cost", "neto")) or is_unit_hdr
+        is_money_hdr = has_price_word or is_ext_hdr
+
+        if is_ext_hdr:
+            score = 1 if (is_list_hdr or is_contract_hdr) else (20 if any(k in val_c for k in ("extend", "extprice", "import", "subtot", "monto")) else 10)
+            key = f"total_{curr_suffix}"
+            if key not in total_cands or score > total_cands[key][0]:
+                total_cands[key] = (score, c_i)
+        elif has_price_word:
+            score = 1 if is_list_hdr else (20 if is_unit_hdr else 10)
+            key = f"cost_{curr_suffix}"
+            if key not in cost_cands or score > cost_cands[key][0]:
+                cost_cands[key] = (score, c_i)
+        elif any(k in val_c for k in ("proveed", "vendor", "marca", "brand", "fabricante")):
+            col_map.setdefault("vendor", c_i)
+        elif any(k in val_c for k in ("descrip", "concepto", "producto", "detalle", "specification", "artículo", "articulo", "nombre")):
+            col_map.setdefault("description", c_i)
+        elif not is_money_hdr and (
+            any(k in val_c for k in ("parte", "part", "sku", "modelo", "model", "código", "codigo", "clave", "n/p", "p/n", "noparte"))
+            or bool(re.search(r"\bnp\b", val))
+        ):
+            pn_score = 20 if "sku" in val_c else (15 if any(k in val_c for k in ("parte", "part", "n/p", "p/n")) else 8)
+            part_number_cands.append((pn_score, c_i))
+        elif any(k in val_c for k in ("cant", "qty", "cantidad", "unidades", "pzas", "piezas")):
+            col_map.setdefault("qty", c_i)
+        elif not is_money_hdr and ("unitario" not in val_c) and (
+            any(k in val_c for k in ("unidad", "unid", "uom"))
+            or bool(re.search(r"\bunits?\b", val))
+        ):
+            col_map.setdefault("unit", c_i)
+        elif any(k in val_c for k in ("moneda", "currency", "divisa")):
+            col_map.setdefault("currency", c_i)
+
+    for k, (sc, idx) in cost_cands.items():
+        col_map[k] = idx
+        col_map[f"{k}_score"] = sc
+    for k, (sc, idx) in total_cands.items():
+        col_map[k] = idx
+        col_map[f"{k}_score"] = sc
+    if part_number_cands:
+        part_number_cands.sort(key=lambda x: (-x[0], x[1]))
+        col_map["part_number"] = part_number_cands[0][1]
+        col_map["part_number_cols"] = [idx for _, idx in part_number_cands]
+
+    has_desc_or_pn = "description" in col_map or "part_number" in col_map
+    has_money = any(k in col_map for k in ("cost_usd", "cost_mxn", "cost_generic", "total_usd", "total_mxn", "total_generic"))
+    if not (has_desc_or_pn and has_money):
+        return None
+    return col_map
+
+
+def _row_looks_like_quote_header(row: List[Any]) -> bool:
+    return _match_quote_table_headers(row) is not None
+
+
+def _parse_tabular_rows(
+    rows: List[Any],
+    default_currency: str = "AUTO",
+    source_label: str = "Tabla",
+    context_text: str = "",
+) -> Dict[str, Any]:
+    header_idx = -1
+    col_map: Dict[str, Any] = {}
+    all_text = "\n".join(" ".join(str(c or "") for c in r) for r in rows[:120])
+    if context_text:
+        all_text = f"{all_text}\n{context_text[:4000]}"
+
+    for r_i, row in enumerate(rows[:120]):
+        matched = _match_quote_table_headers(row)
+        if matched is not None:
             header_idx = r_i
-            for c_i, val in enumerate(row_strs):
-                if not val:
-                    continue
-                is_money_hdr = any(k in val for k in [
-                    "cost", "precio", "price", "p.u", "pu", "import", "subtot", "total", "monto", "valor", "neto", "ext price", "extended"
-                ])
-                if "usd" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
-                    col_map.setdefault("total_usd", c_i)
-                elif "mxn" in val and any(k in val for k in ["import", "total", "subtot", "ext"]):
-                    col_map.setdefault("total_mxn", c_i)
-                elif any(k in val for k in ["import", "subtotal", "total", "ext price", "extended", "monto"]):
-                    col_map.setdefault("total_generic", c_i)
-                elif "usd" in val and any(k in val for k in ["cost", "precio", "price", "unit", "p.u", "neto"]):
-                    col_map.setdefault("cost_usd", c_i)
-                elif "mxn" in val and any(k in val for k in ["cost", "precio", "price", "unit", "p.u", "neto"]):
-                    col_map.setdefault("cost_mxn", c_i)
-                elif any(k in val for k in ["costo unit", "precio unit", "p. unit", "unit cost", "unit price", "valor unit", "p.u.", "p.u", "pu", "precio neto", "net price", "precio lista", "costo", "precio", "price"]):
-                    col_map.setdefault("cost_generic", c_i)
-                elif any(k in val for k in ["proveed", "vendor", "marca", "brand", "fabricante"]):
-                    col_map.setdefault("vendor", c_i)
-                elif any(k in val for k in ["descrip", "concepto", "producto", "detalle", "specification", "artículo", "articulo", "nombre"]):
-                    col_map.setdefault("description", c_i)
-                elif not is_money_hdr and (
-                    any(k in val for k in ["parte", "part", "sku", "modelo", "model", "código", "codigo", "clave", "n/p", "p/n", "no. parte"])
-                    or re.search(r"\bnp\b", val)
-                ):
-                    col_map.setdefault("part_number", c_i)
-                elif any(k in val for k in ["cant", "qty", "cantidad", "unidades", "pzas", "piezas"]):
-                    col_map.setdefault("qty", c_i)
-                elif not is_money_hdr and ("unitario" not in val) and (
-                    any(k in val for k in ["unidad", "unid.", "unid", "uom"])
-                    or re.search(r"\bunits?\b", val)
-                ):
-                    col_map.setdefault("unit", c_i)
-                elif any(k in val for k in ["moneda", "currency", "divisa"]):
-                    col_map.setdefault("currency", c_i)
-            # Requerir al menos descripción/parte + precio/importe para considerar que sí es encabezado de tabla
-            if ("description" in col_map or "part_number" in col_map) and any(
-                k in col_map for k in ("cost_usd", "cost_mxn", "cost_generic", "total_usd", "total_mxn", "total_generic")
-            ):
-                break
-            col_map = {}
-            header_idx = -1
+            col_map = matched
+            break
 
     if header_idx < 0:
         return {"items": [], "metadata": {}, "detected_currency": "MXN", "source_type": source_label}
@@ -1132,13 +2406,32 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
             continue
         desc_col = col_map.get("description", col_map.get("part_number", 0))
         desc = str(row[desc_col] if desc_col < len(row) and row[desc_col] is not None else "").strip()
-        if not desc or _is_noise_or_email_line(desc) or _is_summary_or_tax_row(desc):
+        if not desc:
+            row_non_empty = [re.sub(r"\s+", " ", str(c or "")).strip() for c in row if str(c or "").strip()]
+            joined_row_c = re.sub(r"\s+", "", " ".join(row_non_empty)).lower()
+            if items and row_non_empty and re.search(r"(?:comentarios?|comments?|vigencia|start\d|end\d)", joined_row_c):
+                note_parts = [
+                    re.sub(r"(\d)-\s+([A-Za-z0-9])", r"\1-\2", p)
+                    for p in row_non_empty
+                    if not re.match(r"^(?:comme?ntarios?|comments?):?$", re.sub(r"\s+", "", p), re.IGNORECASE)
+                ]
+                if note_parts:
+                    note_txt = " ".join(note_parts)
+                    if note_txt not in items[-1]["description"]:
+                        items[-1]["description"] += f"\n- {note_txt}"
+            continue
+        if _is_noise_or_email_line(desc) or _is_summary_or_tax_row(desc):
             continue
 
-        vendor = str(row[col_map["vendor"]] if "vendor" in col_map and col_map["vendor"] < len(row) and row[col_map["vendor"]] else ("Dell" if "dell" in desc.lower() else "Proveedor")).strip()
-        raw_sku = str(row[col_map["part_number"]] if "part_number" in col_map and col_map["part_number"] < len(row) and row[col_map["part_number"]] else "").strip()
+        raw_vendor = str(row[col_map["vendor"]] if "vendor" in col_map and col_map["vendor"] < len(row) and row[col_map["vendor"]] else "").strip()
+        vendor = raw_vendor or _infer_vendor_from_text(desc)
+        raw_sku = ""
+        for pn_col in col_map.get("part_number_cols", [col_map["part_number"]] if "part_number" in col_map else []):
+            if pn_col < len(row) and row[pn_col] is not None and str(row[pn_col]).strip():
+                raw_sku = str(row[pn_col]).strip()
+                break
         desc, part_num = _clean_tabular_desc_and_sku(desc, raw_sku, vendor, len(items) + 1)
-        qty_raw = _clean_number(row[col_map["qty"]]) if "qty" in col_map and col_map["qty"] < len(row) else 1.0
+        qty_raw = _clean_cell_number(row[col_map["qty"]]) if "qty" in col_map and col_map["qty"] < len(row) else 1.0
         qty = qty_raw if qty_raw > 0 else 1.0
         unit = str(row[col_map["unit"]] if "unit" in col_map and col_map["unit"] < len(row) and row[col_map["unit"]] else "pza").strip()
 
@@ -1150,36 +2443,49 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
             elif "MXN" in rc_up or "PESO" in rc_up or "M.N" in rc_up:
                 row_curr = "MXN"
 
-        cost_usd = _clean_number(row[col_map["cost_usd"]]) if "cost_usd" in col_map and col_map["cost_usd"] < len(row) else 0.0
-        cost_mxn = _clean_number(row[col_map["cost_mxn"]]) if "cost_mxn" in col_map and col_map["cost_mxn"] < len(row) else 0.0
+        cost_usd = _clean_cell_number(row[col_map["cost_usd"]]) if "cost_usd" in col_map and col_map["cost_usd"] < len(row) else 0.0
+        cost_mxn = _clean_cell_number(row[col_map["cost_mxn"]]) if "cost_mxn" in col_map and col_map["cost_mxn"] < len(row) else 0.0
+        cost_gen = _clean_cell_number(row[col_map["cost_generic"]]) if "cost_generic" in col_map and col_map["cost_generic"] < len(row) else 0.0
 
-        if cost_usd == 0.0 and cost_mxn == 0.0 and "cost_generic" in col_map and col_map["cost_generic"] < len(row):
-            val = _clean_number(row[col_map["cost_generic"]])
+        # Si el encabezado con moneda era solo Precio de Lista pero hay columna Unitaria sin moneda, preferir el Unitario real
+        if col_map.get("cost_generic_score", 0) >= 15 and cost_gen > 0:
+            if row_curr == "USD" and col_map.get("cost_usd_score", 0) < 10:
+                cost_usd = cost_gen
+            elif row_curr == "MXN" and col_map.get("cost_mxn_score", 0) < 10:
+                cost_mxn = cost_gen
+
+        if cost_usd == 0.0 and cost_mxn == 0.0 and cost_gen > 0:
             if row_curr == "USD":
-                cost_usd = val
+                cost_usd = cost_gen
             else:
-                cost_mxn = val
+                cost_mxn = cost_gen
 
         # Si solo viene importe total sin precio unitario, dividir entre cantidad
         if cost_usd == 0.0 and cost_mxn == 0.0:
-            tot_usd = _clean_number(row[col_map["total_usd"]]) if "total_usd" in col_map and col_map["total_usd"] < len(row) else 0.0
-            tot_mxn = _clean_number(row[col_map["total_mxn"]]) if "total_mxn" in col_map and col_map["total_mxn"] < len(row) else 0.0
-            if tot_usd == 0.0 and tot_mxn == 0.0 and "total_generic" in col_map and col_map["total_generic"] < len(row):
-                tval = _clean_number(row[col_map["total_generic"]])
+            tot_usd = _clean_cell_number(row[col_map["total_usd"]]) if "total_usd" in col_map and col_map["total_usd"] < len(row) else 0.0
+            tot_mxn = _clean_cell_number(row[col_map["total_mxn"]]) if "total_mxn" in col_map and col_map["total_mxn"] < len(row) else 0.0
+            tot_gen = _clean_cell_number(row[col_map["total_generic"]]) if "total_generic" in col_map and col_map["total_generic"] < len(row) else 0.0
+            if col_map.get("total_generic_score", 0) >= 15 and tot_gen > 0:
+                if row_curr == "USD" and col_map.get("total_usd_score", 0) < 10:
+                    tot_usd = tot_gen
+                elif row_curr == "MXN" and col_map.get("total_mxn_score", 0) < 10:
+                    tot_mxn = tot_gen
+            if tot_usd == 0.0 and tot_mxn == 0.0 and tot_gen > 0:
                 if row_curr == "USD":
-                    tot_usd = tval
+                    tot_usd = tot_gen
                 else:
-                    tot_mxn = tval
+                    tot_mxn = tot_gen
             if tot_usd > 0:
                 cost_usd = round(tot_usd / qty, 4)
             elif tot_mxn > 0:
                 cost_mxn = round(tot_mxn / qty, 4)
 
-        if cost_usd == 0.0 and cost_mxn == 0.0 and items:
+        is_zero_srv_anchor = (cost_usd == 0.0 and cost_mxn == 0.0 and _is_server_anchor_text(desc, part_num))
+        if cost_usd == 0.0 and cost_mxn == 0.0 and items and not is_zero_srv_anchor:
             items[-1]["description"] += f"\n- {desc}"
             continue
 
-        if cost_usd == 0.0 and cost_mxn == 0.0:
+        if cost_usd == 0.0 and cost_mxn == 0.0 and not is_zero_srv_anchor:
             continue
 
         items.append({
@@ -1193,11 +2499,13 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
             "cost_type": "Material",
             "base_cost_usd": cost_usd,
             "base_cost_mxn": cost_mxn,
+            "sub_costs_usd": [{"label": "Costo Base", "amount": cost_usd}],
             "sub_costs_mxn": [{"label": "Costo Base", "amount": cost_mxn}],
             "gp_var": 0.0,
             "cost_var": 0.0,
         })
 
+    items = _consolidate_itemized_server_groups(items)
     return {
         "items": _deduplicate_quote_items(items),
         "metadata": {},
@@ -1206,49 +2514,289 @@ def _parse_tabular_rows(rows: List[Any], default_currency: str = "AUTO", source_
     }
 
 
+def _parse_discounted_tabular_pdf_quote(
+    text: str,
+    default_currency: str = "AUTO",
+    is_en: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """
+    Parser determinista para cotizaciones PDF multi-columna con descuentos por renglón y globales
+    (ej. Irisity / SaaS / OEM: Product Name | Product Code | List Price | Qty | Duration | Total MSRP |
+    Discount | Discount (%) | Total + Sub Total / Distributor Discount (%) / Grand Total).
+    """
+    clean = _sanitize_pdf_quote_text(text)
+    low = clean.lower()
+    if not ("list price" in low and ("total msrp" in low or "duration" in low) and "discount" in low):
+        return None
+
+    # Detectar moneda y metadatos
+    curr = default_currency if default_currency in ("USD", "MXN") else (
+        "USD" if re.search(r"Currency\s*:?\s*USD|\bUSD\b", clean, re.IGNORECASE) else detect_currency_from_text(clean)
+    )
+    meta: Dict[str, Any] = {}
+    m_ref = re.search(r"Quote\s*Reference\s*#?\s*:\s*([A-Za-z0-9\-_.]+)", clean, re.IGNORECASE)
+    if m_ref:
+        meta["supplier_quote_id"] = m_ref.group(1).strip()
+    m_subj = re.search(r"Subject\s*:\s*(?:Quote\s*for\s*:\s*)?([^\n]+)", clean, re.IGNORECASE)
+    if m_subj:
+        subj_s = m_subj.group(1).strip()
+        parts_s = [s.strip() for s in subj_s.split(" - ") if s.strip()]
+        if parts_s:
+            meta["company"] = parts_s[0]
+        if len(parts_s) >= 2:
+            meta["project"] = " - ".join(parts_s[1:])
+
+    vendor = "Irisity" if "irisity" in low else "Proveedor"
+
+    # Calcular factor global por Distributor/Reseller Discount al pie (Sub Total vs Grand Total)
+    m_sub = re.search(r"Sub\s*Total\s*\$?\s*([0-9,]+\.[0-9]{2})", clean, re.IGNORECASE)
+    m_grand = re.search(r"Grand\s*Total\s*\$?\s*([0-9,]+\.[0-9]{2})", clean, re.IGNORECASE)
+    m_dist = re.search(r"Distributor\s*Discount\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*%\s*\)", clean, re.IGNORECASE)
+    global_factor = 1.0
+    dist_note = ""
+    if m_sub and m_grand:
+        sub_v = _clean_number(m_sub.group(1))
+        gr_v = _clean_number(m_grand.group(1))
+        if sub_v > 0 and 0 < gr_v < sub_v:
+            global_factor = gr_v / sub_v
+            pct_g = round((1.0 - global_factor) * 100.0, 2)
+            dist_note = f"Desc. Distribuidor {pct_g:g}%"
+    elif m_dist:
+        d_pct = float(m_dist.group(1))
+        if 0 < d_pct < 95:
+            global_factor = 1.0 - (d_pct / 100.0)
+            dist_note = f"Desc. Distribuidor {d_pct:g}%"
+
+    # Recortar desde la primera tabla de productos hasta Standard Terms / Special Note
+    # IMPORTANTE: en algunos PDFs (ej. Irisity multi-página), el bloque "Sub Total ... Grand Total"
+    # aparece intercalado en el flujo de extracción antes de los últimos renglones de la última página.
+    body_start = 0
+    m_tbl = re.search(r"Product\s+Name\s+Product\s+Code|Product\s+Name", clean, re.IGNORECASE)
+    if m_tbl:
+        body_start = m_tbl.start()
+    body_end = len(clean)
+    m_end = re.search(
+        r"\bStandard\s+Terms\b|\bThe\s+Purchase\s+Order\b|\bSpecial\s+Note\s*:",
+        clean[body_start:],
+        re.IGNORECASE,
+    )
+    if m_end:
+        body_end = body_start + m_end.start()
+    body = clean[body_start:body_end]
+
+    # Limpiar bloque resumen intercalado (Sub Total ... Grand Total $X,XXX.XX), encabezados repetidos y límites OCR
+    body = re.sub(
+        r"\bSub\s*Total\b[\s\S]*?\bGrand\s*Total\s*\$?\s*[0-9,]+\.[0-9]{2}",
+        "\n",
+        body,
+        flags=re.IGNORECASE,
+    )
+    body = re.sub(r"==(?:Start|End) of (?:OCR for )?page \d+==", " ", body, flags=re.IGNORECASE)
+    body = re.sub(
+        r"Product\s+Name\s+Product\s*(?:\n\s*Code)?\s*List\s+Price\s+Qty\s+Duration\s+Total\s+MSRP\s+Discount\s+Discount\s*\(%\)\s+Total",
+        "\n",
+        body,
+        flags=re.IGNORECASE,
+    )
+
+    # Patrón exacto de 7 columnas numéricas finales de fila
+    row_nums_re = re.compile(
+        r"\$\s*([0-9,]+\.[0-9]{2})\s+"      # 1: List Price
+        r"([0-9]{1,5})\s+"                  # 2: Qty
+        r"([0-9]{1,3})\s+"                  # 3: Duration
+        r"\$\s*([0-9,]+\.[0-9]{2})\s+"      # 4: Total MSRP
+        r"\$\s*([0-9,]+\.[0-9]{2})\s+"      # 5: Discount ($)
+        r"([0-9]+(?:\.[0-9]+)?)\s+"         # 6: Discount (%)
+        r"\$\s*([0-9,]+\.[0-9]{2})"         # 7: Line Total
+    )
+
+    matches = list(row_nums_re.finditer(body))
+    if not matches:
+        return None
+
+    items: List[Dict[str, Any]] = []
+    prev_end = 0
+    for idx_m, m in enumerate(matches):
+        chunk = body[prev_end:m.start()].strip()
+        prev_end = m.end()
+
+        qty_val = max(1.0, float(int(m.group(2))))
+        dur_val = max(1, int(m.group(3)))
+        line_disc_pct = float(m.group(6))
+        line_total = _clean_number(m.group(7))
+        net_line_total = line_total * global_factor
+        unit_cost = round(net_line_total / qty_val, 4)
+
+        # Unir guiones partidos por salto de línea en SKUs (ej. AI-GRD-HLTH-SUP-\n1Yr)
+        chunk_joined_sku = re.sub(r"-\s*\n\s*", "-", chunk)
+        sku = "S/N"
+        sku_cands = re.findall(r"\b([A-Z0-9]{1,8}(?:-[A-Za-z0-9]{1,12}){1,5})\b", chunk_joined_sku)
+        for cand in reversed(sku_cands):
+            cu = cand.upper()
+            if cu in ("ON-PREM", "GPU-BASED", "1-YEAR", "PER-DAY"):
+                continue
+            sku = cand
+            break
+
+        # Quitar el SKU de la descripción legible
+        desc_text = chunk_joined_sku
+        if sku != "S/N":
+            desc_text = desc_text.replace(sku, " ")
+        lines_c = [re.sub(r"\s+", " ", ln).strip() for ln in desc_text.splitlines() if re.sub(r"\s+", " ", ln).strip()]
+        title_line = lines_c[0] if lines_c else sku
+        extra_specs = " ".join(lines_c[1:]) if len(lines_c) > 1 else ""
+        tags = []
+        if dur_val > 1:
+            tags.append(f"Duración: {dur_val} años" if not is_en else f"Duration: {dur_val} years")
+        # Nunca exponer porcentajes de descuento del fabricante/distribuidor dentro de la descripción técnica
+        desc_clean = title_line
+        if extra_specs:
+            desc_clean += f"\n- {extra_specs[:180]}"
+        if tags:
+            desc_clean += f"\n- {' · '.join(tags)}"
+        desc_clean = _strip_discount_leaks_from_desc(desc_clean)
+
+        items.append({
+            "section": 1,
+            "code": f"1.{len(items) + 1}",
+            "vendor": vendor,
+            "description": desc_clean,
+            "part_number": sku,
+            "qty": qty_val,
+            "unit": "lic" if ("license" in title_line.lower() or "bundle" in title_line.lower() or "plan" in title_line.lower() or "health" in title_line.lower() or "stats" in title_line.lower()) else "srv",
+            "cost_type": "Material",
+            "base_cost_usd": unit_cost if curr == "USD" else 0.0,
+            "base_cost_mxn": unit_cost if curr == "MXN" else 0.0,
+            "sub_costs_usd": [{"label": "Costo Base", "amount": unit_cost if curr == "USD" else 0.0}],
+            "sub_costs_mxn": [{"label": "Costo Base", "amount": unit_cost if curr == "MXN" else 0.0}],
+            "gp_var": 0.0,
+            "cost_var": 0.0,
+        })
+
+    if not items:
+        return None
+    lbl_extra = f" ({curr} · {dist_note})" if dist_note else f" ({curr})"
+    return {
+        "items": items,
+        "metadata": meta,
+        "detected_currency": curr,
+        "source_type": f"Tabla PDF con Descuentos{lbl_extra}",
+    }
+
+
+_GENERIC_GROUNDING_WORDS = {
+    "servidor", "server", "equipo", "equipos", "unidad", "unidades", "chasis",
+    "hasta", "licencia", "licencias", "soporte", "support", "servicio", "servicios",
+    "material", "pza", "pieza", "piezas", "incluye", "para", "con", "por", "dell", "proveedor",
+}
+
+
+def _verify_ai_quote_items_grounded(ai_items: List[Dict[str, Any]], source_text: str) -> List[Dict[str, Any]]:
+    """Verifica que las partidas devueltas por IA tengan respaldo verificable en el texto fuente (anti-alucinación)."""
+    if not ai_items or not source_text or not source_text.strip():
+        return []
+    src_low = source_text.lower()
+    src_compact = re.sub(r"[\s,\-_./:;|]+", "", src_low)
+    src_digits = re.sub(r"[\s,$]+", "", src_low)
+
+    grounded: List[Dict[str, Any]] = []
+    for it in ai_items:
+        pn = str(it.get("part_number") or "").strip()
+        pn_compact = re.sub(r"[\s,\-_./:;|]+", "", pn.lower())
+        pn_ok = (
+            len(pn_compact) >= 3
+            and pn_compact not in ("sin", "na", "none", "sn")
+            and not pn_compact.startswith("sku")
+            and pn_compact in src_compact
+        )
+
+        uc = float(it.get("base_cost_usd") or it.get("base_cost_mxn") or 0.0)
+        qty = float(it.get("qty") or 1.0)
+        ext = round(uc * qty, 2)
+        price_ok = False
+        for num in (uc, ext):
+            if num <= 0:
+                continue
+            num_2d = f"{num:.2f}"
+            num_int = str(int(round(num)))
+            if num_2d in src_digits or (len(num_int) >= 3 and num_int in src_digits):
+                price_ok = True
+                break
+
+        desc_tokens = [
+            w for w in re.findall(r"[a-z0-9]{4,}", f"{it.get('vendor', '')} {it.get('description', '')}".lower())
+            if w not in _GENERIC_GROUNDING_WORDS
+        ]
+        word_hits = sum(1 for w in set(desc_tokens) if w in src_low)
+
+        if pn_ok or price_ok or word_hits >= 2:
+            grounded.append(it)
+    return grounded
+
+
 def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: bool = False) -> Dict[str, Any]:
     """
     Motor inteligente de 2 pasadas + IA para extraer partidas de cotizaciones en PDF o texto (ej. Dell 3000208240853.1):
-    0. Si es una cotización estructurada de Dell, aplica el analizador determinista con síntesis de componentes y SKUs.
-    1. Si Gemini API está activa, extrae directamente la tabla comercial unificando el desglose técnico de SKUs.
+    0. Si es una cotización estructurada de Dell o tabla multi-columna con descuentos, aplica el analizador determinista exacto.
+    1. Si Gemini API está activa, extrae directamente la tabla comercial unificando el desglose técnico de SKUs (con verificación anti-alucinación).
     2. En modo estructural local/cloud:
-       - Filtra direcciones fiscales (Ciudad Juárez, RFC MTN040706LVA, teléfonos), correos y cabeceras de tabla.
+       - Filtra direcciones fiscales, correos y cabeceras de tabla.
        - Nunca usa números sueltos ("1", "4") como "Modelo: 1" ni el número de presupuesto como SKU.
-       - Fusiona automáticamente las secciones repetidas de "Detalles / Componentes / Base PowerEdge" que traen
-         el mismo precio que la partida principal en la tabla resumen, añadiendo los componentes como bullets técnicos.
+       - Fusiona automáticamente las secciones repetidas de "Detalles / Componentes".
     """
-    # 0. Analizador Especializado y Determinista para Cotizaciones Dell
+    text = _sanitize_pdf_quote_text(text)
+    if not text.strip() or not re.search(r"\d", text):
+        return {
+            "items": [],
+            "metadata": {},
+            "detected_currency": default_currency if default_currency in ("USD", "MXN") else "USD",
+            "source_type": "Texto sin partidas numéricas",
+        }
+
+    # 0. Analizadores Especializados y Deterministas (Dell estructurado + PDF multi-columna con descuentos)
     dell_res = _parse_dell_structured_quote(text, default_currency, is_en=is_en)
     if dell_res and len(dell_res.get("items", [])) > 0:
         return dell_res
+    disc_tbl_res = _parse_discounted_tabular_pdf_quote(text, default_currency, is_en=is_en)
+    if disc_tbl_res and len(disc_tbl_res.get("items", [])) > 0:
+        return disc_tbl_res
     # 1. Intentar con Gemini API si está configurada
     ai_res = _call_gemini_json(
         system_instruction=(
-            "Eres un ingeniero de preventa experto de MTnet. Analiza el documento completo de esta cotización de proveedor "
-            "(ej. Dell, HP, Cisco, NVIDIA, VMware). "
+            "Eres un ingeniero de preventa experto de MTnet. Analiza el documento completo de esta cotización de proveedor. "
             "REGLAS ESTRICTAS:\n"
+            "0. PROHIBICIÓN ABSOLUTA DE ALUCINAR: Extrae EXCLUSIVAMENTE partidas, marcas, SKUs y precios que aparezcan "
+            "LITERALMENTE en el texto del documento recibido. Si el texto está vacío, incompleto o no contiene partidas "
+            "con precios numéricos reales, devuelve 'items': []. NUNCA inventes equipos ni códigos de ejemplo.\n"
             "1. Identifica únicamente las partidas comerciales reales del Resumen de Cotización.\n"
-            "2. Si más abajo en el PDF viene el desglose detallado de módulos/SKUs (ej. 'Módulo Descripción SKU', 'Base PowerEdge', "
-            "procesadores, RAM, discos) que repite el precio de la partida principal, NO crees una partida duplicada: "
+            "2. Si más abajo en el documento viene el desglose detallado de módulos/SKUs (procesadores, RAM, discos, etc.) "
+            "que repite o desglosa la partida principal, NO crees una partida duplicada: "
             "agrega esos componentes como viñetas ('- ...') dentro de la descripción de la partida principal correspondiente.\n"
-            "3. Ignora por completo encabezados de correo (De, Para, Asunto), direcciones de envío/facturación (ej. Ciudad Juárez, "
-            "32472, RFC MTN040706LVA, teléfonos, Régimen Tributario) y fechas de entrega.\n"
-            "4. En 'part_number' coloca el SKU o Número de Parte EXACTO del producto/licencia tal cual figura en la cotización (ej. '210-BNYH', 'QC24251', 'U8200HF', 'Archer AX55'). Si viene dentro de la descripción cruda, extráelo aquí sin modificarlo y NO pongas el número de cotización/presupuesto.\n"
-            "5. En 'description' procesa y redacta de forma ejecutiva el nombre real del equipo o servicio seguido de sus especificaciones técnicas clave en viñetas ('- ...'). NO pongas texto crudo sin procesar, NO dupliques la marca (ej. nunca 'Dell Dell Pro 24') y NO dejes pegado el número de parte dentro de la descripción si ya está en 'part_number'.\n"
+            "3. Ignora por completo encabezados de correo (De, Para, Asunto), direcciones de envío/facturación, RFC, teléfonos y fechas de entrega.\n"
+            "4. En 'part_number' coloca el SKU o Número de Parte EXACTO del producto/licencia tal cual figura en la cotización "
+            "(ej. '<SKU_EXACTO>'). Si viene dentro de la descripción cruda, extráelo aquí sin modificarlo y NO pongas el número de cotización/presupuesto.\n"
+            "5. Si existen columnas de Precio de Lista (MSRP / List Price) y Precio Unitario / Neto con descuento "
+            "(Precio unitario / Unit Price / Net Price), usa en 'unit_cost' el Precio Unitario / Neto real (NO el de lista sin descuento).\n"
+            "6. En 'description' procesa y redacta de forma ejecutiva el nombre real del equipo o servicio seguido de sus especificaciones técnicas clave. "
+            "NO dupliques la marca, NO dejes pegado el número de parte si ya está en 'part_number' y NUNCA incluyas porcentajes de descuento del fabricante/distribuidor.\n"
             "Devuelve JSON con: {'detected_currency': 'MXN'|'USD', 'metadata': {'company': str, 'project': str, 'supplier_quote_id': str}, "
             "'items': [{'vendor': str, 'part_number': str, 'description': str, 'qty': number, 'unit': 'pza'|'srv'|'lic', "
             "'cost_type': 'Material'|'MT Service', 'unit_cost': number}]}"
         ),
-        user_content=text[:24000],
+        user_content=f"=== DOCUMENTO DE COTIZACIÓN ===\n{text[:24000]}\n=== FIN DEL DOCUMENTO ===",
     )
     if ai_res and isinstance(ai_res.get("items"), list) and len(ai_res["items"]) > 0:
-        det_curr = ai_res.get("detected_currency", "MXN").upper()
+        det_curr = str(ai_res.get("detected_currency") or (default_currency if default_currency in ("USD", "MXN") else "USD")).upper()
+        if det_curr not in ("USD", "MXN"):
+            det_curr = "USD"
         out_items = []
         for idx, it in enumerate(ai_res["items"]):
             uc = float(it.get("unit_cost", 0) or 0)
             if uc <= 0:
                 continue
-            v_str = str(it.get("vendor") or "Proveedor").strip()
+            v_str = str(it.get("vendor") or "").strip()
+            if not v_str or v_str.lower() in ("proveedor", "n/a"):
+                v_str = _infer_vendor_from_text(str(it.get("description") or ""))
             pn_str = str(it.get("part_number") or f"SKU-{idx+1:02d}").strip()
             d_clean, pn_clean = _clean_tabular_desc_and_sku(str(it.get("description") or ""), pn_str, v_str, len(out_items) + 1)
             out_items.append({
@@ -1262,10 +2810,13 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
                 "cost_type": it.get("cost_type", "Material"),
                 "base_cost_usd": uc if det_curr == "USD" else 0.0,
                 "base_cost_mxn": uc if det_curr == "MXN" else 0.0,
+                "sub_costs_usd": [{"label": "Costo Base", "amount": uc if det_curr == "USD" else 0.0}],
                 "sub_costs_mxn": [{"label": "Costo Base", "amount": uc if det_curr == "MXN" else 0.0}],
                 "gp_var": 0.0,
                 "cost_var": 0.0,
             })
+        out_items = _verify_ai_quote_items_grounded(out_items, text)
+        out_items = _consolidate_itemized_server_groups(out_items, is_en=is_en)
         out_items = _deduplicate_quote_items(out_items)
         if out_items:
             return {
@@ -1310,7 +2861,7 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
     clean_lines = [ln for ln in raw_lines if not _is_noise_or_email_line(ln)]
 
     money_regex = re.compile(
-        r"(?:\$\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{3,9}\.[0-9]{2}))"
+        r"(?:\$\s*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{1,9}\.[0-9]{2}))"
         r"|(?:([0-9]{1,3}(?:,[0-9]{3})+\.[0-9]{2})\s*(?:MXN|USD|MN|M\.N\.|DLLS)?)",
         re.IGNORECASE,
     )
@@ -1319,7 +2870,7 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
     for ln in clean_lines:
         for m in money_regex.finditer(ln):
             val = _clean_number(m.group(1) or m.group(2))
-            if val >= 50.0:
+            if val >= 1.0:
                 all_found_prices.append(val)
 
     detected_curr = default_currency if default_currency in ("USD", "MXN") else detect_currency_from_text(text, all_found_prices)
@@ -1338,27 +2889,59 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
         re.IGNORECASE,
     )
     is_component_line_re = re.compile(
-        r"^(?:\[?[0-9]{3}-[A-Z0-9]{4}\]?|Base\s+PowerEdge|[-•*]|Procesador|Memoria|Disco|Almacenamiento|RAID|Chasis|Fuente|Garant[ií]a|ProSupport|Teclado|Mouse|Sistema\s+Operativo|Windows|Red\b)",
+        r"^(?:"
+        r"\[?(?:3[0-9]{2}|4[0-9]{2}|5[0-9]{2}|6[0-9]{2}|7[0-9]{2}|8[0-9]{2}|9[0-9]{2})-[A-Z0-9]{4}\b"
+        r"|Base(?:\s+PowerEdge|\s*$)|Chassis(?:\s+Configuration)?|PCIe\s+Riser|Additional\s+Processor|Processor\s+Thermal"
+        r"|Memory\s+(?:Configuration|DIMM|Capacity)|RAID\s+Configuration|RAID/Internal|Hard\s+Drives|Boot\s+Optimized|BOSS-"
+        r"|OCP\s+3\.0|Additional\s+Network|Optics\s+and\s+Cables|Power\s+Management|Advanced\s+System|Power\s+Supply|Power\s+Cords"
+        r"|Motherboard|Bezel|Operating\s+System|OS\s+Media|Embedded\s+Systems|iDRAC|KVM|BMC\s+Password|Rack\s+Rails|ReadyRails"
+        r"|SHIPPING|Regulatory|Shipping\s+Material|ECCN|Dell\s+Services|Deployment\s+Services|ProSupport|ProDeploy"
+        r"|[-•*]|Procesador|Memoria|Disco|Almacenamiento|RAID|Chasis|Fuente|Garant[ií]a|Teclado|Mouse|Sistema\s+Operativo|Windows|Red\b"
+        r")",
+        re.IGNORECASE,
+    )
+    details_section_re = re.compile(
+        r"^(?:detalles?\s+del\s+producto|product\s+details|desglose\s+de\s+componentes|componentes\s+del\s+sistema|componentes\b)\s*:?$",
         re.IGNORECASE,
     )
 
     raw_blocks: List[Dict[str, Any]] = []
     current_block: Optional[Dict[str, Any]] = None
     pending_lines_before_price: List[str] = []
+    in_details_only_section = False
 
     for ln in clean_lines:
         if summary_keywords.search(ln):
+            continue
+        if details_section_re.match(ln) and (raw_blocks or current_block is not None):
+            in_details_only_section = True
+            if current_block is not None:
+                raw_blocks.append(current_block)
+                current_block = None
             continue
 
         line_prices = []
         for m in money_regex.finditer(ln):
             v = _clean_number(m.group(1) or m.group(2))
-            if v >= 50.0 and (global_subtotal == 0 or abs(v - global_subtotal * 1.16) > 1.0) and (global_subtotal == 0 or abs(v - global_subtotal) > 0.5):
+            if v >= 1.0 and (global_subtotal == 0 or abs(v - global_subtotal * 1.16) > 1.0) and (global_subtotal == 0 or abs(v - global_subtotal) > 0.5):
                 line_prices.append(v)
 
         is_comp = bool(is_component_line_re.match(ln))
 
-        if line_prices and not is_comp:
+        if in_details_only_section:
+            if raw_blocks and not _is_noise_or_email_line(ln):
+                raw_blocks[-1]["specs"].append(money_regex.sub("", ln).strip(" -•*"))
+            continue
+
+        # Solo absorber componente sin precio como especificación; si trae precio propio, conservarlo para sumarlo
+        if is_comp and not line_prices and (current_block is not None or raw_blocks):
+            target_blk = current_block if current_block is not None else raw_blocks[-1]
+            cleaned_spec = money_regex.sub("", ln).strip(" -•*")
+            if cleaned_spec:
+                target_blk["specs"].append(cleaned_spec)
+            continue
+
+        if line_prices:
             unit_cost = line_prices[0]
             qty = 1.0
             if len(line_prices) >= 2 and line_prices[-1] >= line_prices[0] and line_prices[0] > 0:
@@ -1368,14 +2951,17 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
                     unit_cost = line_prices[0]
 
             if qty == 1.0:
-                qty_m = re.search(r"(?:Cantidad|Cant\.?|Qty)\s*:?\s*([1-9][0-9]{0,3})\b|\b([1-9][0-9]{0,3})\s*(?:pza|pzas|unidades|u\.|ea|srv|lic)?\s+\$", ln, re.IGNORECASE)
+                qty_m = re.search(r"(?:Cantidad|Cant\.?|Qty)\s*:?\s*([1-9][0-9]{0,3})\b|\b([1-9][0-9]{0,2})\s*(?:pza|pzas|unidades|u\.|ea|srv|lic)?\s+\$", ln, re.IGNORECASE)
                 if qty_m:
                     q_cand = float(qty_m.group(1) or qty_m.group(2))
-                    if 1 <= q_cand <= 5000:
+                    if 1 <= q_cand <= 500:
                         qty = q_cand
 
             title_inline = money_regex.sub("", ln)
-            title_inline = re.sub(r"\b(?:MXN|USD|M\.N\.|MN)\b", "", title_inline, flags=re.IGNORECASE).strip(" -–|:,\t")
+            title_inline = re.sub(r"\b(?:MXN|USD|M\.N\.|MN)\b", "", title_inline, flags=re.IGNORECASE)
+            if qty >= 1:
+                title_inline = re.sub(rf"\s+{int(round(qty))}\s*$", "", title_inline)
+            title_inline = re.sub(r"\s{2,}[0-9]{1,4}\s*$", "", title_inline).strip(" -–|:,\t")
 
             # Si en la línea del precio solo venía la cantidad (ej. "1 $4,810,687.29" o "4 $286,808.00"),
             # significa que el precio está CERRANDO el bloque de líneas de arriba (formato PDF Dell)
@@ -1398,41 +2984,66 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
                 })
                 pending_lines_before_price = []
             else:
-                # El precio viene en la misma línea del encabezado del producto, y sus specs vienen debajo
+                # Si la cabecera pendiente abre un nuevo servidor, pasa al nuevo bloque en lugar de pegarse al anterior
+                new_block_specs: List[str] = []
                 if current_block is not None:
-                    if pending_lines_before_price:
+                    if pending_lines_before_price and len(pending_lines_before_price) == 1 and _is_server_anchor_text(pending_lines_before_price[0]):
+                        new_block_specs = list(pending_lines_before_price)
+                    elif pending_lines_before_price:
                         current_block["specs"].extend(pending_lines_before_price)
-                        pending_lines_before_price = []
                     raw_blocks.append(current_block)
+                elif pending_lines_before_price:
+                    new_block_specs = list(pending_lines_before_price)
                 current_block = {
                     "raw_title": title_inline,
                     "qty": qty,
                     "unit_cost": unit_cost,
-                    "specs": list(pending_lines_before_price),
+                    "specs": new_block_specs,
                 }
                 pending_lines_before_price = []
         else:
-            if len(ln) > 3 and not re.match(r"^[0-9.,\s$]+$", ln):
-                pending_lines_before_price.append(ln)
+            cleaned_non_priced = money_regex.sub("", ln).strip(" -•*")
+            if len(cleaned_non_priced) > 3 and not re.match(r"^[0-9.,\s$]+$", cleaned_non_priced):
+                if current_block is not None and "$" in ln:
+                    # Renglón de componente con $0.00 perteneciente al bloque activo (ej. PDF Dell/OSC)
+                    current_block["specs"].append(cleaned_non_priced)
+                elif (
+                    current_block is not None
+                    and "$" not in ln
+                    and _is_server_anchor_text(cleaned_non_priced)
+                    and not re.search(r"\bbase\b", cleaned_non_priced, re.IGNORECASE)
+                ):
+                    raw_blocks.append(current_block)
+                    current_block = None
+                    pending_lines_before_price.append(cleaned_non_priced)
+                else:
+                    pending_lines_before_price.append(cleaned_non_priced)
 
     if current_block is not None:
         if pending_lines_before_price:
             current_block["specs"].extend(pending_lines_before_price)
         raw_blocks.append(current_block)
 
-    # Pasada 2: Limpiar cada bloque y FUSIONAR bloques de desglose repetidos (mismo unit_cost o sección de componentes Dell)
+    # Pasada 2: Limpiar cada bloque y FUSIONAR bloques de desglose repetidos (sin colisionar componentes de igual costo)
     merged_blocks: List[Dict[str, Any]] = []
     for blk in raw_blocks:
         specs = [s for s in blk["specs"] if not _is_noise_or_email_line(s)]
         clean_title = _clean_product_title(blk["raw_title"], specs)
         uc = blk["unit_cost"]
 
-        # Verificar si este bloque es el desglose detallado de SKU de una partida ya existente con el mismo costo unitario
+        w_cur = {w for w in re.findall(r"[a-z0-9]{4,}", clean_title.lower())}
         duplicate_target = None
         for existing in merged_blocks:
             if abs(existing["unit_cost"] - uc) < 0.05:
-                duplicate_target = existing
-                break
+                w_ex = {w for w in re.findall(r"[a-z0-9]{4,}", existing["title"].lower())}
+                same_item = (
+                    clean_title.lower() == existing["title"].lower()
+                    or (len(w_cur & w_ex) >= 2 and uc >= 5000.0)
+                    or clean_title.lower().startswith("partida ")
+                )
+                if same_item:
+                    duplicate_target = existing
+                    break
 
         if duplicate_target is not None:
             # Fusionar sus especificaciones técnicas dentro de la partida original sin duplicar la partida
@@ -1478,22 +3089,20 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
         sku = _extract_sku_from_block(title, specs_clean, supplier_quote_id, idx + 1)
 
         low_t = (title + " " + " ".join(specs_clean[:3])).lower()
-        if "dell" in text.lower() or any(w in low_t for w in ["poweredge", "precision", "optiplex", "latitude", "prosupport", "dell"]):
-            vendor = "Dell"
-        elif "nvidia" in low_t:
-            vendor = "NVIDIA"
-        elif "vmware" in low_t or "vsphere" in low_t:
-            vendor = "VMware"
-        elif "cisco" in low_t:
-            vendor = "Cisco"
-        elif "hp" in low_t or "laserjet" in low_t:
-            vendor = "HP"
-        else:
-            vendor = "Proveedor"
+        vendor = _infer_vendor_from_text(low_t, default_vendor="")
+        if not vendor:
+            vendor = "Dell" if "dell" in text.lower() else "Proveedor"
 
         full_desc = title
         if specs_clean:
-            full_desc += "\n" + "\n".join(f"- {s}" for s in specs_clean[:20])
+            if ("poweredge" in title.lower() or "servidor" in title.lower()) and len(specs_clean) >= 5:
+                synth_desc = _synthesize_dell_server_specs(title + "\n" + "\n".join(specs_clean), is_en=is_en)
+                if synth_desc and len(synth_desc.splitlines()) >= 2:
+                    full_desc = f"{title}\n{synth_desc}"
+                else:
+                    full_desc += "\n" + "\n".join(f"- {s}" for s in specs_clean[:12])
+            else:
+                full_desc += "\n" + "\n".join(f"- {s}" for s in specs_clean[:20])
 
         uc = mb["unit_cost"]
         sub_comps = mb.get("sub_components") or [{"label": title[:55], "amount": uc}]
@@ -1521,7 +3130,9 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
             "cost_var": 0.0,
         })
 
+    is_coarse_fallback = False
     if not items and (global_subtotal > 0 or all_found_prices):
+        is_coarse_fallback = True
         fallback_cost = global_subtotal if global_subtotal > 0 else max(all_found_prices)
         headline = _clean_product_title("", pending_lines_before_price)
         sku = _extract_sku_from_block(headline, pending_lines_before_price, supplier_quote_id, 1)
@@ -1529,7 +3140,7 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
         items.append({
             "section": 1,
             "code": "1.1",
-            "vendor": "Dell" if "dell" in text.lower() else "Proveedor",
+            "vendor": _infer_vendor_from_text(headline + " " + details, default_vendor=("Dell" if "dell" in text.lower() else "Proveedor")),
             "description": headline + (f"\n{details}" if details else ""),
             "part_number": sku,
             "qty": 1,
@@ -1542,12 +3153,16 @@ def parse_supplier_quote_text(text: str, default_currency: str = "AUTO", is_en: 
             "cost_var": 0.0,
         })
 
-    return {
+    items = _consolidate_itemized_server_groups(items, is_en=is_en)
+    out_res = {
         "items": _deduplicate_quote_items(items),
         "metadata": detected_meta,
         "detected_currency": detected_curr,
         "source_type": f"Cotización Analizada ({detected_curr})",
     }
+    if is_coarse_fallback:
+        out_res["_is_coarse_fallback"] = True
+    return out_res
 
 
 def _clean_annex_noise_lines(text: str) -> str:
@@ -1585,35 +3200,35 @@ def _normalize_item_delivery_times(raw_list: Any) -> List[Dict[str, str]]:
     return cleaned
 
 
-def parse_annex_content(
-    filename: str,
-    content: bytes,
-    target_scope: str = "all",
-    language: str = "Español",
-    items: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
-    fname = filename.lower()
-    lang_l = str(language or "Español").strip().lower()
-    is_en = lang_l.startswith("ingl") or lang_l.startswith("en")
-    tbd_label = "To be confirmed" if is_en else "Por definir"
-    target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
+def _extract_raw_annex_paragraphs(filename: str, content: bytes) -> List[str]:
+    """Extrae párrafos limpios de anexos técnicos (.pdf, .docx, .pptx, .xlsx, .xls, .txt, .md e imágenes)."""
+    fname = (filename or "").lower()
     paragraphs: List[str] = []
-
-    if fname.endswith(".pdf"):
+    if fname.endswith(_QUOTE_IMAGE_EXTS):
+        media = [_encode_image_media_part(filename, content)]
+        ai_img = _call_gemini_json(
+            "Extrae fielmente todo el texto técnico, alcance, requerimientos, tiempos y condiciones visibles en esta imagen. "
+            "Devuelve JSON válido: {'extracted_text': str}.",
+            f"Imagen de anexo técnico: {filename}",
+            media_parts=media,
+        ) or {}
+        raw = _clean_annex_noise_lines(str(ai_img.get("extracted_text") or ""))
+        paragraphs = _reconstruct_flowing_paragraphs(raw)
+    elif fname.endswith(".pdf"):
         raw = _extract_pdf_text(content)
         raw = _clean_annex_noise_lines(raw)
         paragraphs = _reconstruct_flowing_paragraphs(raw)
     elif fname.endswith(".docx"):
-        _validate_office_zip_safety(content)
-        doc = docx.Document(io.BytesIO(content))
+        tables, doc_text = _extract_docx_quote_content(content)
         raw_paras = []
-        for p in doc.paragraphs:
-            txt = _clean_annex_noise_lines(p.text.strip())
+        for ln in doc_text.splitlines():
+            txt = _clean_annex_noise_lines(ln.strip())
             if txt:
                 raw_paras.append(txt)
-        for t in doc.tables:
-            for r in t.rows:
-                row_txt = " | ".join(c.text.strip() for c in r.cells if c.text.strip())
+        for tbl in tables:
+            for r in tbl:
+                row_txt = " | ".join(str(c).strip() for c in r if str(c).strip())
+                row_txt = _clean_annex_noise_lines(row_txt)
                 if row_txt:
                     raw_paras.append(row_txt)
         paragraphs = _reconstruct_flowing_paragraphs("\n".join(raw_paras))
@@ -1652,8 +3267,21 @@ def parse_annex_content(
         raw = content.decode("utf-8", errors="ignore")
         raw = _clean_annex_noise_lines(raw)
         paragraphs = _reconstruct_flowing_paragraphs(raw)
+    return [_convert_licitacion_to_mtnet_proposal(p) for p in paragraphs if p.strip()]
 
-    paragraphs = [_convert_licitacion_to_mtnet_proposal(p) for p in paragraphs if p.strip()]
+
+def parse_annex_content(
+    filename: str,
+    content: bytes,
+    target_scope: str = "all",
+    language: str = "Español",
+    items: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    lang_l = str(language or "Español").strip().lower()
+    is_en = lang_l.startswith("ingl") or lang_l.startswith("en")
+    tbd_label = "To be confirmed" if is_en else "Por definir"
+    target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
+    paragraphs = _extract_raw_annex_paragraphs(filename, content)
     full_text = "\n\n".join(paragraphs)
 
     delivery_match = re.search(
@@ -1832,6 +3460,42 @@ def parse_annex_content(
             "sequence_footer": f"Tiempo de entrega estimado: {delivery_time}. Secuencia alineada estrictamente al anexo técnico proporcionado.",
         },
     }
+
+
+def parse_multiple_annex_files(
+    files_payload: List[Tuple[str, bytes]],
+    target_scope: str = "all",
+    language: str = "Español",
+    items: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Combina varios documentos de anexo técnico (.pdf, .docx, .pptx, .xlsx, .txt e imágenes) en un análisis unificado."""
+    if not files_payload:
+        raise ValueError("Proporciona al menos un documento de anexo técnico.")
+    if len(files_payload) == 1:
+        fn, raw = files_payload[0]
+        return parse_annex_content(fn, raw, target_scope=target_scope, language=language, items=items)
+
+    merged_chunks: List[str] = []
+    file_names: List[str] = []
+    for fn, raw in files_payload:
+        file_names.append(fn)
+        paras = _extract_raw_annex_paragraphs(fn, raw)
+        if paras:
+            merged_chunks.append(f"=== DOCUMENTO ANEXO: {fn} ===\n" + "\n\n".join(paras))
+
+    combined_text = "\n\n".join(merged_chunks).strip()
+    if not combined_text:
+        raise ValueError("No se pudo extraer contenido legible de los archivos de anexo seleccionados.")
+    res = parse_annex_content(
+        filename=f"{len(files_payload)} anexos ({', '.join(file_names[:3])})",
+        content=combined_text.encode("utf-8"),
+        target_scope=target_scope,
+        language=language,
+        items=items,
+    )
+    res["files_processed"] = len(files_payload)
+    res["filenames"] = file_names
+    return res
 
 
 def _detect_explicit_client_in_prompt(prompt: str) -> str:
@@ -2063,6 +3727,11 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
     meta = dict(payload.get("metadata", {}))
     lang_str = str(meta.get("language", "Español")).strip().lower()
     is_en = lang_str.startswith("ingl") or lang_str.startswith("en")
+    calc_snap = calculate_proposal(payload)
+    leasing_info = calc_snap.get("leasing") or {}
+    lease_enabled = bool(leasing_info.get("enabled", False))
+    lease_currency = str(calc_snap.get("metadata", {}).get("currency") or meta.get("currency") or "USD").upper()
+    lease_copy = build_leasing_justification_content(leasing_info, lease_currency, is_en=is_en) if lease_enabled else None
 
     raw_items = payload.get("items", [])
     valid_items = [
@@ -2149,6 +3818,22 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             is_cabling = False
 
     target_lang_name = "Formal Business English" if is_en else "Español Ejecutivo Formal"
+    leasing_prompt_block = ""
+    if lease_enabled and lease_copy:
+        leasing_prompt_block = (
+            f"\nMODALIDAD FINANCIERA ACTIVA — ARRENDAMIENTO PURO CON OPCIÓN DE ADQUISICIÓN $1.00 USD:\n"
+            f"- Plazo: {leasing_info['term_months']} meses ({leasing_info['term_years']} años) | Factor: {leasing_info['factor']:.4f} | "
+            f"Renta mensual estimada: ${leasing_info['monthly_rent']:,.2f} {lease_currency} + IVA | Opción de adquisición al término: ${leasing_info['buyout_usd']:,.2f} USD.\n"
+            f"- OBLIGATORIO incluir en `word_details.justificacion_tecnica`, `pptx_details.proposed_solution`, `pptx_details.justification_bullets` y `exec_summary` "
+            f"las ventajas estratégicas y fiscales del Arrendamiento Puro: 100% deducible fiscalmente al manejarse como servicio / gasto operativo (OPEX) "
+            f"contra la deducción lenta vía depreciación de la compra física de activo fijo (CAPEX), cero descapitalización inicial, preservación de flujo de efectivo y líneas de crédito, "
+            f"y adquisición final por $1.00 USD al concluir el plazo.\n"
+        )
+    else:
+        leasing_prompt_block = (
+            "\nMODALIDAD FINANCIERA ACTIVA: COMPRA TRADICIONAL (Arrendamiento Puro DESACTIVADO). "
+            "NO menciones Arrendamiento Puro, comparativa OPEX vs CAPEX ni opción de compra de $1.00 USD.\n"
+        )
     
     if is_cabling:
         sys_inst = (
@@ -2159,6 +3844,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"REGLA DE ORO DE TONO Y VOZ:\n"
             f"Escribe SIEMPRE en tono afirmativo en primera persona institucional de MTnet (ej. 'Esta propuesta incluye...', 'MTnet suministra, canaliza, conectoriza y certifica...', 'Nuestra ingeniería contempla...').\n"
             f"NUNCA redactes como si fuera un pliego de licitación o pliego petitorio hacia un tercero (está prohibido escribir 'El licitante deberá', 'El proveedor debe', 'Se deberá contar con'). "
+            f"{leasing_prompt_block}"
             f"Redacta todos los textos de salida en {target_lang_name} de manera fluida y ejecutiva. "
             f"Devuelve JSON con: {{'metadata': {{'company': str, 'project': str, 'scope': str}}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -2194,6 +3880,7 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             f"{'siendo SOLO SUMINISTRO, usa la ruta real de abastecimiento y logística (ej. 1. Recepción de Orden de Compra, 2. Procesamiento de pedido con fabricante/mayorista, 3. Fabricación, embarque y tránsito, 4. Llegada y entrega al cliente con garantías), y en sequence_footer indica únicamente la confirmación del programa tras la Orden de Compra (NO menciones instalación en sitio ni exclusiones en sequence_footer)' if supply_only else 'adapta los 4 pasos estrictamente a los equipos, servicios, entrega y puesta en marcha reales del proyecto'}.\n"
             f"9. ALCANCE EN WORD Y ENTREGAS POR PARTIDA: En 'word_details.alcance_tecnico', redacta únicamente párrafos o viñetas claras sobre modalidad, alcance y cobertura general; PROHIBIDO generar tablas Markdown ('| ... |') ni repetir partida por partida las máquinas/SKUs (eso ya aparece en la tabla oficial de Alcance Técnico y Económico). "
             f"Además, SOLO llena 'item_delivery_times' (con UN elemento por CADA partida en el mismo orden usando su `code` exacto `1.1`, `1.2`, etc., incluso si dos partidas comparten SKU) cuando el dictado o anexo especifique tiempos de entrega por partida/máquina o una tabla SKU-semanas. Si el usuario pide sumar margen de semanas (ej. 'si dice 10 poner de 10 a 12' o 'agregar 2 semanas más'), aplica esa suma dando el rango '10 a 12 semanas' SIN escribir frases como 'margen' ni 'le agregué'. Si el plazo es único/global, devuelve 'item_delivery_times': [].\n"
+            f"{leasing_prompt_block}"
             f"Redacta todos los textos de salida en {target_lang_name}. "
             "Devuelve JSON con: {'metadata': {'company': str, 'project': str, 'scope': str}, "
             "'excel_notes': {'delivery_time': str, 'technical_assumptions': str, 'payment_terms_1': str, 'payment_terms_2': str, 'payment_terms_3': str}, "
@@ -2217,13 +3904,18 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "user_voice_dictation": prompt_raw,
             "existing_form_boxes": existing_text_context,
             "metadata": meta,
+            "leasing": leasing_info if lease_enabled else {"enabled": False},
             "items": valid_items[:30],
         }, ensure_ascii=False),
     )
     pref_brand = meta.get("preferred_brand") or meta.get("brand") or "Panduit"
     tray_brand = meta.get("tray_brand") or "Charofil"
 
-    existing_xl_in = payload.get("annexes", {}).get("excel_notes", {}) or {}
+    existing_xl_in = dict(payload.get("annexes", {}).get("excel_notes", {}) or {})
+    if not lease_enabled:
+        p1_prev = str(existing_xl_in.get("payment_terms_1") or "").strip()
+        if p1_prev.startswith("Esquema de Arrendamiento Puro") or p1_prev.startswith("Pure Operating Lease"):
+            existing_xl_in["payment_terms_1"] = ""
     tbd_label = "To be confirmed" if is_en else "Por definir"
     explicit_deliv = str(meta.get("delivery_weeks") or existing_xl_in.get("delivery_time") or "").strip()
 
@@ -2248,7 +3940,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 new_meta["scope"] = ai_sc
         default_pay = {
             "delivery_time": explicit_deliv or tbd_label,
-            "payment_terms_1": str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label,
+            "payment_terms_1": str(existing_xl_in.get("payment_terms_1") or "").strip() or (
+                lease_copy["terms_bullet"] if (lease_enabled and lease_copy) else tbd_label
+            ),
             "payment_terms_2": str(existing_xl_in.get("payment_terms_2") or "").strip() or tbd_label,
             "payment_terms_3": str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label,
         }
@@ -2286,6 +3980,12 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             final_idts = det_idts
         else:
             final_idts = ai_idts
+        if lease_enabled and lease_copy:
+            wd_ai = annexes_res.get("word_details") or {}
+            j_cur = str(wd_ai.get("justificacion_tecnica") or wd_ai.get("justificacion") or "").strip()
+            if "arrendamiento" not in j_cur.lower() and "opex" not in j_cur.lower() and "lease" not in j_cur.lower():
+                wd_ai["justificacion_tecnica"] = f"{j_cur}\n\n{lease_copy['summary_paragraph']}".strip()
+            annexes_res["word_details"] = wd_ai
         return {
             "metadata": new_meta,
             "annexes": annexes_res,
@@ -2440,7 +4140,9 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 f"Every specification and commitment corresponds strictly to the quoted line items."
             )
 
-        pay1 = str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label
+        pay1 = str(existing_xl_in.get("payment_terms_1") or "").strip() or (
+            lease_copy["terms_bullet"] if (lease_enabled and lease_copy) else tbd_label
+        )
         pay2 = str(existing_xl_in.get("payment_terms_2") or "").strip() or tbd_label
         pay3 = str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label
     else:
@@ -2546,9 +4248,17 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
                 f"Cada especificación y cobertura corresponde exclusivamente a las partidas activas en la cotización."
             )
 
-        pay1 = str(existing_xl_in.get("payment_terms_1") or "").strip() or tbd_label
+        pay1 = str(existing_xl_in.get("payment_terms_1") or "").strip() or (
+            lease_copy["terms_bullet"] if (lease_enabled and lease_copy) else tbd_label
+        )
         pay2 = str(existing_xl_in.get("payment_terms_2") or "").strip() or tbd_label
         pay3 = str(existing_xl_in.get("payment_terms_3") or "").strip() or tbd_label
+
+    if lease_enabled and lease_copy:
+        justificacion_text = f"{justificacion_text}\n\n{lease_copy['summary_paragraph']}".strip()
+        excel_assumptions = f"{excel_assumptions} {lease_copy['terms_bullet']}".strip()
+        if prop_sol:
+            prop_sol = [prop_sol[0], prop_sol[1] if len(prop_sol) > 1 else lease_copy["bullets"][0]["desc"], lease_copy["bullets"][0]["desc"]][:3]
 
     annexes_out = {
         "excel_notes": {
@@ -2578,20 +4288,24 @@ def deduce_annexes_from_proposal(payload: Dict[str, Any], user_prompt: str = "")
             "proposed_solution": prop_sol,
             "justification_title": "Justificación Tecnológica y Retorno Operativo" if not is_en else "Technological Justification & Operational Value",
             "justification_bullets": (
-                [
-                    ("Norma ANSI/TIA" if not is_en else "ANSI/TIA Standards", "Diseño e instalación estricta bajo normas TIA-568, TIA-569 y TIA-942."),
-                    ("Certificación Fluke" if not is_en else "Fluke Certification", "Pruebas punto a punto al 100% de enlaces con reflectómetro Fluke DSX-8000."),
-                    ("Soporte PoE++" if not is_en else "PoE++ Ready", "Disipación térmica y capacidad para alimentación remota 802.3bt de alta potencia."),
-                    ("Garantía 25 Años" if not is_en else "25-Year Warranty", "Garantía de aplicación y componentes registrada directamente ante el fabricante."),
-                ]
-                if is_cabling
+                lease_copy["bullets"]
+                if (lease_enabled and lease_copy)
                 else (
                     [
-                        (re.sub(r"^\d+[\s.\-–·•:]+", "", p1_title)[:32] or ("Equipamiento" if not is_en else "Equipment"), p1_desc[:135]),
-                        (re.sub(r"^\d+[\s.\-–·•:]+", "", p2_title)[:32] or ("Alcance" if not is_en else "Scope"), p2_desc[:135]),
-                        ("Alcance Operativo" if not is_en else "Operational Scope", (prop_sol[0] if prop_sol else f"Solución alineada a {scope} con entrega: {delivery_time}.")[:135]),
-                        ("Respaldo y Entrega" if not is_en else "Delivery & Backing", (prop_sol[-1] if prop_sol else f"Entrega: {delivery_time}. Cobertura conforme a partidas.")[:135]),
+                        {"title": "Norma ANSI/TIA" if not is_en else "ANSI/TIA Standards", "desc": "Diseño e instalación estricta bajo normas TIA-568, TIA-569 y TIA-942."},
+                        {"title": "Certificación Fluke" if not is_en else "Fluke Certification", "desc": "Pruebas punto a punto al 100% de enlaces con reflectómetro Fluke DSX-8000."},
+                        {"title": "Soporte PoE++" if not is_en else "PoE++ Ready", "desc": "Disipación térmica y capacidad para alimentación remota 802.3bt de alta potencia."},
+                        {"title": "Garantía 25 Años" if not is_en else "25-Year Warranty", "desc": "Garantía de aplicación y componentes registrada directamente ante el fabricante."},
                     ]
+                    if is_cabling
+                    else (
+                        [
+                            {"title": re.sub(r"^\d+[\s.\-–·•:]+", "", p1_title)[:32] or ("Equipamiento" if not is_en else "Equipment"), "desc": p1_desc[:135]},
+                            {"title": re.sub(r"^\d+[\s.\-–·•:]+", "", p2_title)[:32] or ("Alcance" if not is_en else "Scope"), "desc": p2_desc[:135]},
+                            {"title": "Alcance Operativo" if not is_en else "Operational Scope", "desc": (prop_sol[0] if prop_sol else f"Solución alineada a {scope} con entrega: {delivery_time}.")[:135]},
+                            {"title": "Respaldo y Entrega" if not is_en else "Delivery & Backing", "desc": (prop_sol[-1] if prop_sol else f"Entrega: {delivery_time}. Cobertura conforme a partidas.")[:135]},
+                        ]
+                    )
                 )
             ),
             "justification_footer": (

@@ -462,6 +462,7 @@ textarea.form-control {
 }
 
 .mt-table thead th {
+  position: relative;
   background: var(--mt-blue);
   color: var(--mt-white);
   font-family: var(--font-heading);
@@ -473,6 +474,63 @@ textarea.form-control {
   overflow: hidden;
   text-overflow: ellipsis;
   border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.mt-resizable-table thead th {
+  position: relative;
+}
+
+.mt-col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 4;
+}
+
+.mt-col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 22%;
+  bottom: 22%;
+  right: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.45);
+  transition: background 0.12s, width 0.12s, top 0.12s, bottom 0.12s;
+}
+
+.mt-table thead th .mt-col-resizer::after {
+  background: rgba(255, 255, 255, 0.30);
+}
+
+.mt-col-resizer:hover::after,
+.mt-col-resizer.active::after {
+  width: 3px;
+  top: 10%;
+  bottom: 10%;
+  background: #38BDF8;
+}
+
+.mt-table.mt-resized td,
+.mt-table.mt-resized th,
+.mt-resizable-table.mt-resized td,
+.mt-resizable-table.mt-resized th {
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mt-table.mt-resized td input,
+.mt-table.mt-resized td select,
+.mt-table.mt-resized td textarea {
+  min-width: 0 !important;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .mt-table thead th.cost-col-hdr {

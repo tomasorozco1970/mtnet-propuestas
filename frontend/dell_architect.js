@@ -8,16 +8,23 @@ const API_BASE = window.location.protocol.startsWith("http")
 
 const dellState = {
   projectId: null,
+  alias: "",
+  manualAlias: false,
+  manualFolio: false,
   workloadSource: null,
   lastDesign: null,
   bomItems: [],
   disaggregatedBom: [],
   infrastructureBreakdown: null,
+  oscGuide: null,
+  oscChecked: {},
+  lastAuditResult: null,
   activeBomMode: "grouped", // "grouped" | "disaggregated"
   disaggFilter: "ALL",
   calculatedProposal: null,
   diagramBase64: null,
   pendingRefinement: null,
+  approvedOverrides: {},
   undoStack: [],
 };
 
@@ -74,16 +81,188 @@ function _applyDellCard(elId, status, text) {
   }
 }
 
+function _isImageUploadFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(file.name || "");
+}
+
+function _isPdfUploadFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.toLowerCase() === "application/pdf") return true;
+  return /\.pdf$/i.test(file.name || "");
+}
+
+function onDellWorkloadFileSelected() {
+  const input = document.getElementById("dell-workload-file");
+  const file = input?.files?.[0];
+  const imgWrap = document.getElementById("dell-workload-img-wrap");
+  const imgPrev = document.getElementById("dell-workload-img-preview");
+  const analysisBox = document.getElementById("dell-image-analysis-box");
+  const resBox = document.getElementById("dell-research-agents-box");
+  if (resBox) resBox.style.display = "none";
+  if (!file) {
+    if (imgWrap) imgWrap.style.display = "none";
+    return;
+  }
+  const isImg = _isImageUploadFile(file);
+  const isPdf = _isPdfUploadFile(file);
+  if (imgPrev) {
+    if (isImg) {
+      try {
+        if (imgPrev.dataset.objUrl) URL.revokeObjectURL(imgPrev.dataset.objUrl);
+        const url = URL.createObjectURL(file);
+        imgPrev.src = url;
+        imgPrev.dataset.objUrl = url;
+        imgPrev.style.display = "block";
+      } catch (_) {}
+    } else {
+      imgPrev.style.display = "none";
+    }
+  }
+  if (analysisBox) {
+    const kindLbl = isImg ? "Imagen" : (isPdf ? "Documento PDF" : "Layout / Excel");
+    analysisBox.innerHTML = `${kindLbl} <strong>${escapeHtml(file.name)}</strong> listo para investigación multi-agente. Haz clic en <strong>📥 Investigar con Agentes IA</strong> (cualquier nota en el recuadro superior se enviará como contexto).`;
+  }
+  if (imgWrap) imgWrap.style.display = "flex";
+}
+
+function _normalizeSelectAlias(id, rawVal) {
+  const v = String(rawVal ?? "").trim();
+  if (!v) return "";
+  const low = v.toLowerCase();
+  if (id === "pref-arch-type") {
+    const m = {
+      single: "single_server", standalone: "single_server", edge: "single_server",
+      hci: "cluster_local", vsan: "cluster_local", sds: "cluster_local", local_cluster: "cluster_local", "3_nodes": "cluster_local", "3nodos": "cluster_local",
+      pcie: "ai_pcie", l4: "ai_pcie", l40s: "ai_pcie", inference: "ai_pcie",
+      gpu: "ai_gpu",
+    };
+    return m[low] || v;
+  }
+  if (id === "pref-storage-fam") {
+    const m = { local: "local_das", internal: "local_das", das: "local_das", san: "powerstore", nas: "powerscale" };
+    return m[low] || v;
+  }
+  if (id === "pref-redundancy") {
+    const m = { "1": "N", "1n": "N", none: "N", single: "N", n: "N", ha: "N+1" };
+    return m[low] || v.toUpperCase();
+  }
+  if (id === "pref-licensing") {
+    const m = { ubuntu: "canonical_ubuntu", linux: "canonical_ubuntu", canonical: "canonical_ubuntu", windows: "windows_datacenter", rhel: "redhat_rhel", vmware: "vmware_vcf", nutanix: "nutanix_nci", byol: "none" };
+    return m[low] || v;
+  }
+  return v;
+}
+
+function _syncPreferencesToUi(p) {
+  if (!p || typeof p !== "object") return;
+  const _setVal = (id, val) => {
+    if (val === null || val === undefined || val === "") return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.tagName === "SELECT") {
+      const candidate = _normalizeSelectAlias(id, val);
+      const hasMatch = Array.from(el.options || []).some((opt) => String(opt.value) === String(candidate));
+      if (!hasMatch) return;
+      el.value = candidate;
+    } else {
+      el.value = val;
+    }
+    _pulseUpdatedField(el);
+  };
+  const _setChk = (id, val) => {
+    if (typeof val !== "boolean") return;
+    const el = document.getElementById(id);
+    if (el) el.checked = val;
+  };
+
+  _setVal("pref-arch-type", p.architecture_type);
+  _setVal("pref-storage-fam", p.storage_family);
+  _setVal("pref-redundancy", p.redundancy);
+  _setVal("pref-backup-days", p.backup_retention_days);
+  if (p.support_years !== null && p.support_years !== undefined && p.support_years !== "") {
+    _setVal("pref-support-years", String(p.support_years));
+  }
+  _setVal("pref-licensing", p.licensing_type);
+  _setChk("pref-include-dap", Boolean(p.include_dell_private_cloud));
+  if (Array.isArray(p.guest_licensing)) {
+    const guestSet = new Set(p.guest_licensing.map((x) => String(x || "").toLowerCase()));
+    document.querySelectorAll(".pref-guest-lic").forEach((chk) => {
+      chk.checked = guestSet.has(String(chk.value || "").toLowerCase());
+    });
+  }
+  if (p.growth_pct !== null && p.growth_pct !== undefined && p.growth_pct !== "") {
+    _setVal("pref-growth-pct", p.growth_pct);
+  }
+  _setVal("pref-growth-basis", p.growth_basis);
+  if (p.client_uplinks_qty !== null && p.client_uplinks_qty !== undefined && p.client_uplinks_qty !== "") {
+    _setVal("pref-client-uplinks", p.client_uplinks_qty);
+  }
+  _setChk("pref-include-backup", p.include_backup);
+  _setChk("pref-include-tor", p.include_tor);
+}
+
+function _applyDeducedFields(d) {
+  if (!d || typeof d !== "object") return;
+  const w = d.workload || {};
+  const p = d.preferences || {};
+
+  const _setVal = (id, val) => {
+    if (val === null || val === undefined || val === "") return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.value = val;
+    _pulseUpdatedField(el);
+  };
+
+  _setVal("dell-company", d.company);
+  _setVal("dell-project", d.project);
+  _setVal("dell-delivery", d.delivery_weeks);
+  _setVal("dell-currency", d.currency);
+  if (d.company && !dellState.manualFolio) autoCalculateDellQuoteId(false);
+  else autoComposeDellSaveName(false);
+  _setVal("wl-vms", w.vm_count);
+  _setVal("wl-vcpus", w.vcpus);
+  _setVal("wl-ram", w.ram_gb);
+  _setVal("wl-used-tb", w.storage_used_tb);
+  _setVal("wl-prov-tb", w.storage_provisioned_tb);
+  _setVal("wl-iops", w.estimated_iops);
+  _setVal("wl-gpus", w.ai_gpus);
+  _setVal("wl-existing-hosts", w.existing_hosts);
+
+  _syncPreferencesToUi({
+    ...p,
+    guest_licensing: Array.isArray(p.guest_licensing) ? p.guest_licensing : [],
+    include_dell_private_cloud: Boolean(p.include_dell_private_cloud),
+  });
+}
+
 async function uploadWorkloadFile() {
   const input = document.getElementById("dell-workload-file");
   const statusEl = document.getElementById("dell-workload-status");
-  if (!input?.files?.length) {
-    alert("Selecciona primero un archivo RVTools (.xlsx/.xls) o LiveOptics (.xlsx/.csv).");
+  const file = input?.files?.[0];
+  if (!file) {
+    alert("Selecciona primero un archivo Excel (RVTools / LiveOptics / Layout), PDF o Imagen (PNG/JPG/WEBP).");
     return;
   }
+  const isImage = _isImageUploadFile(file);
+  const isPdf = _isPdfUploadFile(file);
   const fd = new FormData();
-  fd.append("file", input.files[0]);
-  if (statusEl) statusEl.textContent = "⏳ Analizando archivo de carga...";
+  fd.append("file", file);
+  const narEl = document.getElementById("dell-narrative-input");
+  const existingNar = (narEl?.value || "").trim();
+  if (existingNar) {
+    fd.append("extra_context", existingNar);
+  }
+  if (statusEl) {
+    statusEl.style.color = "#0369A1";
+    statusEl.textContent = isImage
+      ? "⏳ Ejecutando investigación multi-agente sobre la imagen (cargas, ciclo de vida y right-sizing)..."
+      : (isPdf
+        ? "⏳ Analizando PDF (texto + páginas visuales) con consorcio multi-agente en paralelo..."
+        : "⏳ Analizando layout/RVTools con investigación multi-agente en paralelo...");
+  }
   try {
     const resp = await fetch(`${API_BASE}/api/dell/parse-workload`, { method: "POST", body: fd });
     const data = await resp.json();
@@ -99,6 +278,90 @@ async function uploadWorkloadFile() {
     if (document.getElementById("wl-peak-cpu")) document.getElementById("wl-peak-cpu").value = m.peak_cpu_pct || 0;
     if (document.getElementById("wl-peak-ram")) document.getElementById("wl-peak-ram").value = m.peak_ram_pct || 0;
     if (document.getElementById("wl-existing-hosts")) document.getElementById("wl-existing-hosts").value = m.existing_hosts || 0;
+    if (document.getElementById("wl-gpus") && m.ai_gpus !== undefined) document.getElementById("wl-gpus").value = m.ai_gpus || 0;
+
+    if (data.deduced) {
+      _applyDeducedFields(data.deduced);
+      const cleanNar = String(data.deduced.clean_narrative || "").trim();
+      if (narEl && cleanNar) {
+        narEl.value = existingNar && !existingNar.includes("[Análisis de Archivo") && !existingNar.includes("[Análisis de Imagen")
+          ? `${existingNar}\n\n[Análisis de Archivo - ${file.name}]: ${cleanNar}`
+          : cleanNar;
+        _pulseUpdatedField(narEl);
+      }
+    }
+
+    const imgWrap = document.getElementById("dell-workload-img-wrap");
+    const imgPrev = document.getElementById("dell-workload-img-preview");
+    const analysisBox = document.getElementById("dell-image-analysis-box");
+    const ia = data.image_analysis;
+    if (ia && (ia.summary || (ia.detected_equipment && ia.detected_equipment.length))) {
+      if (imgPrev) imgPrev.style.display = isImage ? "block" : "none";
+      if (imgWrap) imgWrap.style.display = "flex";
+      if (analysisBox) {
+        const eqList = Array.isArray(ia.detected_equipment) ? ia.detected_equipment : [];
+        const eqHtml = eqList.slice(0, 6).map((eq) => {
+          const obsBadge = eq.is_obsolete_or_eol
+            ? `<span style="background:#FEE2E2;color:#991B1B;padding:1px 6px;border-radius:4px;font-weight:700;font-size:10.5px;">⚠ OBSOLETO / LEGADO</span>`
+            : `<span style="background:#DCFCE7;color:#166534;padding:1px 6px;border-radius:4px;font-weight:700;font-size:10.5px;">✓ Vigente</span>`;
+          const repl = eq.recommended_dell_replacement
+            ? ` <span style="color:#0369A1;font-weight:700;">→ Recomendado: ${escapeHtml(eq.recommended_dell_replacement)}</span>`
+            : "";
+          return `<div style="margin-top:4px;padding:4px 6px;background:#F8FAFC;border-radius:5px;border:1px solid #E2E8F0;"><strong>${eq.qty || 1}x ${escapeHtml((eq.brand || "") + " " + (eq.model || ""))}</strong> ${obsBadge}${eq.cpu ? ` · ${escapeHtml(eq.cpu)}` : ""}${eq.ram_gb ? ` · ${eq.ram_gb} GB` : ""}${repl}</div>`;
+        }).join("");
+        const obsBanner = ia.obsolete_detected
+          ? `<div style="margin-top:6px;padding:6px 8px;background:#FFFBEB;border:1px solid #F59E0B;border-radius:5px;color:#92400E;"><strong>🔄 Renovación Tecnológica Recomendada:</strong> ${escapeHtml(ia.modernization_recommendation || "Reemplazo sugerido por plataformas Dell vigentes 17G/16G y PowerStore.")}</div>`
+          : "";
+        const docIcon = isImage ? "🖼️" : (isPdf ? "📄" : "📊");
+        analysisBox.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+            <strong style="color:#0A1128;">${docIcon} ${escapeHtml(ia.document_type || "Documento analizado")}</strong>
+            ${ia.obsolete_detected ? `<span style="background:#FEF3C7;color:#92400E;padding:2px 7px;border-radius:999px;font-weight:700;font-size:10.5px;">Equipos legados detectados</span>` : `<span style="background:#ECFDF5;color:#065F46;padding:2px 7px;border-radius:999px;font-weight:700;font-size:10.5px;">Análisis completo</span>`}
+          </div>
+          <div style="color:#334155;">${escapeHtml(ia.summary || "")}</div>
+          ${eqHtml}
+          ${obsBanner}
+        `;
+      }
+    } else if (imgWrap && !isImage) {
+      imgWrap.style.display = "none";
+    }
+
+    const resBox = document.getElementById("dell-research-agents-box");
+    const rep = data.research_report;
+    if (resBox && rep && Array.isArray(rep.agents) && rep.agents.length) {
+      const mdls = Array.isArray(rep.models_used) ? rep.models_used.join(", ") : "LLM";
+      const rowsHtml = rep.agents.map((ag) => `
+        <div style="padding:4px 0;border-top:1px dashed #E2E8F0;">
+          <strong style="color:#1E3A8A;">${escapeHtml(ag.agent || "Agente")}:</strong>
+          <span style="color:#334155;">${escapeHtml(ag.finding || "")}</span>
+        </div>
+      `).join("");
+      const stgNote = rep.brand_storage_recommendation
+        ? `<div style="margin-top:5px;padding:5px 7px;background:#EFF6FF;border-radius:5px;border:1px solid #BFDBFE;color:#1E3A8A;"><strong>💾 Recomendación Almacenamiento (Marca / I/O):</strong> ${escapeHtml(rep.brand_storage_recommendation)}</div>`
+        : "";
+      const cmpNote = rep.topology_comparison
+        ? `<div style="margin-top:4px;padding:5px 7px;background:#F8FAFC;border-radius:5px;border:1px solid #E2E8F0;color:#334155;"><strong>⚖️ Comparativa de Topología:</strong> ${escapeHtml(rep.topology_comparison)}</div>`
+        : "";
+      const srcsList = Array.isArray(rep.web_sources) ? rep.web_sources : [];
+      const srcsHtml = srcsList.length
+        ? `<div style="margin-top:5px;font-size:10px;color:#475569;"><strong>🌐 Fuentes investigadas en vivo:</strong> ${srcsList.slice(0, 5).map((s) => `<a href="${escapeHtml(s.url || "#")}" target="_blank" rel="noopener" style="color:#0057FE;text-decoration:underline;margin-right:8px;">${escapeHtml((s.title || "Fuente").slice(0, 35))}</a>`).join("")}</div>`
+        : "";
+      resBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+          <strong style="color:#0A1128;">🤖 Investigación Multi-Agente Independiente (Búsqueda Web en Vivo)</strong>
+          <span style="background:#EFF6FF;color:#1D4ED8;padding:1px 7px;border-radius:999px;font-weight:700;font-size:10px;">Modelo: ${escapeHtml(mdls)}</span>
+        </div>
+        ${rowsHtml}
+        ${stgNote}
+        ${cmpNote}
+        ${srcsHtml}
+      `;
+      resBox.style.display = "block";
+    } else if (resBox) {
+      resBox.style.display = "none";
+    }
+
     if (statusEl) {
       statusEl.style.color = "#059669";
       const pkInfo = (m.peak_cpu_pct || m.peak_ram_pct) ? ` · Picos CPU ${m.peak_cpu_pct || 0}% / RAM ${m.peak_ram_pct || 0}%` : "";
@@ -113,8 +376,12 @@ async function uploadWorkloadFile() {
   }
 }
 
-function _collectDellPayload() {
+function _collectDellPayload(includeOverrides = false) {
   const ws = dellState.workloadSource || {};
+  const guestLicensing = Array.from(document.querySelectorAll(".pref-guest-lic:checked"))
+    .map((el) => String(el.value || "").trim())
+    .filter(Boolean);
+  const ov = includeOverrides && dellState.approvedOverrides ? dellState.approvedOverrides : {};
   return {
     workload: {
       source_type: ws.source_type || "Captura Manual",
@@ -125,12 +392,23 @@ function _collectDellPayload() {
       storage_provisioned_tb: Number(document.getElementById("wl-prov-tb")?.value || 38),
       estimated_iops: Number(document.getElementById("wl-iops")?.value || 35000),
       ai_gpus: Number(document.getElementById("wl-gpus")?.value || 0),
+      gpu_profile: ws.gpu_profile || "",
+      gpu_model: ws.gpu_model || "",
+      is_video_cctv: Boolean(ws.is_video_cctv),
+      brand_storage_recommendation: ws.brand_storage_recommendation || "",
+      target_nodes: Number(ws.target_nodes || 0),
+      target_server_model: ws.target_server_model || "",
+      target_cores_per_node: Number(ws.target_cores_per_node || 0),
+      target_ram_gb_per_node: Number(ws.target_ram_gb_per_node || 0),
+      research_summary: ws.research_summary || "",
       peak_cpu_pct: Number(document.getElementById("wl-peak-cpu")?.value || ws.peak_cpu_pct || 0),
       peak_ram_pct: Number(document.getElementById("wl-peak-ram")?.value || ws.peak_ram_pct || 0),
       peak_throughput_mbps: Number(ws.peak_throughput_mbps || 0),
       existing_hosts: Number(document.getElementById("wl-existing-hosts")?.value || ws.existing_hosts || 0),
       existing_host_cores: Number(ws.existing_host_cores || 0),
       existing_host_ram_gb: Number(ws.existing_host_ram_gb || 0),
+      legacy_summary: ws.legacy_summary || "",
+      detected_equipment: Array.isArray(ws.detected_equipment) ? ws.detected_equipment : [],
     },
     preferences: {
       architecture_type: document.getElementById("pref-arch-type")?.value || "auto",
@@ -139,11 +417,14 @@ function _collectDellPayload() {
       backup_retention_days: Number(document.getElementById("pref-backup-days")?.value || 30),
       support_years: Number(document.getElementById("pref-support-years")?.value || 5),
       licensing_type: document.getElementById("pref-licensing")?.value || "auto",
+      include_dell_private_cloud: Boolean(document.getElementById("pref-include-dap")?.checked),
+      guest_licensing: guestLicensing,
       growth_pct: Number(document.getElementById("pref-growth-pct")?.value ?? 25),
       growth_basis: document.getElementById("pref-growth-basis")?.value || "performance",
       client_uplinks_qty: Number(document.getElementById("pref-client-uplinks")?.value || 4),
       include_backup: Boolean(document.getElementById("pref-include-backup")?.checked),
       include_tor: Boolean(document.getElementById("pref-include-tor")?.checked),
+      ...ov,
       implementation_scope: {
         rack_mounting: Boolean(document.getElementById("scope-rack-mounting")?.checked),
         base_config: Boolean(document.getElementById("scope-base-config")?.checked),
@@ -151,7 +432,7 @@ function _collectDellPayload() {
         data_migration: Boolean(document.getElementById("scope-data-migration")?.checked),
       },
     },
-    refinement_prompt: document.getElementById("dell-refinement-input")?.value || "",
+    refinement_prompt: includeOverrides ? "" : (document.getElementById("dell-refinement-input")?.value || ""),
     verify_datasheets_first: Boolean(document.getElementById("dell-verify-before-design")?.checked),
     use_ai: true,
   };
@@ -209,6 +490,7 @@ function deleteDellBomRow(idx) {
   _renderDellBomTable();
   buildDellHandoffContext();
   renderFormalDellDiagram();
+  refreshDellOscGuide();
 }
 
 function updateDellBomQty(idx, val) {
@@ -219,6 +501,7 @@ function updateDellBomQty(idx, val) {
   }
   buildDellHandoffContext();
   renderFormalDellDiagram();
+  refreshDellOscGuide();
 }
 
 function _renderDellBomTable() {
@@ -388,13 +671,22 @@ function _applyDellDesignResult(data) {
   _renderDellBomTable();
   _renderDellImplementationHours(data.implementation_estimate || data.infrastructure_breakdown?.implementation || null);
   _renderDellDisaggregatedInfra();
+  if (data.osc_capture_guide) {
+    dellState.oscGuide = data.osc_capture_guide;
+    _renderDellOscGuide(data.osc_capture_guide);
+  } else {
+    refreshDellOscGuide();
+  }
   _renderDellOfficialLinks(data.official_links || [], data.infohub_guidance || []);
   if (data.vector_stats) _updateDellVectorBadge(data.vector_stats);
   renderFormalDellDiagram();
 }
 
 async function runDellMultiAgentDesign(moveStep2 = false) {
-  if (moveStep2) goToDellStep(2);
+  if (moveStep2) {
+    dellState.approvedOverrides = {};
+    goToDellStep(2);
+  }
   const term = document.getElementById("dell-agent-terminal");
   if (term) term.innerHTML = "";
   _appendDellLog("🚀 Ejecutando Consorcio Multiagente Dell Technologies...", "#38BDF8");
@@ -402,7 +694,7 @@ async function runDellMultiAgentDesign(moveStep2 = false) {
     const resp = await fetch(`${API_BASE}/api/dell/agent-pipeline`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(_collectDellPayload()),
+      body: JSON.stringify(_collectDellPayload(false)),
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || "Error en consorcio Dell");
@@ -436,7 +728,7 @@ async function proposeDellRefinement() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         current_design: dellState.lastDesign,
-        base_payload: _collectDellPayload(),
+        base_payload: _collectDellPayload(true),
         instruction: instr,
       }),
     });
@@ -473,6 +765,15 @@ function approveDellRefinement() {
   }
   const preview = dellState.pendingRefinement.preview_design;
   dellState.pendingRefinement = null;
+  if (preview.applied_preferences) {
+    _syncPreferencesToUi(preview.applied_preferences);
+    dellState.approvedOverrides = {
+      ...(preview.applied_preferences.server_model ? { server_model_override: preview.applied_preferences.server_model } : {}),
+      ...(preview.applied_preferences.node_qty ? { override_server_qty: preview.applied_preferences.node_qty } : {}),
+      ...(preview.applied_preferences.ram_gb_per_node ? { node_ram_gb: preview.applied_preferences.ram_gb_per_node } : {}),
+      ...(preview.applied_preferences.cores_per_node ? { node_cores_override: preview.applied_preferences.cores_per_node } : {}),
+    };
+  }
   const box = document.getElementById("dell-refinement-diff-box");
   if (box) box.style.display = "none";
   _appendDellLog("✅ Refinamiento aprobado por el ingeniero y aplicado al BOM.", "#34D399");
@@ -490,6 +791,9 @@ function undoDellRefinement() {
   const prev = dellState.undoStack.pop();
   const undoBtn = document.getElementById("btn-dell-undo");
   if (undoBtn) undoBtn.disabled = dellState.undoStack.length === 0;
+  if (prev?.applied_preferences) {
+    _syncPreferencesToUi(prev.applied_preferences);
+  }
   _appendDellLog("↩ Último refinamiento deshecho; BOM restaurado.", "#FBBF24");
   _applyDellDesignResult(prev);
 }
@@ -581,45 +885,7 @@ async function deduceDellFromNarrative() {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || "No se pudo deducir");
     const d = data.deduced || {};
-    const w = d.workload || {};
-    const p = d.preferences || {};
-
-    const _setVal = (id, val) => {
-      if (val === null || val === undefined || val === "") return;
-      const el = document.getElementById(id);
-      if (el) {
-        el.value = val;
-        _pulseUpdatedField(el);
-      }
-    };
-    const _setChk = (id, val) => {
-      if (typeof val !== "boolean") return;
-      const el = document.getElementById(id);
-      if (el) el.checked = val;
-    };
-
-    _setVal("dell-company", d.company);
-    _setVal("dell-project", d.project);
-    _setVal("dell-delivery", d.delivery_weeks);
-    _setVal("dell-currency", d.currency);
-    _setVal("wl-vms", w.vm_count);
-    _setVal("wl-vcpus", w.vcpus);
-    _setVal("wl-ram", w.ram_gb);
-    _setVal("wl-used-tb", w.storage_used_tb);
-    _setVal("wl-prov-tb", w.storage_provisioned_tb);
-    _setVal("wl-iops", w.estimated_iops);
-    _setVal("wl-gpus", w.ai_gpus);
-
-    _setVal("pref-arch-type", p.architecture_type);
-    _setVal("pref-storage-fam", p.storage_family);
-    _setVal("pref-redundancy", p.redundancy);
-    _setVal("pref-backup-days", p.backup_retention_days);
-    _setVal("pref-support-years", String(p.support_years || 5));
-    _setVal("pref-licensing", p.licensing_type || "auto");
-    _setVal("pref-growth-pct", p.growth_pct);
-    _setVal("pref-growth-basis", p.growth_basis);
-    _setChk("pref-include-backup", p.include_backup);
-    _setChk("pref-include-tor", p.include_tor);
+    _applyDeducedFields(d);
 
     if (statusEl) {
       statusEl.style.display = "block";
@@ -678,6 +944,7 @@ function deleteDellDisaggRow(subIdx, partNumber, model) {
   }
   _renderDellDisaggregatedInfra();
   buildDellHandoffContext();
+  refreshDellOscGuide();
 }
 
 function _renderDellDisaggregatedInfra() {
@@ -719,6 +986,391 @@ function _renderDellDisaggregatedInfra() {
     </tr></thead>
     <tbody>${rowsHtml}</tbody>
   </table>`;
+}
+
+let _oscGuideRefreshTimer = null;
+function refreshDellOscGuide() {
+  if (!dellState.bomItems.length && !dellState.lastDesign) return;
+  clearTimeout(_oscGuideRefreshTimer);
+  _oscGuideRefreshTimer = setTimeout(async () => {
+    try {
+      const designPayload = {
+        ...(dellState.lastDesign || {}),
+        bom_items: dellState.bomItems,
+        disaggregated_bom: dellState.disaggregatedBom,
+      };
+      delete designPayload.osc_raw_products; // recalcular desde BOM actualizado si fue editado
+      const resp = await fetch(`${API_BASE}/api/dell/osc-capture-guide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dell_design: designPayload, metadata: _buildDellMetadata() }),
+      });
+      if (!resp.ok) return;
+      const guide = await resp.json();
+      dellState.oscGuide = guide;
+      if (dellState.lastDesign) dellState.lastDesign.osc_capture_guide = guide;
+      _renderDellOscGuide(guide);
+    } catch (_) {}
+  }, 180);
+}
+
+function _updateOscProgressBadge() {
+  const badge = document.getElementById("dell-osc-progress-badge");
+  const guide = dellState.oscGuide;
+  if (!badge) return;
+  const total = (guide?.flat_rows || []).length;
+  let done = 0;
+  (guide?.blocks || []).forEach((blk) => {
+    (blk.modules || []).forEach((m) => {
+      const k = `${blk.block_id}::${m.step}`;
+      if (dellState.oscChecked[k]) done += 1;
+    });
+  });
+  badge.textContent = `${done} / ${total} módulos`;
+  badge.style.background = total > 0 && done === total ? "#DCFCE7" : "#EFF6FF";
+  badge.style.color = total > 0 && done === total ? "#166534" : "#1D4ED8";
+}
+
+function toggleOscModuleCheck(key) {
+  dellState.oscChecked[key] = !dellState.oscChecked[key];
+  _renderDellOscGuide(dellState.oscGuide);
+}
+
+function copyOscBlockText(blockIdx) {
+  const blk = dellState.oscGuide?.blocks?.[blockIdx];
+  if (!blk) return;
+  const lines = [
+    `${blk.block_title} | Cant. de productos en OSC: ${blk.product_qty}x`,
+    ...(blk.warnings || []).map((w) => `⚠ ${w}`),
+    ...(blk.modules || []).map((m) => `${m.step}. ${m.module_name}: ${m.option_value}${m.sku_ref ? ` [${m.sku_ref}]` : ""} | x Equipo: ${m.qty_per_unit} | Total: ${m.total_qty}`),
+  ];
+  navigator.clipboard?.writeText(lines.join("\n")).then(() => {
+    _appendDellLog(`📋 Bloque OSC '${blk.product_name}' copiado al portapapeles.`, "#34D399");
+  }).catch(() => {});
+}
+
+function copyFullDellOscGuide() {
+  const txt = dellState.oscGuide?.plain_text || "";
+  if (!txt) {
+    alert("Primero ejecuta el Consorcio o importa un Excel OSC.");
+    return;
+  }
+  navigator.clipboard?.writeText(txt).then(() => {
+    _appendDellLog("📋 Guía completa de captura OSC copiada al portapapeles.", "#34D399");
+    alert("Guía completa copiada al portapapeles.");
+  }).catch(() => alert("No se pudo copiar al portapapeles."));
+}
+
+function _renderDellOscGuide(guide) {
+  const wrap = document.getElementById("dell-osc-guide-wrap");
+  const banner = document.getElementById("dell-osc-policy-banner");
+  const btnJson = document.getElementById("btn-dell-export-json-ps");
+  if (!wrap) return;
+  if (!guide || !(guide.blocks || []).length) {
+    wrap.innerHTML = `<div style="color:#64748B;">Ejecuta el Consorcio Multiagente o importa un Excel OSC para ver la lista paso a paso de módulos.</div>`;
+    _updateOscProgressBadge();
+    return;
+  }
+  const ss = guide.solution_summary || {};
+  if (banner && ss.osc_import_policy) {
+    banner.innerHTML = `<strong>Regla oficial de Dell OSC:</strong> ${escapeHtml(ss.osc_import_policy)}`;
+    banner.style.background = ss.has_powerstore ? "#ECFDF5" : "#FFFBEB";
+    banner.style.borderColor = ss.has_powerstore ? "#6EE7B7" : "#FCD34D";
+    banner.style.color = ss.has_powerstore ? "#065F46" : "#92400E";
+  }
+  if (btnJson) {
+    btnJson.style.opacity = ss.has_powerstore ? "1" : "0.65";
+    btnJson.title = ss.has_powerstore
+      ? "Descarga JSON para Importar Dimensionador -> Archivo JSON (PowerStore)"
+      : "Tu solución actual no incluye PowerStore (OSC solo importa JSON de Storage)";
+  }
+
+  const blocksHtml = (guide.blocks || []).map((blk, bIdx) => {
+    const warnHtml = (blk.warnings || []).length
+      ? blk.warnings.map((w) => `<div style="background:#FEF3C7;border:1px solid #FCD34D;color:#92400E;padding:6px 10px;border-radius:6px;margin-bottom:6px;font-size:11px;font-weight:700;">${escapeHtml(w)}</div>`).join("")
+      : "";
+    const rowsHtml = (blk.modules || []).map((m) => {
+      const k = `${blk.block_id}::${m.step}`;
+      const isDone = Boolean(dellState.oscChecked[k]);
+      return `
+        <tr style="border-bottom:1px solid #E2E8F0;background:${isDone ? "#ECFDF5" : "#FFFFFF"};">
+          <td style="padding:5px 6px;text-align:center;">
+            <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleOscModuleCheck('${escapeHtml(k).replace(/'/g, "\\'")}')" style="cursor:pointer;width:15px;height:15px;">
+          </td>
+          <td style="padding:5px 6px;text-align:center;color:#64748B;font-weight:700;">${m.step}</td>
+          <td style="padding:5px 6px;font-weight:700;color:#0A1128;">${escapeHtml(m.module_name)}</td>
+          <td style="padding:5px 6px;color:#0F172A;${isDone ? "text-decoration:line-through;opacity:0.75;" : ""}">
+            ${escapeHtml(m.option_value)}
+            ${m.tip ? `<div style="font-size:10.5px;color:#0369A1;margin-top:2px;">💡 ${escapeHtml(m.tip)}</div>` : ""}
+          </td>
+          <td style="padding:5px 6px;font-family:monospace;font-size:10.5px;color:#475569;">${escapeHtml(m.sku_ref || m.option_id || "—")}</td>
+          <td style="padding:5px 6px;text-align:center;font-weight:800;color:#0057FE;background:#EFF6FF;">${m.qty_per_unit}</td>
+          <td style="padding:5px 6px;text-align:center;font-weight:700;color:#0F172A;">${m.total_qty}</td>
+        </tr>
+      `;
+    }).join("");
+
+    return `
+      <div style="border:1px solid #CBD5E1;border-radius:8px;overflow:hidden;margin-bottom:10px;background:#FFFFFF;">
+        <div style="background:#0F172A;color:#FFFFFF;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong style="font-size:12.5px;">${escapeHtml(blk.block_title)}</strong>
+            <span style="margin-left:8px;background:#007DB8;color:#FFFFFF;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;">Cant. Equipos en OSC: ${blk.product_qty}×</span>
+            <span style="margin-left:6px;font-size:10.5px;color:#93C5FD;">${escapeHtml(blk.osc_capture_mode || "")}</span>
+          </div>
+          <button type="button" onclick="copyOscBlockText(${bIdx})" style="background:rgba(255,255,255,0.14);color:#FFFFFF;border:1px solid rgba(255,255,255,0.28);border-radius:5px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;">📋 Copiar Bloque</button>
+        </div>
+        <div style="padding:8px 10px;">
+          ${warnHtml}
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;">
+              <thead>
+                <tr style="background:#F1F5F9;text-align:left;border-bottom:1px solid #CBD5E1;">
+                  <th style="padding:5px 6px;text-align:center;width:34px;">✓</th>
+                  <th style="padding:5px 6px;text-align:center;width:34px;">#</th>
+                  <th style="padding:5px 6px;width:190px;">Módulo en OSC</th>
+                  <th style="padding:5px 6px;">Valor / Spec Exacta a Seleccionar</th>
+                  <th style="padding:5px 6px;width:120px;">SKU / Ref.</th>
+                  <th style="padding:5px 6px;text-align:center;width:95px;color:#0057FE;">Cant. x Equipo</th>
+                  <th style="padding:5px 6px;text-align:center;width:72px;">Total</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  wrap.innerHTML = blocksHtml;
+  _updateOscProgressBadge();
+}
+
+async function downloadDellOscGuide(fmt = "xlsx") {
+  const activeItems = _getActiveBomItems();
+  if (!dellState.lastDesign && !activeItems.length) {
+    alert("Primero ejecuta el Consorcio Multiagente o importa un Excel OSC.");
+    return;
+  }
+  const designPayload = { ...(dellState.lastDesign || {}), bom_items: activeItems, disaggregated_bom: dellState.disaggregatedBom };
+  if (dellState.oscGuide) designPayload.osc_capture_guide = dellState.oscGuide;
+  const meta = { ..._buildDellMetadata(), support_years: parseInt(document.getElementById("pref-support")?.value || "3", 10) || 3 };
+  try {
+    const resp = await fetch(`${API_BASE}/api/dell/osc-capture-guide/${fmt}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dell_design: designPayload, metadata: meta }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || "No se pudo generar la guía OSC");
+    }
+    const blob = await resp.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(meta.quote_id || "DELL-A01").replace(/[^A-Za-z0-9_-]+/g, "_")}_Guia_Captura_Dell_OSC.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (err) {
+    alert(`Error: ${err.message}`);
+  }
+}
+
+async function downloadPowerStoreOscJson() {
+  const activeItems = _getActiveBomItems();
+  if (!activeItems.length) {
+    alert("Primero genera el BOM Dell.");
+    return;
+  }
+  const designPayload = { ...(dellState.lastDesign || {}), bom_items: activeItems };
+  const meta = _buildDellMetadata();
+  try {
+    const resp = await fetch(`${API_BASE}/api/dell/export-configurator-json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dell_design: designPayload, metadata: meta }),
+    });
+    const payload = await resp.json();
+    const hom = payload.MTnetHomologation || {};
+    if (!(hom.homologated_families || []).length) {
+      alert(hom.notice || "Esta solución no incluye PowerStore. Dell Solutions Configurator solo importa JSON de PowerMax/PowerStore/PowerScale.");
+      return;
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(meta.quote_id || "DELL-A01").replace(/[^A-Za-z0-9_-]+/g, "_")}_PowerStore_OSC_Sizer.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (hom.manual_capture_required) {
+      alert(`JSON generado para: ${(hom.homologated_families || []).join(", ")}.\n\nRecuerda: servidores/switches se capturan con la Guía OSC (.xlsx/.docx).`);
+    }
+  } catch (err) {
+    alert(`Error generando JSON: ${err.message}`);
+  }
+}
+
+async function validateDellConfiguratorFile() {
+  const input = document.getElementById("dell-osc-audit-file");
+  const outEl = document.getElementById("dell-osc-audit-result");
+  const file = input?.files?.[0];
+  if (!file) {
+    alert("Selecciona primero el archivo Excel (.xlsx), HTML o JSON exportado de Dell Configurator.");
+    return;
+  }
+  if (outEl) {
+    outEl.style.display = "block";
+    outEl.innerHTML = `<div style="padding:10px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:7px;color:#1D4ED8;font-weight:700;">⏳ Auditando '${escapeHtml(file.name)}' renglón por renglón contra el diseño...</div>`;
+  }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("proposed_bom_json", JSON.stringify(_getActiveBomItems()));
+  fd.append("use_ai", "true");
+  try {
+    const resp = await fetch(`${API_BASE}/api/dell/validate-configurator`, { method: "POST", body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "No se pudo auditar el archivo");
+    dellState.lastAuditResult = data;
+    const okStatus = data.validation_status === "VALIDACIÓN EXITOSA";
+    const bg = okStatus ? "#ECFDF5" : (data.validation_level === "BLOQUEADO" ? "#FEE2E2" : "#FFFBEB");
+    const fg = okStatus ? "#065F46" : (data.validation_level === "BLOQUEADO" ? "#991B1B" : "#92400E");
+    const rowsHtml = (data.diff_rows || []).map((r) => {
+      const stCol = r.status === "COINCIDE" ? "#166534" : (r.status === "REVISAR" ? "#92400E" : "#991B1B");
+      const stBg = r.status === "COINCIDE" ? "#DCFCE7" : (r.status === "REVISAR" ? "#FEF3C7" : "#FEE2E2");
+      return `
+        <tr style="border-bottom:1px solid #E2E8F0;">
+          <td style="padding:5px 7px;font-weight:700;">${escapeHtml(r.component)}</td>
+          <td style="padding:5px 7px;">${escapeHtml(r.detected)}</td>
+          <td style="padding:5px 7px;text-align:center;"><span style="background:${stBg};color:${stCol};padding:2px 7px;border-radius:4px;font-weight:700;font-size:10.5px;">${escapeHtml(r.status)}</span></td>
+          <td style="padding:5px 7px;color:#334155;">${escapeHtml(r.notes)}</td>
+        </tr>
+      `;
+    }).join("");
+
+    const qp = data.audited_quote_preview || {};
+    const pricedItems = qp.priced_items || [];
+    const compItems = qp.complementary_items || [];
+    const detCurr = qp.detected_currency || "MXN";
+    const solTotal = Number(qp.solution_list_total || 0);
+    const hasPriced = pricedItems.length > 0;
+    const pricedPreviewRows = pricedItems.map((it) => `
+      <tr style="border-bottom:1px solid #E2E8F0;">
+        <td style="padding:4px 6px;font-family:monospace;font-size:10.5px;">${escapeHtml(it.part_number)}</td>
+        <td style="padding:4px 6px;font-weight:700;">${escapeHtml(String(it.description || "").split("\n")[0])}</td>
+        <td style="padding:4px 6px;text-align:center;">${it.qty}</td>
+        <td style="padding:4px 6px;text-align:right;font-weight:700;">$${Number(it.list_unit_price || it.base_cost_usd || it.base_cost_mxn || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${detCurr}</td>
+      </tr>
+    `).join("");
+
+    const handoffConfigHtml = hasPriced ? `
+      <div id="dell-osc-handoff-config" style="background:#EFF6FF;border-top:2px solid #93C5FD;padding:10px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div>
+            <strong style="color:#1E3A8A;font-size:12px;">💼 Precios y partidas listos para llevar al Cotizador TI (/datacenter)</strong>
+            <div style="font-size:11px;color:#334155;">Detectadas ${pricedItems.length} partida(s) con precio en <strong>${detCurr}</strong> (Total archivo: $${solTotal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${detCurr})${compItems.length ? ` + ${compItems.length} complemento(s)/servicios MTnet` : ""}.</div>
+          </div>
+          <button type="button" onclick="handoffDellToQuoteEngine()" style="background:linear-gradient(135deg,#0057FE,#059669);color:#FFFFFF;border:none;border-radius:7px;padding:8px 14px;font-weight:700;font-size:12px;cursor:pointer;">💼 Autorizar y Abrir Cotizador TI ➔</button>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:11.5px;color:#0F172A;">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="osc-handoff-authorize" checked> Autorizar pase de estas partidas con sus precios al Cotizador (aun con diferencias menores)
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="osc-handoff-complementary" checked> Incluir accesorios faltantes y horas MTnet (${compItems.length})
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-weight:700;">Moneda archivo:
+            <select id="osc-handoff-currency" style="padding:3px 6px;border:1px solid #93C5FD;border-radius:5px;font-size:11.5px;">
+              <option value="MXN" ${detCurr === "MXN" ? "selected" : ""}>MXN</option>
+              <option value="USD" ${detCurr === "USD" ? "selected" : ""}>USD</option>
+            </select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;font-weight:700;" title="0% si ya es tu precio contractual o deseas cotizar sobre lista">% Desc. s/ Lista:
+            <input type="number" id="osc-handoff-discount" value="0" min="0" max="90" step="1" style="width:60px;padding:3px 6px;border:1px solid #93C5FD;border-radius:5px;font-size:11.5px;text-align:center;">
+          </label>
+        </div>
+        <div style="overflow-x:auto;background:#FFFFFF;border:1px solid #BFDBFE;border-radius:6px;padding:6px;">
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead><tr style="background:#F8FAFC;text-align:left;border-bottom:1px solid #CBD5E1;">
+              <th style="padding:4px 6px;">SKU Base</th><th style="padding:4px 6px;">Equipo / Configuración</th><th style="padding:4px 6px;text-align:center;">Cant.</th><th style="padding:4px 6px;text-align:right;">P. Unit. Archivo</th>
+            </tr></thead>
+            <tbody>${pricedPreviewRows}</tbody>
+          </table>
+        </div>
+      </div>
+    ` : "";
+
+    if (outEl) {
+      outEl.innerHTML = `
+        <div style="border:1px solid #CBD5E1;border-radius:8px;overflow:hidden;background:#FFFFFF;">
+          <div style="background:${bg};color:${fg};padding:8px 12px;font-weight:700;font-size:12px;">
+            ${escapeHtml(data.validation_status)} (${escapeHtml(data.validation_level)})${data.osc_detected ? " · Excel Dell Solutions Configurator detectado ✓" : ""}
+            <div style="font-weight:500;font-size:11px;margin-top:2px;">${escapeHtml(data.summary)}</div>
+            ${data.ai_review ? `<div style="font-weight:500;font-size:11px;margin-top:4px;">🤖 <strong>Auditoría IA:</strong> ${escapeHtml(data.ai_review)}</div>` : ""}
+          </div>
+          <div style="overflow-x:auto;padding:8px;">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;">
+              <thead><tr style="background:#F8FAFC;text-align:left;border-bottom:1px solid #CBD5E1;">
+                <th style="padding:5px 7px;">Partida Diseño</th><th style="padding:5px 7px;">Detectado en OSC</th><th style="padding:5px 7px;text-align:center;">Estado</th><th style="padding:5px 7px;">Detalle</th>
+              </tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          ${handoffConfigHtml}
+        </div>
+      `;
+    }
+  } catch (err) {
+    if (outEl) outEl.innerHTML = `<div style="padding:8px;background:#FEE2E2;color:#991B1B;border-radius:6px;font-size:11.5px;">❌ ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function importOscExcelToDell(inputId = "dell-osc-audit-file") {
+  const input = document.getElementById(inputId);
+  const file = input?.files?.[0];
+  if (!file) {
+    alert("Selecciona primero el archivo Excel (.xlsx) exportado de Dell Solutions Configurator.");
+    return;
+  }
+  const st1 = document.getElementById("dell-osc-step1-status");
+  if (inputId === "dell-osc-step1-file" && st1) {
+    st1.style.color = "#1D4ED8";
+    st1.textContent = `⏳ Importando '${file.name}' desde Dell Solutions Configurator...`;
+  }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("company", document.getElementById("dell-company")?.value || "Cliente Empresarial");
+  fd.append("project", document.getElementById("dell-project")?.value || "");
+  fd.append("quote_id", document.getElementById("dell-quote-id")?.value || "");
+  try {
+    const resp = await fetch(`${API_BASE}/api/dell/import-osc-excel`, { method: "POST", body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || "No se pudo importar el Excel de OSC");
+    const solMeta = data.osc_solution_meta || {};
+    if (solMeta.solution_name && !document.getElementById("dell-project")?.value) {
+      document.getElementById("dell-project").value = solMeta.solution_name;
+    }
+    if (solMeta.solution_id) {
+      const qEl = document.getElementById("dell-quote-id");
+      if (qEl) qEl.value = solMeta.solution_id;
+    }
+    dellState.oscChecked = {};
+    _applyDellDesignResult(data);
+    goToDellStep(2);
+    if (inputId === "dell-osc-step1-file" && st1) {
+      st1.style.color = "#065F46";
+      st1.textContent = `✅ Solución '${solMeta.solution_id || file.name}' cargada (${(data.bom_items || []).length} productos principales).`;
+    }
+  } catch (err) {
+    if (inputId === "dell-osc-step1-file" && st1) {
+      st1.style.color = "#DC2626";
+      st1.textContent = `❌ ${err.message}`;
+    } else {
+      alert(`Error importando Excel OSC: ${err.message}`);
+    }
+  }
 }
 
 function _renderDellOfficialLinks(links = [], guidance = []) {
@@ -778,9 +1430,68 @@ function _renderDellOfficialLinks(links = [], guidance = []) {
   wrap.innerHTML = `<div style="display:grid;grid-template-columns:1fr;gap:8px;">${cardsHtml}</div>`;
 }
 
+function autoCalculateDellQuoteId(force = false) {
+  const comp = (document.getElementById("dell-company")?.value || "").trim();
+  const qEl = document.getElementById("dell-quote-id");
+  const cur = qEl ? qEl.value.trim() : "";
+  const rev = window.MTnetProjects ? window.MTnetProjects.parseFolioRevision(cur) : { major: "A", minor: 1 };
+  const newFolio = window.MTnetProjects ? window.MTnetProjects.calculateFolio(comp, rev.major, rev.minor) : (cur || "MT010126-A01");
+  if (force) dellState.manualFolio = false;
+  if (qEl) qEl.value = newFolio;
+  autoComposeDellSaveName(false);
+  if (typeof buildDellHandoffContext === "function") buildDellHandoffContext();
+}
+
+function autoComposeDellSaveName(force = false) {
+  if (!force && dellState.manualAlias) return;
+  const quoteVal = (document.getElementById("dell-quote-id")?.value || "").trim();
+  const projVal = (document.getElementById("dell-project")?.value || "").trim();
+  const composed = window.MTnetProjects ? window.MTnetProjects.composeSaveName(quoteVal, projVal) : (quoteVal && projVal ? `${quoteVal} - ${projVal}` : quoteVal || projVal);
+  if (force) dellState.manualAlias = false;
+  dellState.alias = composed;
+  const aEl = document.getElementById("dell-alias");
+  if (aEl) aEl.value = composed;
+}
+
+function handleDellCompanyChange() {
+  const qEl = document.getElementById("dell-quote-id");
+  const cur = qEl ? qEl.value.trim() : "";
+  const canAuto = window.MTnetProjects
+    ? window.MTnetProjects.isAutoReplaceableFolio(cur, dellState.manualFolio)
+    : (!cur || !dellState.manualFolio);
+  if (canAuto) {
+    autoCalculateDellQuoteId(false);
+  }
+}
+
+function handleDellProjectChange() {
+  autoComposeDellSaveName(false);
+  if (typeof buildDellHandoffContext === "function") buildDellHandoffContext();
+}
+
+function handleManualDellQuoteIdChange() {
+  dellState.manualFolio = true;
+  autoComposeDellSaveName(false);
+  if (typeof buildDellHandoffContext === "function") buildDellHandoffContext();
+}
+
+function handleManualDellAliasChange() {
+  const val = document.getElementById("dell-alias")?.value || "";
+  const quoteVal = (document.getElementById("dell-quote-id")?.value || "").trim();
+  const projVal = (document.getElementById("dell-project")?.value || "").trim();
+  dellState.alias = val;
+  dellState.manualAlias = window.MTnetProjects ? !window.MTnetProjects.isAutoSaveName(val, quoteVal, projVal, false) : Boolean(val.trim());
+}
+
 function _buildDellMetadata() {
+  const qEl = document.getElementById("dell-quote-id");
+  let qid = (qEl?.value || "").trim();
+  if (!qid && window.MTnetProjects) {
+    qid = window.MTnetProjects.calculateFolio(document.getElementById("dell-company")?.value || "");
+    if (qEl) qEl.value = qid;
+  }
   return {
-    quote_id: document.getElementById("dell-quote-id")?.value || "DELL-A01",
+    quote_id: qid || "DELL-A01",
     company: document.getElementById("dell-company")?.value || "Cliente Empresarial",
     project: document.getElementById("dell-project")?.value || "Modernización Dell Technologies",
     currency: document.getElementById("dell-currency")?.value || "USD",
@@ -903,74 +1614,48 @@ function copyDellHandoffContext() {
 
 async function handoffDellToQuoteEngine() {
   const activeItems = _getActiveBomItems();
-  if (!activeItems.length) {
+  if (!activeItems.length && !(dellState.lastAuditResult?.audited_quote_preview?.priced_items || []).length) {
     alert("Primero ejecuta el Consorcio Multiagente para tener la arquitectura y contexto Dell.");
     return;
   }
   const box = document.getElementById("dell-handoff-context");
   if (box && !box.value.trim()) buildDellHandoffContext();
-  const built = _buildCleanNarrativeText();
   const meta = _buildDellMetadata();
-  const ws = dellState.lastDesign?.workload_summary || {};
-  const ag = dellState.lastDesign?.agents || {};
-  const bd = dellState.infrastructureBreakdown || {};
-  const impl = dellState.lastDesign?.implementation_estimate || bd.implementation || {};
-  const hasImpl = Array.isArray(impl.phases) && impl.phases.length > 0;
-  const handoffPayload = {
-    source_module: "dell_architect",
-    metadata: {
-      quote_id: meta.quote_id,
-      company: meta.company,
-      project: meta.project,
-      scope: hasImpl ? `Suministro e Implementación Dell (${impl.summary || ""})` : "Solo suministro (arquitectura Dell lista para cotizar costos)",
-      currency: meta.currency,
-      delivery_weeks: meta.delivery_weeks,
-      language: "Español",
-      validity_days: 15,
-      credit_days: 30,
-    },
-    items: activeItems.map((it, idx) => ({
-      section: 1,
-      code: it.code || `1.${idx + 1}`,
-      vendor: it.vendor || "Dell Technologies",
-      description: it.description || it.model || it.part_number || "",
-      part_number: it.part_number || it.model || "",
-      qty: Number(it.qty || 1),
-      unit: it.unit || "pza",
-      cost_type: it.cost_type || "Material",
-      base_cost_usd: 0,
-      base_cost_mxn: 0,
-      sub_costs_usd: [],
-      sub_costs_mxn: [],
-      gp_var: 0,
-      cost_var: 0,
-    })),
-    annexes: {
-      excel_notes: {
-        delivery_time: meta.delivery_weeks,
-        technical_assumptions: `${built.sitActual} ${built.critCrec}`.trim(),
-        payment_terms_1: "Por definir",
-        payment_terms_2: "Por definir",
-        payment_terms_3: "Por definir",
-      },
-      word_details: {
-        section_title: "Solución de Infraestructura Empresarial Dell Technologies",
-        subtitle: `Arquitectura ${ag.compute?.verdict || "PowerEdge 16G"} para ${meta.company}`,
-        antecedentes: built.sitActual,
-        justificacion_tecnica: `${built.critCrec} ${built.solProp}`.trim(),
-        alcance_tecnico: box?.value || `${bd.compute?.summary || ""}, ${bd.storage?.summary || ""}, ${bd.networking?.summary || ""}, ${bd.licensing?.summary || ""}.`,
-        entregables: `Equipamiento Dell Technologies, cableado compatible (DAC/OM4/C13-C14) y memoria técnica As-Built${hasImpl ? ` con ${impl.summary}` : ""} (plazo sujeto a confirmación: ${meta.delivery_weeks}).`,
-      },
-      pptx_slides: {
-        cover_subtitle: `Arquitectura Dell Technologies · ${ag.compute?.verdict || "16G"}`,
-        current_challenges: `Consolidación de ${ws.vm_count || 0} VMs y ${ws.storage_used_tb || 0} TB a ${Number(ws.estimated_iops || 0).toLocaleString()} IOPS.`,
-        proposed_solution: `${ag.compute?.verdict || ""} + ${ag.storage?.verdict || ""} + ${ag.protection_net?.verdict || ""}.`,
-      },
-      architecture_image: dellState.diagramBase64 || null,
-    },
-  };
-  localStorage.setItem("mtnet_dell_handoff_proposal", JSON.stringify(handoffPayload));
-  window.location.href = "/datacenter?from_dell=1";
+  const designPayload = { ...(dellState.lastDesign || {}), bom_items: activeItems };
+  const authChk = document.getElementById("osc-handoff-authorize");
+  const compChk = document.getElementById("osc-handoff-complementary");
+  const currSel = document.getElementById("osc-handoff-currency");
+  const discEl = document.getElementById("osc-handoff-discount");
+  const useAudited = Boolean(dellState.lastAuditResult?.audited_quote_preview?.priced_items?.length) && (authChk ? authChk.checked : true);
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/dell/prepare-datacenter-handoff`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dell_design: designPayload,
+        metadata: meta,
+        audit_result: useAudited ? dellState.lastAuditResult : null,
+        options: {
+          use_audited_prices: useAudited,
+          discount_pct: parseFloat(discEl?.value || "0") || 0,
+          override_currency: currSel?.value || meta.currency,
+          include_complementary: compChk ? compChk.checked : true,
+          authorized_with_warnings: useAudited && dellState.lastAuditResult?.validation_status !== "VALIDACIÓN EXITOSA",
+          diagram_b64: dellState.diagramBase64 || null,
+        },
+      }),
+    });
+    const handoffPayload = await resp.json();
+    if (!resp.ok) throw new Error(handoffPayload.detail || "No se pudo preparar el pase al Cotizador");
+    if (String(dellState.alias || "").trim()) {
+      handoffPayload.alias = dellState.alias.trim();
+    }
+    localStorage.setItem("mtnet_dell_handoff_proposal", JSON.stringify(handoffPayload));
+    window.location.href = "/datacenter?from_dell=1";
+  } catch (err) {
+    alert(`Error preparando pase al Cotizador TI: ${err.message}`);
+  }
 }
 
 function _updateDellVectorBadge(stats) {
@@ -1072,7 +1757,13 @@ function renderFormalDellDiagram() {
   const cpuLineTxt = bd.compute?.generation === "17G"
     ? "Dual Intel Xeon 6 (17G) · RAM DDR5 · BOSS-N1 RAID1"
     : "Dual Intel Xeon Scalable · RAM DDR5 · BOSS-N1 RAID1";
-  const storageTxt = escapeHtml((bd.storage?.summary || ag.storage?.verdict || "PowerStore All-Flash").slice(0, 62));
+  const stgBd = bd.storage || {};
+  const isLocalHci = Boolean(
+    stgBd.is_local_hci ||
+      (!net.has_external_storage && /local|hci|vsan|nutanix|sds|raid/i.test(String(stgBd.summary || "")))
+  );
+  const sdsPlatTxt = escapeHtml(stgBd.sds_platform || "SDS / HCI Distribuido (Pass-Through NVMe)");
+  const storageTxt = escapeHtml((stgBd.summary || ag.storage?.verdict || "Almacenamiento NVMe").slice(0, 62));
   const backupTxt = escapeHtml((bd.backup?.summary || "PowerProtect DD/DM").slice(0, 52));
   const isPpOnePair = Boolean(bd.backup?.is_powerprotect_one_pair);
   const backupApps = Array.isArray(bd.backup?.appliances) ? bd.backup.appliances : [];
@@ -1173,13 +1864,14 @@ function renderFormalDellDiagram() {
     <text x="230" y="468" fill="#475569" font-size="10" text-anchor="middle">Fuentes 1+1 Titanium (Ruta A + Ruta B)</text>
 
     <!-- Almacenamiento -->
-    <rect x="440" y="332" width="320" height="150" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="2"/>
-    <text x="600" y="354" fill="#065F46" font-size="12.5" font-weight="700" text-anchor="middle">ALMACENAMIENTO EMPRESARIAL</text>
+    <rect x="440" y="332" width="320" height="150" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="2" ${isLocalHci ? 'stroke-dasharray="5,3"' : ""}/>
+    ${isLocalHci ? `<line x1="420" y1="407" x2="440" y2="407" stroke="#059669" stroke-width="2.5"/><text x="430" y="399" fill="#065F46" font-size="8.5" font-weight="700" text-anchor="middle">SDS</text>` : ""}
+    <text x="600" y="354" fill="#065F46" font-size="12.5" font-weight="700" text-anchor="middle">${isLocalHci ? "ALMACENAMIENTO VIRTUALIZADO (EN NODOS)" : "ALMACENAMIENTO EMPRESARIAL"}</text>
     <text x="600" y="376" fill="#0F172A" font-size="11" font-weight="700" text-anchor="middle">${storageTxt}</text>
-    <text x="600" y="397" fill="#334155" font-size="10.5" text-anchor="middle">Doble Controladora Activo-Activo NVMe</text>
-    <text x="600" y="415" fill="#334155" font-size="10.5" text-anchor="middle">Módulos I/O 25GbE · Reducción de datos inline</text>
+    <text x="600" y="397" fill="#334155" font-size="10.5" text-anchor="middle">${isLocalHci ? sdsPlatTxt : "Doble Controladora Activo-Activo NVMe"}</text>
+    <text x="600" y="415" fill="#334155" font-size="10.5" text-anchor="middle">${isLocalHci ? "Backplane NVMe directo en nodos (sin SAN externa)" : "Módulos I/O 25GbE · Reducción de datos inline"}</text>
     <text x="600" y="438" fill="#047857" font-size="10.5" font-weight="700" text-anchor="middle">Objetivo: ${ws.required_usable_tb || 0} TB usables · ${Number(ws.effective_iops || ws.estimated_iops || 0).toLocaleString()} IOPS</text>
-    <text x="600" y="468" fill="#475569" font-size="10" text-anchor="middle">Fuentes Redundantes A+B · Multipath MPIO</text>
+    <text x="600" y="468" fill="#475569" font-size="10" text-anchor="middle">${isLocalHci ? "Replicación distribuida por Red ToR 25GbE" : "Fuentes Redundantes A+B · Multipath MPIO"}</text>
 
     <!-- Protección de Datos -->
     <rect x="780" y="332" width="300" height="150" rx="6" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2"/>
@@ -1311,12 +2003,43 @@ async function generateDell3DRender() {
 function confirmNewDellProject() {
   if (!confirm("¿Iniciar un nuevo diseño Dell Technologies?")) return;
   dellState.projectId = null;
+  dellState.workloadSource = null;
   dellState.lastDesign = null;
   dellState.bomItems = [];
   dellState.disaggregatedBom = [];
   dellState.infrastructureBreakdown = null;
+  dellState.oscGuide = null;
+  dellState.oscChecked = {};
+  dellState.lastAuditResult = null;
   dellState.diagramBase64 = null;
   dellState.formalDiagramSvg = null;
+  dellState.approvedOverrides = {};
+  dellState.pendingRefinement = null;
+  dellState.projectId = null;
+  dellState.manualAlias = false;
+  dellState.manualFolio = false;
+  if (document.getElementById("dell-company")) document.getElementById("dell-company").value = "";
+  if (document.getElementById("dell-project")) document.getElementById("dell-project").value = "";
+  const freshFolio = window.MTnetProjects ? window.MTnetProjects.calculateFolio("") : "DELL-A01";
+  if (document.getElementById("dell-quote-id")) document.getElementById("dell-quote-id").value = freshFolio;
+  dellState.alias = window.MTnetProjects ? window.MTnetProjects.composeSaveName(freshFolio, "") : freshFolio;
+  if (document.getElementById("dell-alias")) document.getElementById("dell-alias").value = dellState.alias;
+  const oscWrap = document.getElementById("dell-osc-guide-wrap");
+  if (oscWrap) oscWrap.innerHTML = `<div style="color:#64748B;">Ejecuta el Consorcio Multiagente o importa un Excel OSC para ver la lista paso a paso de módulos.</div>`;
+  const auditRes = document.getElementById("dell-osc-audit-result");
+  if (auditRes) auditRes.style.display = "none";
+  _updateOscProgressBadge();
+  const imgWrap = document.getElementById("dell-workload-img-wrap");
+  if (imgWrap) imgWrap.style.display = "none";
+  const resBox = document.getElementById("dell-research-agents-box");
+  if (resBox) resBox.style.display = "none";
+  const wlFile = document.getElementById("dell-workload-file");
+  if (wlFile) wlFile.value = "";
+  const wlStatus = document.getElementById("dell-workload-status");
+  if (wlStatus) {
+    wlStatus.style.color = "#0369A1";
+    wlStatus.textContent = "Sin archivo cargado (sube RVTools/LiveOptics, imagen o captura métricas manualmente abajo).";
+  }
   _renderDellBomTable();
   _renderDellImplementationHours(null);
   _renderDellDisaggregatedInfra();
@@ -1325,11 +2048,19 @@ function confirmNewDellProject() {
 }
 
 async function saveCurrentDellProject() {
+  const meta = _buildDellMetadata();
+  if (!String(dellState.alias || "").trim()) {
+    dellState.alias = window.MTnetProjects ? window.MTnetProjects.composeSaveName(meta.quote_id, document.getElementById("dell-project")?.value || meta.project) : meta.quote_id;
+    const aEl = document.getElementById("dell-alias");
+    if (aEl) aEl.value = dellState.alias;
+  }
   const payload = {
+    id: dellState.projectId,
     project_id: dellState.projectId,
-    metadata: { ..._buildDellMetadata(), module: "dell_architect" },
+    alias: dellState.alias || "",
+    metadata: { ...meta, module: "dell_architect" },
     items: dellState.bomItems,
-    dell_state: { inputs: _collectDellPayload(), lastDesign: dellState.lastDesign, diagramBase64: dellState.diagramBase64 },
+    dell_state: { inputs: _collectDellPayload(), lastDesign: dellState.lastDesign, diagramBase64: dellState.diagramBase64, oscChecked: dellState.oscChecked },
   };
   try {
     const resp = await fetch(`${API_BASE}/api/projects`, {
@@ -1339,11 +2070,71 @@ async function saveCurrentDellProject() {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.detail || "No se pudo guardar");
-    dellState.projectId = data.project?.id || dellState.projectId;
-    alert("✅ Diseño Dell guardado en la plataforma.");
+    dellState.projectId = data.id || data.project?.id || dellState.projectId;
+    if (typeof data.alias === "string") dellState.alias = data.alias;
+    alert(`✅ Diseño Dell guardado en la plataforma. Folio: ${data.quote_id || ""}${dellState.alias ? ` (${dellState.alias})` : ""}`);
   } catch (err) {
     alert(`Error guardando: ${err.message}`);
   }
+}
+
+let cachedSavedDellProjects = [];
+
+function filterSavedDellProjects(val) {
+  const q = (val || "").toLowerCase().trim();
+  const filtered = q
+    ? cachedSavedDellProjects.filter((p) =>
+        window.MTnetProjects
+          ? window.MTnetProjects.matchesSearch(p, q)
+          : (p.alias || "").toLowerCase().includes(q) || (p.quote_id || "").toLowerCase().includes(q) || (p.company || "").toLowerCase().includes(q) || (p.project || "").toLowerCase().includes(q)
+      )
+    : cachedSavedDellProjects;
+  renderSavedDellList(filtered);
+}
+
+window._onMtDellProjectRenamed = function (pid, res) {
+  cachedSavedDellProjects = cachedSavedDellProjects.map((item) =>
+    item.id === pid ? { ...item, alias: res.alias ?? item.alias ?? "", project: res.project || item.project, updated_at: res.updated_at || item.updated_at } : item
+  );
+  if (dellState.projectId === pid) {
+    dellState.alias = res.alias || "";
+    const aEl = document.getElementById("dell-alias");
+    if (aEl) aEl.value = dellState.alias;
+    dellState.manualAlias = window.MTnetProjects
+      ? !window.MTnetProjects.isAutoSaveName(dellState.alias, document.getElementById("dell-quote-id")?.value, res.project || document.getElementById("dell-project")?.value, false)
+      : Boolean(dellState.alias);
+    if (res.project) {
+      const el = document.getElementById("dell-project");
+      if (el) el.value = res.project;
+    }
+  }
+  filterSavedDellProjects(document.getElementById("input-search-dell-projects")?.value || "");
+};
+
+function renderSavedDellList(list) {
+  const listEl = document.getElementById("saved-dell-list");
+  if (!listEl) return;
+  if (!list.length) {
+    listEl.innerHTML = `<div style="color:#64748B;">No hay proyectos guardados.</div>`;
+    return;
+  }
+  listEl.innerHTML = list.map((p) => {
+    const aliasBadge = window.MTnetProjects ? window.MTnetProjects.buildAliasBadgeHtml(p) : "";
+    const renameBtn = window.MTnetProjects ? window.MTnetProjects.buildRenameButtonHtml(p.id) : "";
+    const renameEditor = window.MTnetProjects ? window.MTnetProjects.buildRenameEditorHtml(p, "_onMtDellProjectRenamed") : "";
+    return `
+    <div style="padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px;background:#FFFFFF;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div style="flex:1;min-width:0;">${aliasBadge}<div><strong>${escapeHtml(p.quote_id)}</strong> — ${escapeHtml(p.company)}</div><div style="font-size:11.5px;color:#64748B;">${escapeHtml(p.project)} · ${p.items_count} partidas</div></div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${renameBtn}
+          <button type="button" onclick="loadSavedDellProject('${p.id}')" style="background:#007DB8;color:#FFFFFF;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;">Cargar</button>
+          <button type="button" onclick="deleteSavedDellProject('${p.id}', event)" style="background:#FFFFFF;color:#DC2626;border:1px solid #FECACA;border-radius:6px;padding:5px 8px;cursor:pointer;" title="Eliminar proyecto">🗑️</button>
+        </div>
+      </div>
+      ${renameEditor}
+    </div>`;
+  }).join("");
 }
 
 async function openSavedDellProjects() {
@@ -1354,19 +2145,22 @@ async function openSavedDellProjects() {
   try {
     const resp = await fetch(`${API_BASE}/api/projects`);
     const data = await resp.json();
-    const list = data.projects || [];
-    if (!list.length) {
-      listEl.innerHTML = `<div style="color:#64748B;">No hay proyectos guardados.</div>`;
-      return;
-    }
-    listEl.innerHTML = list.map((p) => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid #CBD5E1;border-radius:8px;">
-        <div><strong>${escapeHtml(p.quote_id)}</strong> — ${escapeHtml(p.company)}<div style="font-size:11.5px;color:#64748B;">${escapeHtml(p.project)} · ${p.items_count} partidas</div></div>
-        <button type="button" onclick="loadSavedDellProject('${p.id}')" style="background:#007DB8;color:#FFFFFF;border:none;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer;">Cargar</button>
-      </div>
-    `).join("");
+    cachedSavedDellProjects = data.projects || [];
+    filterSavedDellProjects(document.getElementById("input-search-dell-projects")?.value || "");
   } catch (err) {
     listEl.innerHTML = `Error: ${escapeHtml(err.message)}`;
+  }
+}
+
+async function deleteSavedDellProject(pid, event) {
+  if (event) event.stopPropagation();
+  if (!confirm("¿Seguro que deseas eliminar este proyecto guardado?")) return;
+  try {
+    const resp = await fetch(`${API_BASE}/api/projects/${pid}`, { method: "DELETE" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    await openSavedDellProjects();
+  } catch (err) {
+    alert(`Error eliminando: ${err.message}`);
   }
 }
 
@@ -1375,22 +2169,45 @@ async function loadSavedDellProject(pid) {
     const resp = await fetch(`${API_BASE}/api/projects/${pid}`);
     const data = await resp.json();
     const p = data.project || data;
-    dellState.projectId = p.id;
-    const ds = p.dell_state || {};
+    const src = (p && p.payload && typeof p.payload === "object") ? p.payload : p;
+    dellState.projectId = p.id || pid;
+    dellState.alias = p.alias || src.alias || "";
+    const ds = src.dell_state || {};
     dellState.lastDesign = ds.lastDesign || null;
-    dellState.bomItems = Array.isArray(p.items) ? p.items : [];
+    dellState.bomItems = Array.isArray(src.items) ? src.items : [];
     dellState.disaggregatedBom = ds.lastDesign?.disaggregated_bom || [];
     dellState.infrastructureBreakdown = ds.lastDesign?.infrastructure_breakdown || null;
+    dellState.oscGuide = ds.lastDesign?.osc_capture_guide || null;
+    dellState.oscChecked = ds.oscChecked || {};
     dellState.diagramBase64 = ds.diagramBase64 || null;
-    if (p.metadata) {
-      if (p.metadata.company) document.getElementById("dell-company").value = p.metadata.company;
-      if (p.metadata.project) document.getElementById("dell-project").value = p.metadata.project;
-      if (p.metadata.quote_id) document.getElementById("dell-quote-id").value = p.metadata.quote_id;
+    if (src.metadata) {
+      if (src.metadata.company) document.getElementById("dell-company").value = src.metadata.company;
+      if (src.metadata.project) document.getElementById("dell-project").value = src.metadata.project;
+      if (src.metadata.quote_id) document.getElementById("dell-quote-id").value = src.metadata.quote_id;
+    }
+    const curQid = document.getElementById("dell-quote-id")?.value || src.metadata?.quote_id || "";
+    const curProj = document.getElementById("dell-project")?.value || src.metadata?.project || "";
+    dellState.manualAlias = window.MTnetProjects
+      ? !window.MTnetProjects.isAutoSaveName(dellState.alias, curQid, curProj, false)
+      : Boolean(dellState.alias);
+    if (!dellState.alias && window.MTnetProjects) {
+      dellState.alias = window.MTnetProjects.composeSaveName(curQid, curProj);
+    }
+    if (document.getElementById("dell-alias")) {
+      document.getElementById("dell-alias").value = dellState.alias || "";
+    }
+    if (ds.lastDesign?.applied_preferences) {
+      _syncPreferencesToUi(ds.lastDesign.applied_preferences);
     }
     document.getElementById("modal-saved-dell").style.display = "none";
     _renderDellBomTable();
     _renderDellImplementationHours(ds.lastDesign?.implementation_estimate || ds.lastDesign?.infrastructure_breakdown?.implementation || null);
     _renderDellDisaggregatedInfra();
+    if (dellState.oscGuide) {
+      _renderDellOscGuide(dellState.oscGuide);
+    } else {
+      refreshDellOscGuide();
+    }
     _renderDellOfficialLinks(ds.lastDesign?.official_links || [], ds.lastDesign?.infohub_guidance || []);
     renderFormalDellDiagram();
     goToDellStep(2);
@@ -1398,3 +2215,11 @@ async function loadSavedDellProject(pid) {
     alert(`Error cargando: ${err.message}`);
   }
 }
+
+document.addEventListener("DOMContentLoaded", () => {
+  const qEl = document.getElementById("dell-quote-id");
+  if (qEl && (!qEl.value.trim() || /^DELL-A01$/i.test(qEl.value.trim())) && window.MTnetProjects) {
+    qEl.value = window.MTnetProjects.calculateFolio(document.getElementById("dell-company")?.value || "");
+  }
+  autoComposeDellSaveName(false);
+});

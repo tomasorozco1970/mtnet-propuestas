@@ -73,7 +73,7 @@ Cada partida $i$ cuenta con las siguientes columnas:
 | Categoría (`Cost Type`) | Nombre Definido | Margen GP Default | Descripción |
 | :--- | :--- | :---: | :--- |
 | `Material` | `GP_Mat` (`K15`) | `20%` (`0.20`) | Costo de materiales / hardware / software |
-| `MT Service` | `GP_Serv` (`K16`) | `40%` (`0.40`) | Horas de ingeniería MTnet (Ref: `$52 USD/hr` en `T2`, Cloud `$78 USD/hr` en `T3`) |
+| `MT Service` | `GP_Serv` (`K16`) | `40%` (`0.40`) | Horas de ingeniería MTnet (Ref: `$45 USD/hr` en `T2`, Cloud `$60 USD/hr` en `T3`) |
 | `Inst. Specialized` | `GP_Spec` (`K17`) | `25%` (`0.25`) | Instaladores especializados |
 | `Inst. Conduit` | `K18` | `25%` (`0.25`) | Instaladores de tubería / canalización |
 | `Inst. SCS` | `GP_Infra` (`K19`) | `50%` (`0.50`) | Instaladores de cableado estructurado |
