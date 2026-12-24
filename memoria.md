@@ -9,7 +9,7 @@
 
 ## 1. Identidad y Despliegue en Producción (Google Cloud Run)
 
-- **Repositorio / Workspace:** `/Users/tomasorozco/Documents/MTNET PROPUESTAS` (rama `master`, remoto privado GitHub `origin`: `https://github.com/tomasorozco1970/mtnet-propuestas.git`).
+- **Repositorio / Workspace:** `/Users/tomasorozco/Documents/MTNET PROPUESTAS` (rama `main`, remoto privado GitHub `origin`: `https://github.com/tomasorozco1970/mtnet-propuestas.git`).
 - **Carpeta complementaria en Google Drive (docs, plantillas y anexos):**
   - `proyectos de desarrollo`: `https://drive.google.com/drive/folders/1eoMXW-cPh2rlr8_CNnFIqsip0QOJ2cYT`
   - `MTNET PROPUESTAS`: `https://drive.google.com/drive/folders/1OV635-0f74K3IxfxgdJruS6MMw-voGuo`
@@ -162,4 +162,4 @@
 - **Despliegue:**
   - Desplegado en Cloud Run servicio `mtnet-propuestas` (`ia-mtnet`, `us-central1`), revisión `mtnet-propuestas-00112-hv2` sirviendo 100% del tráfico en `https://mtnet-propuestas-725323529075.us-central1.run.app`.
   - Health check `GET /api/health` verificado en `HTTP 200`.
-- **Nota de repositorio:** El workspace mantiene cambios locales previos sin commit (desde dic 17–18, sin remoto Git configurado aún) además de los archivos actualizados en esta sesión; tener precaución al revisar `git diff` para no revertir trabajo previo del usuario.
+- **Estado de repositorio:** Historial consolidado y sincronizado en rama `main` → `origin/main` (`https://github.com/tomasorozco1970/mtnet-propuestas.git`, 623 objetos subidos en `2026-12-24`) con `.DS_Store`, `.pyc`, secretos (`.env`, `env.yaml`, `projects.db`) y temporales fuera del seguimiento de Git.
