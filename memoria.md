@@ -9,7 +9,7 @@
 
 ## 1. Identidad y Despliegue en Producción (Google Cloud Run)
 
-- **Repositorio / Workspace:** `/Users/tomasorozco/Documents/MTNET PROPUESTAS` (rama `master`, pendiente de enlazar remoto GitHub privado `mtnet-propuestas`).
+- **Repositorio / Workspace:** `/Users/tomasorozco/Documents/MTNET PROPUESTAS` (rama `master`, remoto privado GitHub `origin`: `https://github.com/tomasorozco1970/mtnet-propuestas.git`).
 - **Carpeta complementaria en Google Drive (docs, plantillas y anexos):**
   - `proyectos de desarrollo`: `https://drive.google.com/drive/folders/1eoMXW-cPh2rlr8_CNnFIqsip0QOJ2cYT`
   - `MTNET PROPUESTAS`: `https://drive.google.com/drive/folders/1OV635-0f74K3IxfxgdJruS6MMw-voGuo`
