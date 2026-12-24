@@ -121,6 +121,17 @@
 
 ---
 
+### Hallazgos de auditoría 2026-12-24 — pendientes de corregir
+- **Trazabilidad y aprobación:** `compute_proposal_snapshot_hash` omite costos manuales, viáticos dinámicos, arrendamiento y parte del control cambiario. Prueba sintética: sumar $500 de costo cambió GP de 20% a -20% sin cambiar SHA-256; activar arrendamiento tampoco cambió el hash. El servidor acepta el hash aportado por el cliente y no exige una aprobación de servidor ligada a revisión. Canonicalizar todos los insumos, recalcular en servidor y documentar aprobación auditable de la revisión.
+- **Validación financiera/comercial:** con pago y entrega definidos, se aceptaron cantidades negativas, tipo de cambio negativo, DOF sin evidencia, H200 respaldado solo por H100, "Solo suministro" con una partida de instalación y un hito de pago pendiente. El GP de 100% bloquea exportación pero muestra un cálculo previo artificial usando denominador 0.01. Validar dominios, cantidades, monedas, tasas y alcance; no modificar las fórmulas oficiales SCJ2926-A01.
+- **Extracción con IA:** el chequeo de grounding acepta SKU correcto aun con cantidad y precio erróneos. Reproducción aislada: SKU sintético DEMO-ABC con cantidad 1 y precio 100 MXN aceptó cantidad 99 y precio 99,999. Conciliar SKU, fila, cantidad, precio neto, moneda, extensión y subtotal; pedir revisión humana ante diferencias y no inventar partidas.
+- **Salida al cliente:** el ZIP marcado cliente incluye XLSM con costos, márgenes y variaciones. Separar la plantilla interna de una salida comercial sanitizada; no ocultar solamente columnas. Proteger campos de texto de fórmulas involuntarias y regenerar fórmulas financieras a partir de números validados.
+- **Permisos y concurrencia:** la ruta de actualización de permisos SQLite retorna None con mock y el bloque SQL queda fuera de la función efectiva; `rename_project` aparece dos veces. Renombrar/cambiar permisos GCS carece de precondición de generación; el fallo del historial GCS puede aun devolver éxito. Unificar funciones y aplicar CAS a todas las mutaciones, conservar historial y recuperar errores sin sobrescrituras.
+- **RBAC y trabajos IA:** el mapa de rutas omite cálculo, parsers, consultas vectoriales y diagramas. Los trabajos de diagramas viven en memoria por instancia sin verificación de propietario; añadir permisos exhaustivos, vínculo usuario/proyecto y cola persistente que soporte reinicio y escalado. Limitar tamaño agregado y cantidad de archivos por lote. No probar con usuarios o datos ajenos en producción.
+- **Operación:** `deploy_gcp.sh` omite proyecto y timeout de 300 s prescritos en AGENTS.md. No hay pruebas automatizadas ni CI rastreados en el commit revisado. Los archivos de ejemplo siguen rastreados aunque estén ignorados; verificar ausencia de documentos de clientes/costos. Versionar pruebas sintéticas, fijar dependencias reproducibles y adoptar despliegue con verificación y rollback.
+
+---
+
 ## 4. Procesos Operativos Estándar
 
 ### A. Verificación local antes de desplegar
@@ -163,3 +174,9 @@
   - Desplegado en Cloud Run servicio `mtnet-propuestas` (`ia-mtnet`, `us-central1`), revisión `mtnet-propuestas-00112-hv2` sirviendo 100% del tráfico en `https://mtnet-propuestas-725323529075.us-central1.run.app`.
   - Health check `GET /api/health` verificado en `HTTP 200`.
 - **Estado de repositorio:** Historial consolidado y sincronizado en rama `main` → `origin/main` (`https://github.com/tomasorozco1970/mtnet-propuestas.git`, 623 objetos subidos en `2026-12-24`) con `.DS_Store`, `.pyc`, secretos (`.env`, `env.yaml`, `projects.db`) y temporales fuera del seguimiento de Git.
+
+### 2026-12-24 — Auditoría técnica del código y guía (solo revisión)
+- **Base:** rama main, commit 7f0eb9a; repositorio local limpio y coincidencia con origin/main al inspeccionarlo; leídos AGENTS.md y memoria.md.
+- **Pruebas:** 15 módulos Python compilaron en memoria y los JavaScript de primer nivel pasaron node --check. Casos sintéticos reprodujeron los hallazgos financieros, de alcance y trazabilidad; AST de la función de grounding y mock de permisos SQLite confirmaron sus defectos. No se ejecutó suite FastAPI ni generación integral: intérprete local sin openpyxl y sin suite versionada visible. No confundir sintaxis con validación funcional.
+- **Prioridad:** P0 separar exportación cliente y aprobación/hash, endurecer validación financiera y extracción por fila; P1 permisos/concurrencia/historial, cola de IA, límites de lote, CI y despliegue verificado; P2 refactor incremental. Preservar motor físico, fórmulas SCJ2926 y restricciones Dell.
+- **Estado final:** solo se actualiza esta memoria; código y producción intactos, sin cambios a datos de cliente ni credenciales. Las mejoras requieren plan y pruebas previas: no se declara ninguna implementada.
