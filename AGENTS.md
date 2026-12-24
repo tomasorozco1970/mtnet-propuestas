@@ -2,12 +2,16 @@
 
 Este archivo define las reglas de arquitectura, seguridad, pruebas y despliegue para cualquier agente de desarrollo que trabaje en `/Users/tomasorozco/Documents/MTNET PROPUESTAS`.
 
-## 1. Protocolo Obligatorio de Memoria y Skills
+## 1. Protocolo Obligatorio de Memoria, Drive y Skills
 
 1. **Memoria del proyecto ([memoria.md](./memoria.md)):**
    - **Antes** de diagnosticar, editar código o desplegar, leer `memoria.md` completo para revisar arquitectura, historial de fallas y lecciones previas.
    - **Después** de completar cualquier cambio, prueba o despliegue, actualizar la sección **Bitácora de Cambios y Sesiones** (y **Errores Cometidos** si apareció una falla o trampa nueva).
-2. **Skills locales del repositorio (cargar cuando aplique la tarea):**
+2. **Almacén de documentos y archivos de prueba en Google Drive:**
+   - Carpeta raíz del proyecto en Drive: `proyectos de desarrollo / MTNET PROPUESTAS` (`https://drive.google.com/drive/folders/1OV635-0f74K3IxfxgdJruS6MMw-voGuo`)
+   - Subcarpeta de cotizaciones/anexos de cliente: `Cotizaciones_y_Anexos_Cliente` (`https://drive.google.com/drive/folders/19N5P4D6Z2AVFfrSHymiL4_asC8GIgfZY`)
+   - **Regla estricta:** Google Drive almacena únicamente documentación, plantillas, ejemplos de salida y archivos de cliente; el código fuente y la memoria viva se versionan en Git/GitHub (nunca subir `.env`, `env.yaml`, `projects.db` ni `.git` a Drive).
+3. **Skills locales del repositorio (cargar cuando aplique la tarea):**
    - `.agents/skills/mtnet-cotizador/SKILL.md`: Fórmulas financieras `SCJ2926-A01`, cobertura cambiaria DOF USD↔MXN, márgenes GP, tipografías (`Space Grotesk`, `Inter Tight Light`, `Aptos`) y paleta MTnet.
    - `.agents/skills/mtnet-cctv-expert/SKILL.md`: Reglas IEC/EN 62676-4 (DORI), LPR/ANPR, RAID, PoE+ y conectividad de campo para `/cctv`.
 

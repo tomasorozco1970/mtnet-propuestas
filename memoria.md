@@ -9,7 +9,14 @@
 
 ## 1. Identidad y Despliegue en Producción (Google Cloud Run)
 
-- **Repositorio / Workspace:** `/Users/tomasorozco/Documents/MTNET PROPUESTAS`
+- **Repositorio / Workspace:** `/Users/tomasorozco/Documents/MTNET PROPUESTAS` (rama `master`, pendiente de enlazar remoto GitHub privado `mtnet-propuestas`).
+- **Carpeta complementaria en Google Drive (docs, plantillas y anexos):**
+  - `proyectos de desarrollo`: `https://drive.google.com/drive/folders/1eoMXW-cPh2rlr8_CNnFIqsip0QOJ2cYT`
+  - `MTNET PROPUESTAS`: `https://drive.google.com/drive/folders/1OV635-0f74K3IxfxgdJruS6MMw-voGuo`
+    - `Documentacion_y_Respaldos`: `1nPoL-FO2utAelPUmcrwXr6pPafZpIyU-`
+    - `Plantillas`: `1c6yAwFwRK4fe_ylfH7DMbs2C3afAPtQw`
+    - `Ejemplos_de_Salida`: `108VlEa8_ykZLrU2a6Nn5y8bP4mplnyYM`
+    - `Cotizaciones_y_Anexos_Cliente`: `19N5P4D6Z2AVFfrSHymiL4_asC8GIgfZY`
 - **Plataforma:** MTnet Proposal Studio / MTnet Engineering Suite (FastAPI + HTML/JS vanilla).
 - **Servicio Cloud Run:** `mtnet-propuestas`
 - **Proyecto GCP:** `ia-mtnet`
@@ -148,6 +155,7 @@
   - `.gitignore` y limpieza de repositorio (Opción B — preparación GitHub privado + Drive para docs/respaldos):
     - Añadidos `salidas_ejemplo/`, `scratch/` y `test_pptx_pic.pptx` a `.gitignore`, y desvinculados del índice Git (sin borrarlos de disco) `.DS_Store`, `backend/.DS_Store` y 4 `.pyc` en `backend/__pycache__/`.
     - Verificado que no existen secretos (`.env`, `env.yaml`, `projects.db`) rastreados ni dentro del código fuente.
+    - Creada estructura en Google Drive (`proyectos de desarrollo / MTNET PROPUESTAS`, ID `1OV635-0f74K3IxfxgdJruS6MMw-voGuo`) con subcarpetas `Documentacion_y_Respaldos`, `Plantillas`, `Ejemplos_de_Salida` y `Cotizaciones_y_Anexos_Cliente`, y enlazada en `AGENTS.md` y `memoria.md`.
 - **Pruebas ejecutadas:**
   - `py_compile` sobre `backend/parsers.py` y `backend/main.py` OK; `node --check frontend/app.js` OK.
   - 10 pruebas de parser/endpoint (`/api/parse-quotes-batch` con `TestClient` y `_call_gemini_json` mockeado) + 3 pruebas de casos borde (prioridad `Precio unitario` genérico vs `Precio de lista USD`, verificación grounded válida y protección de SKU en refinamiento) — todas en verde.
